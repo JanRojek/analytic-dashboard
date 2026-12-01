@@ -26,6 +26,8 @@ let useCreateDashboard;
 let useDeleteDashboard;
 let ProjectsPage;
 let DashboardsPage;
+let DashboardThumbnail;
+let ApiError;
 let AppLayout;
 
 before(async () => {
@@ -59,6 +61,10 @@ before(async () => {
   ({ DashboardsPage } = await vite.ssrLoadModule(
       "/src/features/analytics/pages/DashboardsPage.tsx",
   ));
+  ({ DashboardThumbnail } = await vite.ssrLoadModule(
+    "/src/features/analytics/components/DashboardThumbnail.tsx",
+  ));
+  ({ ApiError } = await vite.ssrLoadModule("/src/data/api.ts"));
   ({ default: AppLayout } = await vite.ssrLoadModule(
       "/src/layout/AppLayout.tsx",
   ));
@@ -774,5 +780,64 @@ test("demo deletion detaches widgets and increments dashboard revisions", async 
   } finally {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
     else delete globalThis.localStorage;
+  }
+});
+
+test("dashboard thumbnail distinguishes loading, empty and failed previews", async () => {
+  const cases = [
+    { error: null, text: /Your next story starts here/, attempts: 1 },
+    {
+      error: new ApiError("Missing", 404),
+      text: /Dashboard unavailable/,
+      attempts: 1,
+    },
+    {
+      error: new ApiError("Server error", 500),
+      text: /Could not load preview/,
+      attempts: 2,
+    },
+    {
+      error: new Error("Network error"),
+      text: /Could not load preview/,
+      attempts: 2,
+    },
+  ];
+
+  for (const { error, text, attempts } of cases) {
+    const client = queryClient();
+    const queryKey = queryKeys.dashboards.widgets("project", "board");
+    client.setQueryDefaults(queryKey, { retryDelay: 0, retryOnMount: false });
+
+    let calls = 0;
+    const adapter = {
+      async listWidgets() {
+        calls++;
+        if (error) throw error;
+        return [];
+      },
+    };
+    const thumbnail = h(DashboardThumbnail, {
+      projectId: "project",
+      dashboardId: "board",
+    });
+
+    try {
+      assert.match(render(thumbnail, client, { adapter }), /Loading canvas/);
+
+      const query = client.getQueryCache().find({ queryKey, exact: true });
+      assert.ok(query);
+      if (error) {
+        await assert.rejects(query.fetch(), (actual) => actual === error);
+      } else {
+        await query.fetch();
+      }
+
+      const markup = render(thumbnail, client, { adapter });
+      assert.match(markup, text);
+      if (error) assert.doesNotMatch(markup, /Your next story starts here/);
+      assert.equal(calls, attempts);
+    } finally {
+      client.clear();
+    }
   }
 });

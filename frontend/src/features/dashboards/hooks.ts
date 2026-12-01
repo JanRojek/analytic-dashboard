@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "../../data/api";
 import { useSession } from "../../session/SessionContext";
 import { queryKeys } from "../../data/queryKeys";
 import { normalizePagination } from "../../data/pagination";
@@ -63,6 +64,8 @@ export function useDashboardWidgets(
     queryKey: queryKeys.dashboards.widgets(projectId, dashboardId),
     queryFn: () => adapter.listWidgets(projectId, dashboardId!),
     enabled: Boolean(dashboardId),
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.status === 404) && failureCount < 1,
   });
 }
 

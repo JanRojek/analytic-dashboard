@@ -1,4 +1,5 @@
 ﻿import { Icon } from "../../../components/Icon";
+import { ApiError } from "../../../data/api";
 import { useDashboardWidgets } from "../../dashboards/hooks";
 import { useSession } from "../../../session/SessionContext";
 import { editorScope, readEditor } from "../../../mocks/editor";
@@ -22,7 +23,9 @@ export function DashboardThumbnail({
     false,
   ).document;
 
-  const ordered = orderedWidgets(widgets.data || [], saved);
+  const ordered = widgets.isSuccess ? orderedWidgets(widgets.data, saved) : [];
+  const dashboardUnavailable =
+    widgets.error instanceof ApiError && widgets.error.status === 404;
 
   return (
     <div className="dashboard-thumbnail" aria-hidden="true">
@@ -31,7 +34,16 @@ export function DashboardThumbnail({
         <span />
       </div>
 
-      {ordered.length ? (
+      {widgets.isError ? (
+        <div className="thumbnail-empty">
+          <Icon name="warning" size={30} />
+          <span>
+            {dashboardUnavailable
+              ? "Dashboard unavailable"
+              : "Could not load preview"}
+          </span>
+        </div>
+      ) : ordered.length ? (
         <div className="thumbnail-charts">
           {ordered.slice(0, 2).map((widget) => (
             <div key={widget.id}>
