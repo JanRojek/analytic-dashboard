@@ -148,6 +148,7 @@ public sealed class ImportSessionTests
         Assert.False(legacy.RepairOptions.HasEnabledRules);
         Assert.Null(legacy.RepairSummary);
         Assert.Null(legacy.ValidatedContentSha256);
+        Assert.Empty(legacy.ManualCorrections);
 
         var options = new CsvRepairOptions(SkipRepeatedHeaders: true);
         var summary = new CsvRepairSummary(0, 0, 0, 0, 0, 1);
@@ -181,6 +182,26 @@ public sealed class ImportSessionTests
         Assert.Null(withTypes.ValidatedRowCount);
         Assert.Null(withTypes.RepairSummary);
         Assert.Null(withTypes.ValidatedContentSha256);
+
+        var manualCorrection = new CsvManualCorrection(2, true, null);
+        var withManual = roundTrip.WithManualCorrections([manualCorrection]);
+
+        Assert.Null(withManual.ValidatedRowCount);
+        Assert.Null(withManual.RepairSummary);
+        Assert.Null(withManual.ValidatedContentSha256);
+        Assert.Equal(manualCorrection, Assert.Single(withManual.WithTypes(["VARCHAR"]).ManualCorrections));
+
+        var validatedManual = withManual.WithValidation(
+            2,
+            new CsvRepairSummary(0, 0, 0, 0, 0, 1, 0, 1),
+            contentSha256
+        );
+        var manualRoundTrip = JsonSerializer.Deserialize<CsvImportPlan>(JsonSerializer.Serialize(validatedManual));
+
+        Assert.NotNull(manualRoundTrip);
+        Assert.Equal(manualCorrection, Assert.Single(manualRoundTrip.ManualCorrections));
+        Assert.Equal(1L, manualRoundTrip.RepairSummary!.ManuallySkippedRecordCount);
+        Assert.Empty(manualRoundTrip.WithManualCorrections([]).ManualCorrections);
     }
 
     [Fact]

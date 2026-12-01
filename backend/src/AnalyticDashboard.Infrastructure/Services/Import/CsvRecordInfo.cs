@@ -1,3 +1,5 @@
+using AnalyticDashboard.Application.Datasets.ImportSessions;
+
 namespace AnalyticDashboard.Infrastructure.Services.Import;
 
 internal readonly record struct CsvRecordInfo(
@@ -7,5 +9,6 @@ internal readonly record struct CsvRecordInfo(
     long LastNonEmptyField,
     char? Terminator,
     bool IsBlank,
-    bool IsRepeatedHeader
+    bool IsRepeatedHeader,
+    CsvStructuralIssue? Issue
 );

@@ -6,5 +6,7 @@ public sealed record CsvStructuralIssueResponse(
     CsvStructuralIssueKind Kind,
     long? RecordNumber,
     bool IsHeader,
-    long? ActualFieldCount
+    long? ActualFieldCount,
+    string? RawRecord = null,
+    bool RawRecordTruncated = false
 );

@@ -24,6 +24,14 @@ public sealed class CsvImportPlan
 
     public string? ValidatedContentSha256 { get; }
 
+    public IReadOnlyList<CsvManualCorrection> ManualCorrections { get; }
+
+    public const int MaxManualCorrections = 1000;
+
+    public const int MaxReplacementChars = 16 * 1024;
+
+    public const int MaxTotalReplacementChars = 1024 * 1024;
+
     [JsonConstructor]
     public CsvImportPlan(
         CsvImportConfiguration configuration,
@@ -31,7 +39,8 @@ public sealed class CsvImportPlan
         int? validatedRowCount = null,
         CsvRepairOptions? repairOptions = null,
         CsvRepairSummary? repairSummary = null,
-        string? validatedContentSha256 = null)
+        string? validatedContentSha256 = null,
+        IReadOnlyList<CsvManualCorrection>? manualCorrections = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(columns);
@@ -65,7 +74,29 @@ public sealed class CsvImportPlan
             throw new ArgumentException("Repeated header removal requires a header.", nameof(repairOptions));
         }
 
-        if (validatedRowCount is not null && repairOptions.HasEnabledRules && repairSummary is null)
+        manualCorrections ??= [];
+
+        if (manualCorrections.Count > MaxManualCorrections
+            || manualCorrections.Any(correction => correction is null
+                || correction.RecordNumber < 1
+                || (configuration.HasHeader && correction.RecordNumber == 1)
+                || (correction.Skip ? correction.Replacement is not null
+                    : string.IsNullOrEmpty(correction.Replacement)
+                        || correction.Replacement.Length > MaxReplacementChars
+                        || correction.Replacement.Contains('\0')
+                        || correction.Replacement[0] == '\uFEFF'
+                        || correction.Replacement[^1] is '\r' or '\n'))
+            || manualCorrections.Select(correction => correction.RecordNumber).Distinct().Count()
+                != manualCorrections.Count
+            || manualCorrections.Sum(correction => (long)(correction.Replacement?.Length ?? 0))
+                > MaxTotalReplacementChars)
+        {
+            throw new ArgumentException("Invalid manual CSV corrections.", nameof(manualCorrections));
+        }
+
+        if (validatedRowCount is not null
+            && (repairOptions.HasEnabledRules || manualCorrections.Count > 0)
+            && repairSummary is null)
         {
             throw new ArgumentException("Validated repair options require a repair summary.", nameof(repairSummary));
         }
@@ -80,8 +111,12 @@ public sealed class CsvImportPlan
             || repairSummary.TrimmedFieldCount < repairSummary.TrimmedRecordCount
             || (repairSummary.PaddedRecordCount == 0 && repairSummary.PaddedFieldCount != 0)
             || (repairSummary.TrimmedRecordCount == 0 && repairSummary.TrimmedFieldCount != 0)
-            || repairSummary.PaddedRecordCount > validatedRowCount.Value
-            || repairSummary.TrimmedRecordCount > validatedRowCount.Value - repairSummary.PaddedRecordCount
+            || repairSummary.ManuallyReplacedRecordCount != manualCorrections.Count(correction => !correction.Skip)
+            || repairSummary.ManuallySkippedRecordCount != manualCorrections.Count(correction => correction.Skip)
+            || repairSummary.ManuallyReplacedRecordCount > validatedRowCount.Value
+            || repairSummary.PaddedRecordCount > validatedRowCount.Value - repairSummary.ManuallyReplacedRecordCount
+            || repairSummary.TrimmedRecordCount > validatedRowCount.Value
+                - repairSummary.PaddedRecordCount - repairSummary.ManuallyReplacedRecordCount
             || (!repairOptions.PadMissingTrailingFields && repairSummary.PaddedRecordCount != 0)
             || (!repairOptions.TrimExtraEmptyTrailingFields && repairSummary.TrimmedRecordCount != 0)
             || (!repairOptions.SkipBlankRecords && repairSummary.SkippedBlankRecordCount != 0)
@@ -106,6 +141,9 @@ public sealed class CsvImportPlan
         RepairOptions = repairOptions;
         RepairSummary = repairSummary;
         ValidatedContentSha256 = validatedContentSha256?.ToUpperInvariant();
+        ManualCorrections = Array.AsReadOnly(
+            manualCorrections.OrderBy(correction => correction.RecordNumber).ToArray()
+        );
     }
 
     public static bool IsSupportedType(string? type)
@@ -117,7 +155,12 @@ public sealed class CsvImportPlan
     {
         if (types is null)
         {
-            return new CsvImportPlan(Configuration, Columns, repairOptions: RepairOptions);
+            return new CsvImportPlan(
+                Configuration,
+                Columns,
+                repairOptions: RepairOptions,
+                manualCorrections: ManualCorrections
+            );
         }
 
         if (types.Count != Columns.Count)
@@ -130,14 +173,36 @@ public sealed class CsvImportPlan
             types[index]
         )).ToArray();
 
-        return new CsvImportPlan(Configuration, columns, repairOptions: RepairOptions);
+        return new CsvImportPlan(
+            Configuration,
+            columns,
+            repairOptions: RepairOptions,
+            manualCorrections: ManualCorrections
+        );
     }
 
     public CsvImportPlan WithRepairOptions(CsvRepairOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        return new CsvImportPlan(Configuration, Columns, repairOptions: options);
+        return new CsvImportPlan(
+            Configuration,
+            Columns,
+            repairOptions: options,
+            manualCorrections: ManualCorrections
+        );
+    }
+
+    public CsvImportPlan WithManualCorrections(IReadOnlyList<CsvManualCorrection> corrections)
+    {
+        ArgumentNullException.ThrowIfNull(corrections);
+
+        return new CsvImportPlan(
+            Configuration,
+            Columns,
+            repairOptions: RepairOptions,
+            manualCorrections: corrections
+        );
     }
 
     public CsvImportPlan WithValidation(
@@ -151,7 +216,8 @@ public sealed class CsvImportPlan
             rowCount,
             RepairOptions,
             repairSummary,
-            validatedContentSha256
+            validatedContentSha256,
+            ManualCorrections
         );
     }
 }

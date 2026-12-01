@@ -383,6 +383,14 @@ public static class ImportSessionEndpoints
                 });
             }
 
+            if (body.ManualCorrections?.Any(correction => correction is null) == true)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["ManualCorrections"] = ["Manual corrections cannot contain null entries."]
+                });
+            }
+
             var result = await handler.HandleAsync(
                 sessionId,
                 projectId,
@@ -390,6 +398,11 @@ public static class ImportSessionEndpoints
                 body.ExpectedRevision.Value,
                 body.ColumnTypes,
                 body.RepairOptions,
+                body.ManualCorrections?.Select(correction => new CsvManualCorrection(
+                    correction.RecordNumber,
+                    correction.Skip,
+                    correction.Replacement
+                )).ToArray(),
                 cancellationToken
             );
 
@@ -414,6 +427,12 @@ public static class ImportSessionEndpoints
                     new Dictionary<string, string[]>
                     {
                         ["RepairOptions"] = ["Repeated header removal requires a CSV header."]
+                    }
+                ),
+                ImportSessionValidationResult.InvalidManualCorrections => Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["ManualCorrections"] = ["Provide unique data record numbers and either a replacement or an explicit skip, within the correction limits."]
                     }
                 ),
                 ImportSessionValidationResult.StructuralFailure failed => Results.Problem(

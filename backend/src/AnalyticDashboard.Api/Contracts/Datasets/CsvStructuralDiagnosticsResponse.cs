@@ -22,7 +22,9 @@ public sealed record CsvStructuralDiagnosticsResponse(
     long RepeatedHeaderRecordCount,
     bool RepeatedHeaderDetectionLimited,
     long AffectedCompletedRecordCount,
-    bool HasIssues
+    bool HasIssues,
+    IReadOnlyList<CsvStructuralIssueResponse>? UnresolvedIssues = null,
+    long? UnresolvedIssueCount = null
 )
 {
     public static CsvStructuralDiagnosticsResponse FromDiagnostics(CsvStructuralDiagnostics diagnostics)
@@ -41,7 +43,9 @@ public sealed record CsvStructuralDiagnosticsResponse(
                 issue.Kind,
                 issue.RecordNumber,
                 issue.IsHeader,
-                issue.ActualFieldCount
+                issue.ActualFieldCount,
+                issue.RawRecord,
+                issue.RawRecordTruncated
             )).ToArray(),
             diagnostics.HeaderHasIssues,
             diagnostics.MissingDataRecordCount,
@@ -52,7 +56,16 @@ public sealed record CsvStructuralDiagnosticsResponse(
             diagnostics.RepeatedHeaderRecordCount,
             diagnostics.RepeatedHeaderDetectionLimited,
             diagnostics.AffectedCompletedRecordCount,
-            diagnostics.HasIssues
+            diagnostics.HasIssues,
+            diagnostics.UnresolvedIssues?.Select(issue => new CsvStructuralIssueResponse(
+                issue.Kind,
+                issue.RecordNumber,
+                issue.IsHeader,
+                issue.ActualFieldCount,
+                issue.RawRecord,
+                issue.RawRecordTruncated
+            )).ToArray(),
+            diagnostics.UnresolvedIssueCount
         );
     }
 }

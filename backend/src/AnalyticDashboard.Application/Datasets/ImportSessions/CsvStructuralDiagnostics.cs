@@ -18,7 +18,9 @@ public sealed record CsvStructuralDiagnostics(
     long TrimmableExtraFieldCount = 0,
     long BlankDataRecordCount = 0,
     long RepeatedHeaderRecordCount = 0,
-    bool RepeatedHeaderDetectionLimited = false
+    bool RepeatedHeaderDetectionLimited = false,
+    IReadOnlyList<CsvStructuralIssue>? UnresolvedIssues = null,
+    long? UnresolvedIssueCount = null
 )
 {
     public long AffectedCompletedRecordCount =>

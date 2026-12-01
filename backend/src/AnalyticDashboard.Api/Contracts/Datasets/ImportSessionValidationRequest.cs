@@ -5,5 +5,6 @@ namespace AnalyticDashboard.Api.Contracts.Datasets;
 public sealed record ImportSessionValidationRequest(
     long? ExpectedRevision,
     IReadOnlyList<string>? ColumnTypes,
-    CsvRepairOptions? RepairOptions = null
+    CsvRepairOptions? RepairOptions = null,
+    IReadOnlyList<CsvManualCorrectionRequest>? ManualCorrections = null
 );

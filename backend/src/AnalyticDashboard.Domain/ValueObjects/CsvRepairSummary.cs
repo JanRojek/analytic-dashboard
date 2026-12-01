@@ -6,12 +6,14 @@ public sealed record CsvRepairSummary(
     long TrimmedRecordCount,
     long TrimmedFieldCount,
     long SkippedBlankRecordCount,
-    long SkippedRepeatedHeaderCount
+    long SkippedRepeatedHeaderCount,
+    long ManuallyReplacedRecordCount = 0,
+    long ManuallySkippedRecordCount = 0
 )
 {
-    public long RepairedRecordCount => checked(PaddedRecordCount + TrimmedRecordCount);
+    public long RepairedRecordCount => checked(PaddedRecordCount + TrimmedRecordCount + ManuallyReplacedRecordCount);
 
-    public long SkippedRecordCount => checked(SkippedBlankRecordCount + SkippedRepeatedHeaderCount);
+    public long SkippedRecordCount => checked(SkippedBlankRecordCount + SkippedRepeatedHeaderCount + ManuallySkippedRecordCount);
 
     public bool HasChanges => RepairedRecordCount != 0 || SkippedRecordCount != 0;
 }

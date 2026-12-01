@@ -814,6 +814,8 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.True(diagnostics.GetProperty("issuesTruncated").GetBoolean());
             Assert.Equal(105L, diagnostics.GetProperty("missingDataRecordCount").GetInt64());
             Assert.Equal(0L, diagnostics.GetProperty("trimmableExtraFieldRecordCount").GetInt64());
+            Assert.Equal(1L, diagnostics.GetProperty("unresolvedIssueCount").GetInt64());
+            Assert.Single(diagnostics.GetProperty("unresolvedIssues").EnumerateArray());
 
             using var confirmation = await PostAsync(
                 project.OwnerId,
@@ -822,6 +824,178 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
 
             Assert.Equal(HttpStatusCode.Conflict, confirmation.StatusCode);
+        }
+        finally
+        {
+            await DeleteProjectAsync(project);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateAndConfirm_ShouldReplayManualCorrectionsByOriginalRecordNumber()
+    {
+        var project = new Project(Guid.NewGuid(), "Manual CSV corrections");
+        var configuration = new CsvImportConfiguration(
+            ';', CsvFileEncoding.Utf8, true, '"', '"', false
+        );
+
+        var bytes = Encoding.UTF8.GetBytes(
+            "Code;City;Amount\r\n"
+            + "001;Paris;10;extra\r\n"
+            + "002;Rome;20;discard\r\n"
+            + "003;30\r\n"
+            + "004;Milan\r\n"
+            + "005;\"New\r\nYork\";50"
+        );
+        var session = await CreateSessionAsync(project, configuration, bytes);
+        var url = SessionUrl(project, session);
+        var options = new CsvRepairOptions(PadMissingTrailingFields: true);
+
+        try
+        {
+            using var initial = await PostAsync(
+                project.OwnerId,
+                url + "/validate",
+                new ImportSessionValidationRequest(session.Revision, null, options)
+            );
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, initial.StatusCode);
+
+            using (var problem = JsonDocument.Parse(await initial.Content.ReadAsStringAsync(CancellationToken)))
+            {
+                var diagnostics = problem.RootElement.GetProperty("diagnostics");
+                Assert.Equal(2L, diagnostics.GetProperty("unresolvedIssueCount").GetInt64());
+                var issue = diagnostics.GetProperty("unresolvedIssues")[0];
+                Assert.Equal(2L, issue.GetProperty("recordNumber").GetInt64());
+                Assert.Equal("001;Paris;10;extra", issue.GetProperty("rawRecord").GetString());
+                Assert.False(issue.GetProperty("rawRecordTruncated").GetBoolean());
+            }
+
+            var corrections = new CsvManualCorrectionRequest[]
+            {
+                new(2, false, "001;\"Paris;extra\";10"),
+                new(3, true, null),
+                new(4, false, "003;;30")
+            };
+
+            var invalidCorrections = new CsvManualCorrectionRequest[][]
+            {
+                [new(2, false, "001;Paris;10\n007;Oslo;70")],
+                [new(99, true, null)],
+                [new(6, true, null)]
+            };
+
+            foreach (var invalid in invalidCorrections)
+            {
+                using var rejection = await PostAsync(
+                    project.OwnerId,
+                    url + "/validate",
+                    new ImportSessionValidationRequest(session.Revision, null, options, invalid)
+                );
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, rejection.StatusCode);
+            }
+
+            using var invalidHeader = await PostAsync(
+                project.OwnerId,
+                url + "/validate",
+                new ImportSessionValidationRequest(session.Revision, null, options, [new(1, true, null)])
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, invalidHeader.StatusCode);
+
+            using var validation = await PostAsync(
+                project.OwnerId,
+                url + "/validate",
+                new ImportSessionValidationRequest(session.Revision, null, options, corrections)
+            );
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
+                JsonOptions,
+                CancellationToken
+            );
+            Assert.NotNull(validated);
+            Assert.Equal(4, validated.Plan.ValidatedRowCount);
+            Assert.Equal(new CsvRepairSummary(1, 1, 0, 0, 0, 0, 2, 1), validated.Plan.RepairSummary);
+            Assert.Equal(3, validated.Plan.ManualCorrections.Count);
+            Assert.Equal(0L, validated.Diagnostics!.UnresolvedIssueCount);
+            Assert.Empty(validated.Diagnostics.UnresolvedIssues!);
+
+            using var confirmation = await PostAsync(
+                project.OwnerId,
+                url + "/confirm",
+                new ConfirmImportSessionRequest(validated.Revision, "Manual CSV")
+            );
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+                JsonOptions,
+                CancellationToken
+            );
+            Assert.NotNull(result);
+
+            await using (var processing = _fixture.Services.CreateAsyncScope())
+            {
+                var processor = processing.ServiceProvider.GetRequiredService<ImportJobProcessor>();
+                Assert.True(await processor.ProcessNextAsync(CancellationToken));
+            }
+
+            await using var verification = _fixture.Services.CreateAsyncScope();
+            var context = verification.ServiceProvider.GetRequiredService<AppDbContext>();
+            var storage = verification.ServiceProvider.GetRequiredService<LocalFileStorage>();
+            var job = await context.ImportJobs.SingleAsync(item => item.Id == result.ImportJobId, CancellationToken);
+            Assert.Equal(ImportJobStatus.Completed, job.Status);
+            Assert.Equal(validated.Plan.ManualCorrections.ToArray(), job.Plan!.ManualCorrections.ToArray());
+            Assert.Equal(validated.Plan.RepairSummary, job.Plan.RepairSummary);
+            Assert.Equal(validated.Plan.ValidatedContentSha256, job.Plan.ValidatedContentSha256);
+
+            var version = await context.DatasetVersions.SingleAsync(
+                item => item.Id == result.DatasetVersionId,
+                CancellationToken
+            );
+            Assert.Equal(DatasetVersionStatus.Ready, version.Status);
+            Assert.Equal(4, version.RowCount);
+
+            await using (var original = await storage.OpenReadAsync(session.SourceStorageKey, CancellationToken))
+            {
+                using var buffer = new MemoryStream();
+                await original.CopyToAsync(buffer, CancellationToken);
+                Assert.Equal(bytes, buffer.ToArray());
+            }
+
+            await storage.ExecuteWithReadLeaseAsync(
+                version.StorageKey!,
+                async (path, ct) =>
+                {
+                    await using var connection = new DuckDBConnection("DataSource=:memory:");
+                    await connection.OpenAsync(ct);
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
+                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    await using var reader = await command.ExecuteReaderAsync(ct);
+
+                    Assert.True(await reader.ReadAsync(ct));
+                    Assert.Equal(1L, reader.GetInt64(0));
+                    Assert.Equal("Paris;extra", reader.GetString(1));
+                    Assert.Equal(10L, reader.GetInt64(2));
+
+                    Assert.True(await reader.ReadAsync(ct));
+                    Assert.Equal(3L, reader.GetInt64(0));
+                    Assert.True(reader.IsDBNull(1));
+                    Assert.Equal(30L, reader.GetInt64(2));
+
+                    Assert.True(await reader.ReadAsync(ct));
+                    Assert.Equal(4L, reader.GetInt64(0));
+                    Assert.Equal("Milan", reader.GetString(1));
+                    Assert.True(reader.IsDBNull(2));
+
+                    Assert.True(await reader.ReadAsync(ct));
+                    Assert.Equal(5L, reader.GetInt64(0));
+                    Assert.Equal("New\r\nYork", reader.GetString(1));
+                    Assert.Equal(50L, reader.GetInt64(2));
+                    Assert.False(await reader.ReadAsync(ct));
+
+                    return true;
+                },
+                CancellationToken
+            );
         }
         finally
         {

@@ -18,6 +18,8 @@ public abstract record ImportSessionValidationResult
 
     public sealed record InvalidRepairOptions : ImportSessionValidationResult;
 
+    public sealed record InvalidManualCorrections : ImportSessionValidationResult;
+
     public sealed record StructuralFailure(
         long Revision,
         CsvStructuralDiagnostics Diagnostics

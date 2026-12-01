@@ -11,34 +11,73 @@ internal static class CsvRepairProcessor
 
     private const int BufferSize = 64 * 1024;
 
+    private enum RepairAction
+    {
+        None,
+        Pad,
+        Trim,
+        SkipBlank,
+        SkipHeader,
+        Replace,
+        SkipManual
+    }
+
     public static async Task<CsvPreparedSource> PrepareAsync(
         string utf8Path,
         string workspacePath,
         CsvImportPlan plan,
         CancellationToken cancellationToken)
     {
-        var diagnostics = await CsvStructureInspector.InspectAsync(
+        var corrections = plan.ManualCorrections.ToDictionary(correction => correction.RecordNumber);
+
+        var strictUtf8 = new UTF8Encoding(false, true);
+
+        foreach (var correction in corrections.Values)
+        {
+            if (correction.Skip)
+            {
+                continue;
+            }
+
+            try
+            {
+                _ = strictUtf8.GetByteCount(correction.Replacement!);
+            }
+            catch (EncoderFallbackException)
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv,
+                    $"Replacement for record {correction.RecordNumber} contains invalid Unicode."
+                );
+            }
+
+            using var replacementReader = new StringReader(correction.Replacement!);
+            var replacement = await CsvStructureInspector.InspectAsync(
+                replacementReader,
+                plan,
+                cancellationToken
+            );
+
+            if (!replacement.IsComplete || replacement.HasIssues
+                || replacement.CompletedRecordCount != 1)
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv,
+                    $"Replacement for record {correction.RecordNumber} must contain exactly one complete CSV record matching the schema."
+                );
+            }
+        }
+
+        var (diagnostics, summary) = await AnalyzeAsync(
             utf8Path,
             plan,
+            corrections,
             cancellationToken
-        );
-
-        var options = plan.RepairOptions;
-
-        var summary = new CsvRepairSummary(
-            options.PadMissingTrailingFields ? diagnostics.MissingDataRecordCount : 0,
-            options.PadMissingTrailingFields ? diagnostics.MissingDataFieldCount : 0,
-            options.TrimExtraEmptyTrailingFields ? diagnostics.TrimmableExtraFieldRecordCount : 0,
-            options.TrimExtraEmptyTrailingFields ? diagnostics.TrimmableExtraFieldCount : 0,
-            options.SkipBlankRecords ? diagnostics.BlankDataRecordCount : 0,
-            options.SkipRepeatedHeaders ? diagnostics.RepeatedHeaderRecordCount : 0
         );
 
         if (!diagnostics.IsComplete || diagnostics.HasUncertainRecordBoundaries
             || diagnostics.HeaderHasIssues || diagnostics.CompletedRecordCount == 0
-            || diagnostics.MissingFieldRecordCount != summary.PaddedRecordCount
-            || diagnostics.ExtraFieldRecordCount != summary.TrimmedRecordCount
-            || diagnostics.BlankRecordCount != summary.SkippedBlankRecordCount)
+            || diagnostics.UnresolvedIssueCount != 0)
         {
             throw new CsvStructuralValidationException(diagnostics);
         }
@@ -74,7 +113,9 @@ internal static class CsvRepairProcessor
             utf8Path,
             repairedPath,
             plan,
+            corrections,
             diagnostics,
+            summary,
             cancellationToken
         );
 
@@ -97,13 +138,175 @@ internal static class CsvRepairProcessor
         return new CsvPreparedSource(repairedPath, diagnostics, summary, expectedRows);
     }
 
+    private static async Task<(CsvStructuralDiagnostics Diagnostics, CsvRepairSummary Summary)> AnalyzeAsync(
+        string sourcePath,
+        CsvImportPlan plan,
+        IReadOnlyDictionary<long, CsvManualCorrection> corrections,
+        CancellationToken cancellationToken,
+        Action<CsvRecordInfo, RepairAction>? onRecord = null)
+    {
+        var unresolved = new List<CsvStructuralIssue>();
+        long unresolvedCount = 0;
+        long paddedRecords = 0;
+        long paddedFields = 0;
+        long trimmedRecords = 0;
+        long trimmedFields = 0;
+        long skippedBlankRecords = 0;
+        long skippedHeaders = 0;
+        long manuallyReplaced = 0;
+        long manuallySkipped = 0;
+        long? invalidTarget = null;
+
+        var diagnostics = await CsvStructureInspector.InspectAsync(
+            sourcePath,
+            plan,
+            cancellationToken,
+            record =>
+            {
+                var action = GetAction(record, plan, corrections);
+
+                if (corrections.ContainsKey(record.RecordNumber)
+                    && action is not (RepairAction.Replace or RepairAction.SkipManual))
+                {
+                    invalidTarget ??= record.RecordNumber;
+                }
+
+                switch (action)
+                {
+                    case RepairAction.Pad:
+                        paddedRecords++;
+                        paddedFields += plan.Columns.Count - record.FieldCount;
+                        break;
+                    case RepairAction.Trim:
+                        trimmedRecords++;
+                        trimmedFields += record.FieldCount - plan.Columns.Count;
+                        break;
+                    case RepairAction.SkipBlank:
+                        skippedBlankRecords++;
+                        break;
+                    case RepairAction.SkipHeader:
+                        skippedHeaders++;
+                        break;
+                    case RepairAction.Replace:
+                        manuallyReplaced++;
+                        break;
+                    case RepairAction.SkipManual:
+                        manuallySkipped++;
+                        break;
+                    case RepairAction.None when record.Issue is not null:
+                        AddUnresolved(record.Issue);
+                        break;
+                }
+
+                onRecord?.Invoke(record, action);
+            }
+        );
+
+        // The inspector cannot identify a complete record for these two cases.
+        if (!diagnostics.IsComplete || diagnostics.CompletedRecordCount == 0)
+        {
+            var terminalIssue = diagnostics.Issues.LastOrDefault();
+
+            if (terminalIssue is not null)
+            {
+                AddUnresolved(terminalIssue);
+            }
+        }
+
+        diagnostics = diagnostics with
+        {
+            UnresolvedIssues = unresolved.AsReadOnly(),
+            UnresolvedIssueCount = unresolvedCount
+        };
+
+        if (diagnostics.IsComplete && (invalidTarget is not null
+            || manuallyReplaced + manuallySkipped != corrections.Count))
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                invalidTarget is long number
+                    ? $"Record {number} is not a structurally damaged data record."
+                    : "A manual correction targets a record that does not exist.",
+                diagnostics
+            );
+        }
+
+        return (diagnostics, new CsvRepairSummary(
+            paddedRecords,
+            paddedFields,
+            trimmedRecords,
+            trimmedFields,
+            skippedBlankRecords,
+            skippedHeaders,
+            manuallyReplaced,
+            manuallySkipped
+        ));
+
+        void AddUnresolved(CsvStructuralIssue issue)
+        {
+            unresolvedCount++;
+
+            if (unresolved.Count < CsvStructureInspector.MaxReportedIssues)
+            {
+                unresolved.Add(issue);
+            }
+        }
+    }
+
+    private static RepairAction GetAction(
+        CsvRecordInfo record,
+        CsvImportPlan plan,
+        IReadOnlyDictionary<long, CsvManualCorrection> corrections)
+    {
+        if (plan.Configuration.HasHeader && record.RecordNumber == 1)
+        {
+            return RepairAction.None;
+        }
+
+        // Explicit corrections have precedence over automatic rules.
+        // Healthy records are not editable in this structural repair stage.
+        if (record.Issue is not null && corrections.TryGetValue(record.RecordNumber, out var correction))
+        {
+            return correction.Skip ? RepairAction.SkipManual : RepairAction.Replace;
+        }
+
+        var options = plan.RepairOptions;
+
+        if (record.IsBlank && options.SkipBlankRecords)
+        {
+            return RepairAction.SkipBlank;
+        }
+
+        if (record.IsRepeatedHeader && options.SkipRepeatedHeaders)
+        {
+            return RepairAction.SkipHeader;
+        }
+
+        if (!record.IsBlank && record.FieldCount < plan.Columns.Count
+            && options.PadMissingTrailingFields)
+        {
+            return RepairAction.Pad;
+        }
+
+        if (record.FieldCount > plan.Columns.Count && record.LastNonEmptyField <= plan.Columns.Count
+            && options.TrimExtraEmptyTrailingFields)
+        {
+            return RepairAction.Trim;
+        }
+
+        return RepairAction.None;
+    }
+
     private static async Task WriteRepairedAsync(
         string sourcePath,
         string repairedPath,
         CsvImportPlan plan,
+        IReadOnlyDictionary<long, CsvManualCorrection> corrections,
         CsvStructuralDiagnostics originalDiagnostics,
+        CsvRepairSummary originalSummary,
         CancellationToken cancellationToken)
     {
+        // Copy source ranges without buffering entire records.
         using var source = new StreamReader(
             sourcePath,
             new UTF8Encoding(true, true),
@@ -128,33 +331,20 @@ internal static class CsvRepairProcessor
         );
 
         var buffer = new char[BufferSize];
-        var options = plan.RepairOptions;
-        var expectedFields = plan.Columns.Count;
 
-        long paddedRecords = 0;
-        long paddedFields = 0;
-        long trimmedRecords = 0;
-        long trimmedFields = 0;
-        long skippedBlankRecords = 0;
-        long skippedHeaders = 0;
-
-        var replay = await CsvStructureInspector.InspectAsync(
+        var (replay, replaySummary) = await AnalyzeAsync(
             sourcePath,
             plan,
+            corrections,
             cancellationToken,
             CopyRecord
         );
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!replay.IsComplete || source.Peek() != -1
+        if (!replay.IsComplete || replay.UnresolvedIssueCount != 0 || source.Peek() != -1
             || replay.CompletedRecordCount != originalDiagnostics.CompletedRecordCount
-            || paddedRecords != (options.PadMissingTrailingFields ? originalDiagnostics.MissingDataRecordCount : 0)
-            || paddedFields != (options.PadMissingTrailingFields ? originalDiagnostics.MissingDataFieldCount : 0)
-            || trimmedRecords != (options.TrimExtraEmptyTrailingFields ? originalDiagnostics.TrimmableExtraFieldRecordCount : 0)
-            || trimmedFields != (options.TrimExtraEmptyTrailingFields ? originalDiagnostics.TrimmableExtraFieldCount : 0)
-            || skippedBlankRecords != (options.SkipBlankRecords ? originalDiagnostics.BlankDataRecordCount : 0)
-            || skippedHeaders != (options.SkipRepeatedHeaders ? originalDiagnostics.RepeatedHeaderRecordCount : 0))
+            || replaySummary != originalSummary)
         {
             throw SourceMismatch();
         }
@@ -162,46 +352,23 @@ internal static class CsvRepairProcessor
         await writer.FlushAsync(cancellationToken);
         CheckOutputSize();
 
-        void CopyRecord(CsvRecordInfo record)
+        void CopyRecord(CsvRecordInfo record, RepairAction action)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var isHeader = plan.Configuration.HasHeader && record.RecordNumber == 1;
-            var skip = false;
-            var trim = 0L;
-            var pad = 0L;
+            var skip = action is RepairAction.SkipBlank
+                or RepairAction.SkipHeader or RepairAction.SkipManual;
+            var replace = action == RepairAction.Replace;
+            var trim = action == RepairAction.Trim ? record.FieldCount - plan.Columns.Count : 0;
+            var pad = action == RepairAction.Pad ? plan.Columns.Count - record.FieldCount : 0;
 
-            if (!isHeader)
-            {
-                if (record.IsBlank && options.SkipBlankRecords)
-                {
-                    skip = true;
-                    skippedBlankRecords++;
-                }
-                else if (record.IsRepeatedHeader && options.SkipRepeatedHeaders)
-                {
-                    skip = true;
-                    skippedHeaders++;
-                }
-                else if (!record.IsBlank && record.FieldCount < expectedFields
-                    && options.PadMissingTrailingFields)
-                {
-                    pad = expectedFields - record.FieldCount;
-                    paddedRecords++;
-                    paddedFields += pad;
-                }
-                else if (record.FieldCount > expectedFields
-                    && record.LastNonEmptyField <= expectedFields
-                    && options.TrimExtraEmptyTrailingFields)
-                {
-                    trim = record.FieldCount - expectedFields;
-                    trimmedRecords++;
-                    trimmedFields += trim;
-                }
-            }
-
-            CopyCharacters(record.ContentLength - trim, write: !skip);
+            CopyCharacters(record.ContentLength - trim, write: !skip && !replace);
             CopyCharacters(trim, write: false);
+
+            if (replace)
+            {
+                writer.Write(corrections[record.RecordNumber].Replacement!);
+            }
 
             for (var index = 0L; index < pad; index++)
             {
