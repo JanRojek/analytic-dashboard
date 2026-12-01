@@ -28,11 +28,16 @@ internal static class CsvSourceEncoding
             cancellationToken: cancellationToken
         );
 
-        RejectUnsupportedBom(buffer.AsSpan(0, count));
+        var bom = DetectBom(buffer.AsSpan(0, count));
+
+        if (bom is not null)
+        {
+            return bom.Value;
+        }
 
         try
         {
-            StrictUtf8.GetDecoder().GetCharCount(buffer, 0, count, flush: false);
+            StrictUtf8.GetDecoder().GetCharCount(buffer, 0, count, flush: count < buffer.Length);
 
             return CsvFileEncoding.Utf8;
         }
@@ -42,53 +47,73 @@ internal static class CsvSourceEncoding
         }
     }
 
-    public static async Task<string> PrepareUtf8Async(
+    public static async Task<StreamReader> OpenReaderAsync(
         string sourcePath,
-        string workspacePath,
         CsvFileEncoding encoding,
         CancellationToken cancellationToken)
     {
-        await using var source = File.OpenRead(sourcePath);
+        var source = File.OpenRead(sourcePath);
 
-        var prefix = new byte[4];
-        var count = await source.ReadAtLeastAsync(
-            prefix,
-            prefix.Length,
-            throwOnEndOfStream: false,
-            cancellationToken: cancellationToken
+        try
+        {
+            var prefix = new byte[4];
+            var count = await source.ReadAtLeastAsync(
+                prefix,
+                prefix.Length,
+                throwOnEndOfStream: false,
+                cancellationToken: cancellationToken
+            );
+
+            var bom = DetectBom(prefix.AsSpan(0, count));
+
+            if (bom is not null && bom != encoding)
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.UnsupportedEncoding,
+                    $"The file has a {bom} BOM. Select the matching encoding."
+                );
+            }
+
+            source.Position = bom switch
+            {
+                CsvFileEncoding.Utf8 => 3,
+                CsvFileEncoding.Utf16Le or CsvFileEncoding.Utf16Be => 2,
+                _ => 0
+            };
+
+            return new StreamReader(
+                source,
+                GetEncoding(encoding),
+                detectEncodingFromByteOrderMarks: false,
+                bufferSize: 64 * 1024
+            );
+        }
+        catch
+        {
+            await source.DisposeAsync();
+            throw;
+        }
+    }
+
+    public static async Task<string> PrepareUtf8Async(
+        string sourcePath,
+        string workspacePath,
+        CsvImportConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        using var reader = await OpenReaderAsync(
+            sourcePath,
+            configuration.Encoding,
+            cancellationToken
         );
 
-        RejectUnsupportedBom(prefix.AsSpan(0, count));
-
-        if (encoding == CsvFileEncoding.Utf8)
+        if (configuration.Encoding == CsvFileEncoding.Utf8
+            && configuration.SkipLeadingLines == 0)
         {
             return sourcePath;
         }
 
-        if (prefix.AsSpan(0, count).StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }))
-        {
-            throw new CsvPreviewException(
-                CsvPreviewFailure.UnsupportedEncoding,
-                "The file has a UTF-8 BOM. Select UTF-8 encoding."
-            );
-        }
-
-        source.Position = 0;
-
-        var windows1250 = CodePagesEncodingProvider.Instance.GetEncoding(
-            1250,
-            EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback
-        )!;
-
         var destinationPath = Path.Combine(workspacePath, "utf8.csv");
-
-        using var reader = new StreamReader(
-            source,
-            windows1250,
-            detectEncodingFromByteOrderMarks: false,
-            bufferSize: 64 * 1024
-        );
 
         await using var destination = new FileStream(
             destinationPath,
@@ -101,12 +126,60 @@ internal static class CsvSourceEncoding
 
         await using var writer = new StreamWriter(destination, StrictUtf8);
         var chars = new char[64 * 1024];
+        var remainingLines = configuration.SkipLeadingLines;
+        var skipLf = false;
+        var hasContent = false;
 
         int read;
 
         while ((read = await reader.ReadAsync(chars.AsMemory(), cancellationToken)) > 0)
         {
-            await writer.WriteAsync(chars.AsMemory(0, read), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var start = 0;
+
+            while (start < read && (remainingLines > 0 || skipLf))
+            {
+                var character = chars[start];
+
+                if (skipLf)
+                {
+                    skipLf = false;
+
+                    if (character == '\n')
+                    {
+                        start++;
+                        continue;
+                    }
+                }
+
+                if (remainingLines == 0)
+                {
+                    break;
+                }
+
+                start++;
+
+                if (character is '\r' or '\n')
+                {
+                    remainingLines--;
+                    skipLf = character == '\r';
+                }
+            }
+
+            if (start < read)
+            {
+                hasContent = true;
+                await writer.WriteAsync(chars.AsMemory(start, read - start), cancellationToken);
+            }
+        }
+
+        if (configuration.SkipLeadingLines > 0 && !hasContent)
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "No CSV content remains after skipping the selected leading lines."
+            );
         }
 
         await writer.FlushAsync(cancellationToken);
@@ -114,16 +187,57 @@ internal static class CsvSourceEncoding
         return destinationPath;
     }
 
-    private static void RejectUnsupportedBom(ReadOnlySpan<byte> prefix)
+    private static Encoding GetEncoding(CsvFileEncoding encoding)
     {
-        if (prefix.StartsWith(new byte[] { 0xFF, 0xFE })
-            || prefix.StartsWith(new byte[] { 0xFE, 0xFF })
+        return encoding switch
+        {
+            CsvFileEncoding.Utf8 => StrictUtf8,
+            CsvFileEncoding.Utf16Le => new UnicodeEncoding(false, false, true),
+            CsvFileEncoding.Utf16Be => new UnicodeEncoding(true, false, true),
+            CsvFileEncoding.Windows1250 => GetCodePage(1250),
+            CsvFileEncoding.Windows1252 => GetCodePage(1252),
+            _ => throw new CsvPreviewException(
+                CsvPreviewFailure.UnsupportedEncoding,
+                "Unsupported CSV encoding."
+            )
+        };
+    }
+
+    private static Encoding GetCodePage(int codePage)
+    {
+        return CodePagesEncodingProvider.Instance.GetEncoding(
+            codePage,
+            EncoderFallback.ExceptionFallback,
+            DecoderFallback.ExceptionFallback
+        )!;
+    }
+
+    private static CsvFileEncoding? DetectBom(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.StartsWith(new byte[] { 0xFF, 0xFE, 0x00, 0x00 })
             || prefix.StartsWith(new byte[] { 0x00, 0x00, 0xFE, 0xFF }))
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.UnsupportedEncoding,
-                "UTF-16 and UTF-32 CSV files are not supported. Use UTF-8 or Windows-1250."
+                "UTF-32 CSV files are not supported. Select or convert to a supported encoding."
             );
         }
+
+        if (prefix.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }))
+        {
+            return CsvFileEncoding.Utf8;
+        }
+
+        if (prefix.StartsWith(new byte[] { 0xFF, 0xFE }))
+        {
+            return CsvFileEncoding.Utf16Le;
+        }
+
+        if (prefix.StartsWith(new byte[] { 0xFE, 0xFF }))
+        {
+            return CsvFileEncoding.Utf16Be;
+        }
+
+        return null;
     }
 }

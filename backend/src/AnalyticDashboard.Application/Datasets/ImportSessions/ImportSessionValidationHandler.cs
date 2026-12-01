@@ -31,6 +31,7 @@ public sealed class ImportSessionValidationHandler
         Guid ownerId,
         long expectedRevision,
         IReadOnlyList<string>? columnTypes,
+        CsvRepairOptions? repairOptions,
         CancellationToken cancellationToken)
     {
         var session = await _repository.GetByIdAndProjectOwnerAsync(
@@ -62,11 +63,23 @@ public sealed class ImportSessionValidationHandler
             return new ImportSessionValidationResult.InvalidTypes();
         }
 
-        int rowCount;
+        try
+        {
+            if (repairOptions is not null)
+            {
+                plan = plan.WithRepairOptions(repairOptions);
+            }
+        }
+        catch (ArgumentException)
+        {
+            return new ImportSessionValidationResult.InvalidRepairOptions();
+        }
+
+        CsvValidationSummary validation;
 
         try
         {
-            rowCount = await _validator.ValidateAsync(
+            validation = await _validator.ValidateAsync(
                 session.SourceStorageKey,
                 plan,
                 cancellationToken
@@ -83,7 +96,8 @@ public sealed class ImportSessionValidationHandler
         {
             return new ImportSessionValidationResult.Failed(
                 exception.Failure,
-                exception.Message
+                exception.Message,
+                exception.Diagnostics
             );
         }
 
@@ -94,7 +108,12 @@ public sealed class ImportSessionValidationHandler
             return new ImportSessionValidationResult.NotFound();
         }
 
-        var validated = plan.WithValidation(rowCount);
+        var validated = plan.WithValidation(
+            validation.RowCount,
+            validation.RepairSummary,
+            validation.ContentSha256
+        );
+
         session.SetValidatedPlan(validated, now);
 
         try
@@ -106,6 +125,10 @@ public sealed class ImportSessionValidationHandler
             return new ImportSessionValidationResult.Conflict();
         }
 
-        return new ImportSessionValidationResult.Success(session.Revision, validated);
+        return new ImportSessionValidationResult.Success(
+            session.Revision,
+            validated,
+            validation.Diagnostics
+        );
     }
 }

@@ -4,7 +4,7 @@ namespace AnalyticDashboard.Application.Datasets.ImportSessions;
 
 public interface ICsvImportValidator
 {
-    Task<int> ValidateAsync(
+    Task<CsvValidationSummary> ValidateAsync(
         string sourceStorageKey,
         CsvImportPlan plan,
         CancellationToken cancellationToken

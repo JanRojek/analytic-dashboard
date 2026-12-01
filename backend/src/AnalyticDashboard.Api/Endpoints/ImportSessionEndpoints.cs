@@ -178,6 +178,72 @@ public static class ImportSessionEndpoints
         .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
+        sessions.MapGet("/{sessionId:guid}/raw-preview", async (
+            Guid projectId,
+            Guid sessionId,
+            CsvFileEncoding? encoding,
+            HttpContext httpContext,
+            ClaimsPrincipal user,
+            GetImportSessionRawPreviewHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            httpContext.Response.Headers.CacheControl = "no-store";
+
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (encoding is not null && !Enum.IsDefined(encoding.Value))
+            {
+                return Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["Encoding"] = ["Unsupported CSV encoding."]
+                    }
+                );
+            }
+
+            var query = new GetImportSessionRawPreviewQuery(
+                sessionId,
+                projectId,
+                ownerId,
+                encoding
+            );
+
+            var result = await handler.HandleAsync(query, cancellationToken);
+
+            return result switch
+            {
+                GetImportSessionRawPreviewResult.Success success => Results.Ok(
+                    new ImportSessionRawPreviewResponse(
+                        success.Revision,
+                        success.Preview.Encoding,
+                        success.Preview.Text,
+                        success.Preview.IsTruncated,
+                        success.Preview.EncodingWasInferred
+                    )
+                ),
+                GetImportSessionRawPreviewResult.NotFound => Results.NotFound(),
+                GetImportSessionRawPreviewResult.Conflict => SessionConflict(),
+                GetImportSessionRawPreviewResult.Failed failed => PreviewProblem(
+                    failed.Failure,
+                    failed.Message,
+                    "CSV raw preview unavailable"
+                ),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("GetImportSessionRawPreview")
+        .Produces<ImportSessionRawPreviewResponse>()
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status429TooManyRequests)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         sessions.MapPost("/{sessionId:guid}/preview", async (
             Guid projectId,
             Guid sessionId,
@@ -207,6 +273,19 @@ public static class ImportSessionEndpoints
                 );
             }
 
+            if (body.ColumnNames is not null && (body.Configuration is null
+                || body.ColumnNames.Count is < 1 or > 512
+                || body.ColumnNames.Any(name => name is not null
+                    && (name.Length > 255 || name.Any(char.IsControl)))))
+            {
+                return Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["ColumnNames"] = ["Provide a complete CSV configuration and 1 to 512 column names, each up to 255 characters without control characters."]
+                    }
+                );
+            }
+
             CsvImportConfiguration? configuration;
 
             try
@@ -229,6 +308,7 @@ public static class ImportSessionEndpoints
                 ownerId,
                 body.ExpectedRevision.Value,
                 configuration,
+                body.ColumnNames,
                 cancellationToken
             );
 
@@ -245,7 +325,8 @@ public static class ImportSessionEndpoints
                         )).ToArray(),
                         success.Preview.Rows,
                         success.Preview.HasTruncatedValues,
-                        success.Preview.EncodingWasInferred
+                        success.Preview.EncodingWasInferred,
+                        success.Preview.IsSchemaOnly
                     )
                 ),
                 ImportSessionPreviewResult.NotFound => Results.NotFound(),
@@ -257,7 +338,10 @@ public static class ImportSessionEndpoints
                         ["code"] = "import_session_conflict"
                     }
                 ),
-                ImportSessionPreviewResult.Failed failed => PreviewProblem(failed),
+                ImportSessionPreviewResult.Failed failed => PreviewProblem(
+                    failed.Failure,
+                    failed.Message
+                ),
                 _ => throw new UnreachableException()
             };
         })
@@ -305,13 +389,18 @@ public static class ImportSessionEndpoints
                 ownerId,
                 body.ExpectedRevision.Value,
                 body.ColumnTypes,
+                body.RepairOptions,
                 cancellationToken
             );
 
             return result switch
             {
                 ImportSessionValidationResult.Success success => Results.Ok(
-                    new ImportSessionValidationResponse(success.Revision, success.Plan)
+                    new ImportSessionValidationResponse(
+                        success.Revision,
+                        success.Plan,
+                        CsvStructuralDiagnosticsResponse.FromDiagnostics(success.Diagnostics)
+                    )
                 ),
                 ImportSessionValidationResult.NotFound => Results.NotFound(),
                 ImportSessionValidationResult.Conflict => SessionConflict(),
@@ -319,6 +408,12 @@ public static class ImportSessionEndpoints
                     new Dictionary<string, string[]>
                     {
                         ["ColumnTypes"] = ["Invalid column types for the current CSV schema."]
+                    }
+                ),
+                ImportSessionValidationResult.InvalidRepairOptions => Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["RepairOptions"] = ["Repeated header removal requires a CSV header."]
                     }
                 ),
                 ImportSessionValidationResult.StructuralFailure failed => Results.Problem(
@@ -329,12 +424,15 @@ public static class ImportSessionEndpoints
                     {
                         ["code"] = "csv_structural_issues",
                         ["revision"] = failed.Revision,
-                        ["diagnostics"] = failed.Diagnostics
+                        ["diagnostics"] = CsvStructuralDiagnosticsResponse.FromDiagnostics(failed.Diagnostics)
                     }
                 ),
                 ImportSessionValidationResult.Failed failed => PreviewProblem(
-                    new ImportSessionPreviewResult.Failed(failed.Failure, failed.Message),
-                    "CSV validation failed"
+                    failed.Failure,
+                    failed.Message,
+                    "CSV validation failed",
+                    failed.Diagnostics,
+                    body.ExpectedRevision.Value
                 ),
                 _ => throw new UnreachableException()
             };
@@ -435,10 +533,13 @@ public static class ImportSessionEndpoints
     }
 
     private static IResult PreviewProblem(
-        ImportSessionPreviewResult.Failed failed,
-        string title = "CSV preview unavailable")
+        CsvPreviewFailure failure,
+        string message,
+        string title = "CSV preview unavailable",
+        CsvStructuralDiagnostics? diagnostics = null,
+        long? revision = null)
     {
-        var statusCode = failed.Failure switch
+        var statusCode = failure switch
         {
             CsvPreviewFailure.Busy => StatusCodes.Status429TooManyRequests,
             CsvPreviewFailure.Timeout => StatusCodes.Status503ServiceUnavailable,
@@ -446,14 +547,22 @@ public static class ImportSessionEndpoints
             _ => StatusCodes.Status422UnprocessableEntity
         };
 
+        var extensions = new Dictionary<string, object?>
+        {
+            ["code"] = failure.ToString()
+        };
+
+        if (diagnostics is not null)
+        {
+            extensions["revision"] = revision;
+            extensions["diagnostics"] = CsvStructuralDiagnosticsResponse.FromDiagnostics(diagnostics);
+        }
+
         return Results.Problem(
             statusCode: statusCode,
             title: title,
-            detail: failed.Message,
-            extensions: new Dictionary<string, object?>
-            {
-                ["code"] = failed.Failure.ToString()
-            }
+            detail: message,
+            extensions: extensions
         );
     }
 

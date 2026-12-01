@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 
@@ -98,6 +100,87 @@ public sealed class ImportSessionTests
         Assert.Throws<ArgumentException>(() => new ImportSession(
             Guid.NewGuid(), name, 1L, Now, TimeSpan.FromHours(24)
         ));
+    }
+
+    [Fact]
+    public void LegacyConfigurationJson_ShouldDefaultToNoSkippedLines()
+    {
+        const string json = """
+            {
+                "Delimiter": ",",
+                "Encoding": 0,
+                "HasHeader": true,
+                "Quote": null,
+                "Escape": null,
+                "ImportAllColumnsAsText": false
+            }
+            """;
+
+        var configuration = JsonSerializer.Deserialize<CsvImportConfiguration>(json);
+
+        Assert.NotNull(configuration);
+        Assert.Equal(0, configuration.SkipLeadingLines);
+        Assert.Equal(CsvFileEncoding.Utf8, configuration.Encoding);
+    }
+
+    [Fact]
+    public void LegacyPlanJson_ShouldPreserveStrictValidationAndNewPlansShouldRoundTrip()
+    {
+        const string json = """
+            {
+                "Configuration": {
+                    "Delimiter": ",",
+                    "Encoding": 0,
+                    "HasHeader": true,
+                    "Quote": null,
+                    "Escape": null,
+                    "ImportAllColumnsAsText": false
+                },
+                "Columns": [{"Name": "Id", "Type": "BIGINT"}],
+                "ValidatedRowCount": 3
+            }
+            """;
+
+        var legacy = JsonSerializer.Deserialize<CsvImportPlan>(json);
+
+        Assert.NotNull(legacy);
+        Assert.Equal(3, legacy.ValidatedRowCount);
+        Assert.False(legacy.RepairOptions.HasEnabledRules);
+        Assert.Null(legacy.RepairSummary);
+        Assert.Null(legacy.ValidatedContentSha256);
+
+        var options = new CsvRepairOptions(SkipRepeatedHeaders: true);
+        var summary = new CsvRepairSummary(0, 0, 0, 0, 0, 1);
+        var changed = legacy.WithRepairOptions(options);
+
+        Assert.Null(changed.ValidatedRowCount);
+        Assert.Null(changed.RepairSummary);
+
+        var contentSha256 = new string('A', 64);
+        var validated = changed.WithValidation(2, summary, contentSha256);
+
+        var roundTrip = JsonSerializer.Deserialize<CsvImportPlan>(
+            JsonSerializer.Serialize(validated)
+        );
+
+        Assert.NotNull(roundTrip);
+        Assert.Equal(2, roundTrip.ValidatedRowCount);
+        Assert.Equal(options, roundTrip.RepairOptions);
+        Assert.Equal(summary, roundTrip.RepairSummary);
+        Assert.Equal(contentSha256, roundTrip.ValidatedContentSha256);
+
+        var withDifferentOptions = roundTrip.WithRepairOptions(new CsvRepairOptions());
+
+        Assert.Null(withDifferentOptions.ValidatedRowCount);
+        Assert.Null(withDifferentOptions.RepairSummary);
+        Assert.Null(withDifferentOptions.ValidatedContentSha256);
+
+        var withTypes = roundTrip.WithTypes(["VARCHAR"]);
+
+        Assert.Equal(options, withTypes.RepairOptions);
+        Assert.Null(withTypes.ValidatedRowCount);
+        Assert.Null(withTypes.RepairSummary);
+        Assert.Null(withTypes.ValidatedContentSha256);
     }
 
     [Fact]

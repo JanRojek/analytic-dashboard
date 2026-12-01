@@ -62,7 +62,6 @@ builder.Services.AddSwaggerGen(options =>
 {
     var defaultSchemaId = options.SchemaGeneratorOptions.SchemaIdSelector;
 
-    // Keep the published component IDs when replacing the Application records.
     options.CustomSchemaIds(type => type switch
     {
         _ when type == typeof(GetWidgetDataResponse) => "Success",
@@ -141,6 +140,7 @@ builder.Services.AddScoped<DeleteDatasetHandler>();
 builder.Services.AddScoped<ImportCsvDatasetHandler>();
 builder.Services.AddScoped<ImportSessionService>();
 builder.Services.AddScoped<ImportSessionPreviewHandler>();
+builder.Services.AddScoped<GetImportSessionRawPreviewHandler>();
 builder.Services.AddScoped<ImportSessionValidationHandler>();
 builder.Services.AddScoped<GetDatasetProfileHandler>();
 builder.Services.AddScoped<CreateDashboardHandler>();

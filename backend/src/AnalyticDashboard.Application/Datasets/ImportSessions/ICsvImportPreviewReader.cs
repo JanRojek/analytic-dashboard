@@ -7,6 +7,13 @@ public interface ICsvImportPreviewReader
     Task<CsvImportPreview> ReadAsync(
         string sourceStorageKey,
         CsvImportConfiguration? configuration,
+        IReadOnlyList<string?>? columnNames,
+        CancellationToken cancellationToken
+    );
+
+    Task<CsvRawPreview> ReadRawAsync(
+        string sourceStorageKey,
+        CsvFileEncoding? encoding,
         CancellationToken cancellationToken
     );
 }

@@ -29,7 +29,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
         _logger = logger;
     }
 
-    public async Task<int> ValidateAsync(
+    public async Task<CsvValidationSummary> ValidateAsync(
         string sourceStorageKey,
         CsvImportPlan plan,
         CancellationToken cancellationToken)
@@ -77,23 +77,13 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 "The file cannot be decoded using the selected encoding."
             );
         }
-        catch (DuckDBException exception) when (exception.ErrorType is
-            DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
-        {
-            _logger.LogInformation("CSV validation failed. ErrorType {ErrorType}.", exception.ErrorType);
-
-            throw new CsvPreviewException(
-                CsvPreviewFailure.InvalidCsv,
-                "CSV data does not match the selected schema or column types. Try adjusting the settings or importing the affected columns as text."
-            );
-        }
         finally
         {
             Slots.Release();
         }
     }
 
-    private async Task<int> ValidateCoreAsync(
+    private async Task<CsvValidationSummary> ValidateCoreAsync(
         string sourcePath,
         CsvImportPlan plan,
         CancellationToken cancellationToken)
@@ -105,40 +95,48 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             var utf8Path = await CsvSourceEncoding.PrepareUtf8Async(
                 sourcePath,
                 workspace.FullName,
-                plan.Configuration.Encoding,
+                plan.Configuration,
                 cancellationToken
             );
 
-            var diagnostics = await CsvStructureInspector.InspectAsync(
+            var prepared = await CsvRepairProcessor.PrepareAsync(
                 utf8Path,
+                workspace.FullName,
                 plan,
                 cancellationToken
             );
 
-            if (diagnostics.HasIssues)
+            var contentSha256 = await prepared.ComputeContentSha256Async(
+                cancellationToken
+            );
+
+            ImportMetadata result;
+
+            try
             {
-                throw new CsvStructuralValidationException(diagnostics);
+                result = await _importer.ConvertToParquetAsync(
+                    prepared.Path,
+                    Path.Combine(workspace.FullName, "validation.parquet"),
+                    plan,
+                    cancellationToken
+                );
             }
-
-            var expectedRows = diagnostics.CompletedRecordCount
-                - (plan.Configuration.HasHeader ? 1 : 0);
-
-            if (expectedRows > int.MaxValue)
+            catch (DuckDBException exception) when (exception.ErrorType is
+                DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
             {
+                _logger.LogInformation(
+                    "CSV validation failed. ErrorType {ErrorType}.",
+                    exception.ErrorType
+                );
+
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "The dataset exceeds the supported row count."
+                    "CSV data does not match the selected schema or column types. Try adjusting the settings or importing the affected columns as text.",
+                    prepared.Diagnostics
                 );
             }
 
-            var result = await _importer.ConvertToParquetAsync(
-                utf8Path,
-                Path.Combine(workspace.FullName, "validation.parquet"),
-                plan,
-                cancellationToken
-            );
-
-            if (result.RowCount != expectedRows || result.ColumnCount != plan.Columns.Count)
+            if (result.RowCount != prepared.ExpectedRowCount || result.ColumnCount != plan.Columns.Count)
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
@@ -146,7 +144,12 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 );
             }
 
-            return result.RowCount;
+            return new CsvValidationSummary(
+                result.RowCount,
+                prepared.RepairSummary,
+                prepared.Diagnostics,
+                contentSha256
+            );
         }
         finally
         {

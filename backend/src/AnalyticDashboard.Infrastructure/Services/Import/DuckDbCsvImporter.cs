@@ -58,9 +58,63 @@ public sealed class DuckDbCsvImporter
                 : await CsvSourceEncoding.PrepareUtf8Async(
                     tempSourcePath,
                     workspace.FullName,
-                    plan.Configuration.Encoding,
+                    plan.Configuration,
                     cancellationToken
                 );
+
+            if (plan is not null)
+            {
+                CsvPreparedSource prepared;
+
+                try
+                {
+                    prepared = await CsvRepairProcessor.PrepareAsync(
+                        sourcePath,
+                        workspace.FullName,
+                        plan,
+                        cancellationToken
+                    );
+                }
+                catch (CsvStructuralValidationException)
+                {
+                    throw new CsvPreviewException(
+                        CsvPreviewFailure.InvalidCsv,
+                        "The source no longer matches the validated CSV structure."
+                    );
+                }
+
+                if (prepared.ExpectedRowCount != plan.ValidatedRowCount
+                    || (plan.RepairSummary is not null
+                        && prepared.RepairSummary != plan.RepairSummary))
+                {
+                    throw new CsvPreviewException(
+                        CsvPreviewFailure.InvalidCsv,
+                        "The source no longer matches the validated row count and repair summary."
+                    );
+                }
+
+                // Older validated plans do not contain a content digest.
+                // Keep their existing schema, row count and repair checks.
+                if (plan.ValidatedContentSha256 is not null)
+                {
+                    var contentSha256 = await prepared.ComputeContentSha256Async(
+                        cancellationToken
+                    );
+
+                    if (!string.Equals(
+                        contentSha256,
+                        plan.ValidatedContentSha256,
+                        StringComparison.Ordinal))
+                    {
+                        throw new CsvPreviewException(
+                            CsvPreviewFailure.InvalidCsv,
+                            "The prepared CSV content no longer matches the validated import plan."
+                        );
+                    }
+                }
+
+                sourcePath = prepared.Path;
+            }
 
             var result = await ConvertToParquetAsync(
                 sourcePath,

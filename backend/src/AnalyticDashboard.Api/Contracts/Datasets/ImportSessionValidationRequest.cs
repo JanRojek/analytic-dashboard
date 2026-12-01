@@ -1,6 +1,9 @@
+using AnalyticDashboard.Domain.ValueObjects;
+
 namespace AnalyticDashboard.Api.Contracts.Datasets;
 
 public sealed record ImportSessionValidationRequest(
     long? ExpectedRevision,
-    IReadOnlyList<string>? ColumnTypes
+    IReadOnlyList<string>? ColumnTypes,
+    CsvRepairOptions? RepairOptions = null
 );

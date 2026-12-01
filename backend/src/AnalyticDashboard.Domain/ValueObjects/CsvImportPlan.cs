@@ -18,11 +18,20 @@ public sealed class CsvImportPlan
 
     public int? ValidatedRowCount { get; }
 
+    public CsvRepairOptions RepairOptions { get; }
+
+    public CsvRepairSummary? RepairSummary { get; }
+
+    public string? ValidatedContentSha256 { get; }
+
     [JsonConstructor]
     public CsvImportPlan(
         CsvImportConfiguration configuration,
         IReadOnlyList<CsvImportColumn> columns,
-        int? validatedRowCount = null)
+        int? validatedRowCount = null,
+        CsvRepairOptions? repairOptions = null,
+        CsvRepairSummary? repairSummary = null,
+        string? validatedContentSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(columns);
@@ -49,9 +58,54 @@ public sealed class CsvImportPlan
             throw new ArgumentOutOfRangeException(nameof(validatedRowCount));
         }
 
+        repairOptions ??= new CsvRepairOptions();
+
+        if (repairOptions.SkipRepeatedHeaders && !configuration.HasHeader)
+        {
+            throw new ArgumentException("Repeated header removal requires a header.", nameof(repairOptions));
+        }
+
+        if (validatedRowCount is not null && repairOptions.HasEnabledRules && repairSummary is null)
+        {
+            throw new ArgumentException("Validated repair options require a repair summary.", nameof(repairSummary));
+        }
+
+        if (repairSummary is not null && (
+            validatedRowCount is null
+            || repairSummary.PaddedRecordCount < 0
+            || repairSummary.TrimmedRecordCount < 0
+            || repairSummary.SkippedBlankRecordCount < 0
+            || repairSummary.SkippedRepeatedHeaderCount < 0
+            || repairSummary.PaddedFieldCount < repairSummary.PaddedRecordCount
+            || repairSummary.TrimmedFieldCount < repairSummary.TrimmedRecordCount
+            || (repairSummary.PaddedRecordCount == 0 && repairSummary.PaddedFieldCount != 0)
+            || (repairSummary.TrimmedRecordCount == 0 && repairSummary.TrimmedFieldCount != 0)
+            || repairSummary.PaddedRecordCount > validatedRowCount.Value
+            || repairSummary.TrimmedRecordCount > validatedRowCount.Value - repairSummary.PaddedRecordCount
+            || (!repairOptions.PadMissingTrailingFields && repairSummary.PaddedRecordCount != 0)
+            || (!repairOptions.TrimExtraEmptyTrailingFields && repairSummary.TrimmedRecordCount != 0)
+            || (!repairOptions.SkipBlankRecords && repairSummary.SkippedBlankRecordCount != 0)
+            || (!repairOptions.SkipRepeatedHeaders && repairSummary.SkippedRepeatedHeaderCount != 0)))
+        {
+            throw new ArgumentException("Invalid CSV repair summary.", nameof(repairSummary));
+        }
+
+        if (validatedContentSha256 is not null && (validatedRowCount is null
+            || validatedContentSha256.Length != 64
+            || !validatedContentSha256.All(char.IsAsciiHexDigit)))
+        {
+            throw new ArgumentException(
+                "A SHA-256 digest requires a validated plan.",
+                nameof(validatedContentSha256)
+            );
+        }
+
         Configuration = configuration;
         Columns = Array.AsReadOnly(columns.ToArray());
         ValidatedRowCount = validatedRowCount;
+        RepairOptions = repairOptions;
+        RepairSummary = repairSummary;
+        ValidatedContentSha256 = validatedContentSha256?.ToUpperInvariant();
     }
 
     public static bool IsSupportedType(string? type)
@@ -63,7 +117,7 @@ public sealed class CsvImportPlan
     {
         if (types is null)
         {
-            return new CsvImportPlan(Configuration, Columns);
+            return new CsvImportPlan(Configuration, Columns, repairOptions: RepairOptions);
         }
 
         if (types.Count != Columns.Count)
@@ -76,11 +130,28 @@ public sealed class CsvImportPlan
             types[index]
         )).ToArray();
 
-        return new CsvImportPlan(Configuration, columns);
+        return new CsvImportPlan(Configuration, columns, repairOptions: RepairOptions);
     }
 
-    public CsvImportPlan WithValidation(int rowCount)
+    public CsvImportPlan WithRepairOptions(CsvRepairOptions options)
     {
-        return new CsvImportPlan(Configuration, Columns, rowCount);
+        ArgumentNullException.ThrowIfNull(options);
+
+        return new CsvImportPlan(Configuration, Columns, repairOptions: options);
+    }
+
+    public CsvImportPlan WithValidation(
+        int rowCount,
+        CsvRepairSummary? repairSummary = null,
+        string? validatedContentSha256 = null)
+    {
+        return new CsvImportPlan(
+            Configuration,
+            Columns,
+            rowCount,
+            RepairOptions,
+            repairSummary,
+            validatedContentSha256
+        );
     }
 }

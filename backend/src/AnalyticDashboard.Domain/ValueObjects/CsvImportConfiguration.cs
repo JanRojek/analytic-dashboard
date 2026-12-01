@@ -14,13 +14,18 @@ public sealed record CsvImportConfiguration
 
     public bool ImportAllColumnsAsText { get; }
 
+    public int SkipLeadingLines { get; }
+
+    public const int MaxSkipLeadingLines = 10_000;
+
     public CsvImportConfiguration(
         char delimiter,
         CsvFileEncoding encoding,
         bool hasHeader,
         char? quote,
         char? escape,
-        bool importAllColumnsAsText)
+        bool importAllColumnsAsText,
+        int skipLeadingLines = 0)
     {
         if (delimiter is not (',' or ';' or '\t' or '|'))
         {
@@ -50,11 +55,17 @@ public sealed record CsvImportConfiguration
             );
         }
 
+        if (skipLeadingLines is < 0 or > MaxSkipLeadingLines)
+        {
+            throw new ArgumentOutOfRangeException(nameof(skipLeadingLines));
+        }
+
         Delimiter = delimiter;
         Encoding = encoding;
         HasHeader = hasHeader;
         Quote = quote;
         Escape = escape;
         ImportAllColumnsAsText = importAllColumnsAsText;
+        SkipLeadingLines = skipLeadingLines;
     }
 }

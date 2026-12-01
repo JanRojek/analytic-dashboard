@@ -4,8 +4,11 @@ namespace AnalyticDashboard.Application.Datasets.ImportSessions;
 
 public abstract record ImportSessionValidationResult
 {
-    public sealed record Success(long Revision, CsvImportPlan Plan)
-        : ImportSessionValidationResult;
+    public sealed record Success(
+        long Revision,
+        CsvImportPlan Plan,
+        CsvStructuralDiagnostics Diagnostics
+    ) : ImportSessionValidationResult;
 
     public sealed record NotFound : ImportSessionValidationResult;
 
@@ -13,11 +16,16 @@ public abstract record ImportSessionValidationResult
 
     public sealed record InvalidTypes : ImportSessionValidationResult;
 
+    public sealed record InvalidRepairOptions : ImportSessionValidationResult;
+
     public sealed record StructuralFailure(
         long Revision,
         CsvStructuralDiagnostics Diagnostics
     ) : ImportSessionValidationResult;
 
-    public sealed record Failed(CsvPreviewFailure Failure, string Message)
-        : ImportSessionValidationResult;
+    public sealed record Failed(
+        CsvPreviewFailure Failure,
+        string Message,
+        CsvStructuralDiagnostics? Diagnostics = null
+    ) : ImportSessionValidationResult;
 }

@@ -31,6 +31,7 @@ public sealed class ImportSessionPreviewHandler
         Guid ownerId,
         long expectedRevision,
         CsvImportConfiguration? configuration,
+        IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken)
     {
         var session = await _repository.GetByIdAndProjectOwnerAsync(
@@ -62,6 +63,7 @@ public sealed class ImportSessionPreviewHandler
             preview = await _reader.ReadAsync(
                 session.SourceStorageKey,
                 configuration,
+                columnNames,
                 cancellationToken
             );
         }

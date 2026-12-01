@@ -8,7 +8,8 @@ public sealed record CsvPreviewConfigurationRequest(
     bool? HasHeader,
     char? Quote,
     char? Escape,
-    bool? ImportAllColumnsAsText
+    bool? ImportAllColumnsAsText,
+    int SkipLeadingLines = 0
 )
 {
     public CsvImportConfiguration ToConfiguration()
@@ -25,7 +26,8 @@ public sealed record CsvPreviewConfigurationRequest(
             HasHeader.Value,
             Quote,
             Escape,
-            ImportAllColumnsAsText.Value
+            ImportAllColumnsAsText.Value,
+            SkipLeadingLines
         );
     }
 }

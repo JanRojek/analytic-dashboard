@@ -190,6 +190,143 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
     }
 
+    [Fact]
+    public async Task RawPreviewAndManualSchema_ShouldAllowDiagnosisWithoutAcceptingInvalidCsv()
+    {
+        var project = new Project(Guid.NewGuid(), "Malformed CSV preview");
+        const string text = "Id,Name,City\r\n1,Anna,Legnica,extra\r\n";
+
+        await AddProjectAsync(project);
+
+        try
+        {
+            var session = await UploadAsync(project, Encoding.UTF8.GetBytes(text));
+            var url = PreviewUrl(project, session);
+            var sessionUrl = $"/projects/{project.Id}/datasets/import-sessions/{session.Id}";
+
+            using var rawRequest = new HttpRequestMessage(HttpMethod.Get, sessionUrl + "/raw-preview");
+            rawRequest.Headers.Add(TestAuthHandler.UserIdHeader, project.OwnerId.ToString());
+
+            using var rawResponse = await _fixture.Client.SendAsync(rawRequest, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, rawResponse.StatusCode);
+
+            var raw = await rawResponse.Content.ReadFromJsonAsync<ImportSessionRawPreviewResponse>(
+                JsonOptions,
+                CancellationToken
+            );
+
+            Assert.NotNull(raw);
+            Assert.Equal(text, raw.Text);
+            Assert.Equal(session.Revision, raw.Revision);
+            Assert.False(raw.IsTruncated);
+            Assert.True(raw.EncodingWasInferred);
+
+            using var foreignRequest = new HttpRequestMessage(HttpMethod.Get, sessionUrl + "/raw-preview");
+            foreignRequest.Headers.Add(TestAuthHandler.UserIdHeader, Guid.NewGuid().ToString());
+
+            using var foreign = await _fixture.Client.SendAsync(foreignRequest, CancellationToken);
+            Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+
+            var configuration = new CsvPreviewConfigurationRequest(
+                ',',
+                CsvFileEncoding.Utf8,
+                true,
+                '"',
+                '"',
+                false
+            );
+
+            using var invalidSchema = await PreviewAsync(
+                project.OwnerId,
+                url,
+                new ImportSessionPreviewRequest(session.Revision, null, ["Id"])
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, invalidSchema.StatusCode);
+
+            using var previewResponse = await PreviewAsync(
+                project.OwnerId,
+                url,
+                new ImportSessionPreviewRequest(session.Revision, configuration, ["Id", "Id", null])
+            );
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions,
+                CancellationToken
+            );
+
+            Assert.NotNull(preview);
+            Assert.True(preview.IsSchemaOnly);
+            Assert.Empty(preview.Rows);
+            Assert.Equal(session.Revision + 1, preview.Revision);
+            Assert.Equal(new[] { "Id", "Id_2", "Column_3" }, preview.Columns.Select(column => column.Name));
+            Assert.All(preview.Columns, column => Assert.Equal("VARCHAR", column.ImportType));
+
+            using var validation = CreateRequest(project.OwnerId, sessionUrl + "/validate");
+            validation.Content = JsonContent.Create(
+                new ImportSessionValidationRequest(preview.Revision, null),
+                options: JsonOptions
+            );
+
+            using var validationResponse = await _fixture.Client.SendAsync(validation, CancellationToken);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, validationResponse.StatusCode);
+
+            using var problem = JsonDocument.Parse(await validationResponse.Content.ReadAsStringAsync(CancellationToken));
+            Assert.Equal("csv_structural_issues", problem.RootElement.GetProperty("code").GetString());
+
+            using var confirm = CreateRequest(project.OwnerId, sessionUrl + "/confirm");
+            confirm.Content = JsonContent.Create(
+                new ConfirmImportSessionRequest(preview.Revision, "Invalid dataset"),
+                options: JsonOptions
+            );
+
+            using var confirmation = await _fixture.Client.SendAsync(confirm, CancellationToken);
+            Assert.Equal(HttpStatusCode.Conflict, confirmation.StatusCode);
+        }
+        finally
+        {
+            await DeleteProjectAsync(project);
+        }
+    }
+
+    [Fact]
+    public async Task RawPreview_ShouldBoundTextAndRespectExplicitWindows1252Encoding()
+    {
+        var project = new Project(Guid.NewGuid(), "Bounded raw CSV preview");
+        var text = "Price,Name\n20,€" + new string('x', 40_000);
+        var bytes = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetBytes(text);
+
+        await AddProjectAsync(project);
+
+        try
+        {
+            var session = await UploadAsync(project, bytes);
+            var url = $"/projects/{project.Id}/datasets/import-sessions/{session.Id}/raw-preview?encoding=Windows1252";
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add(TestAuthHandler.UserIdHeader, project.OwnerId.ToString());
+
+            using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionRawPreviewResponse>(
+                JsonOptions,
+                CancellationToken
+            );
+
+            Assert.NotNull(preview);
+            Assert.True(preview.IsTruncated);
+            Assert.False(preview.EncodingWasInferred);
+            Assert.Equal(CsvFileEncoding.Windows1252, preview.Encoding);
+            Assert.Equal(text[..32_768], preview.Text);
+            Assert.Equal(session.Revision, preview.Revision);
+        }
+        finally
+        {
+            await DeleteProjectAsync(project);
+        }
+    }
+
     private async Task AddProjectAsync(Project project)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();

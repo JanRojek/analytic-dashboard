@@ -20,6 +20,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
     private const int MaxColumns = 512;
     private const int MaxCellChars = 512;
     private const int MaxPreviewChars = 1_000_000;
+    private const int MaxRawPreviewChars = 32_768;
 
     private static readonly SemaphoreSlim PreviewSlots = new(2, 2);
     private static readonly TimeSpan PreviewTimeout = TimeSpan.FromSeconds(60);
@@ -38,9 +39,34 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         _logger = logger;
     }
 
-    public async Task<CsvImportPreview> ReadAsync(
+    public Task<CsvImportPreview> ReadAsync(
         string sourceStorageKey,
         CsvImportConfiguration? configuration,
+        IReadOnlyList<string?>? columnNames,
+        CancellationToken cancellationToken)
+    {
+        return ExecutePreviewAsync(
+            sourceStorageKey,
+            (path, ct) => ReadCoreAsync(path, configuration, columnNames, ct),
+            cancellationToken
+        );
+    }
+
+    public Task<CsvRawPreview> ReadRawAsync(
+        string sourceStorageKey,
+        CsvFileEncoding? encoding,
+        CancellationToken cancellationToken)
+    {
+        return ExecutePreviewAsync(
+            sourceStorageKey,
+            (path, ct) => ReadRawCoreAsync(path, encoding, ct),
+            cancellationToken
+        );
+    }
+
+    private async Task<T> ExecutePreviewAsync<T>(
+        string sourceStorageKey,
+        Func<string, CancellationToken, Task<T>> operation,
         CancellationToken cancellationToken)
     {
         if (!await PreviewSlots.WaitAsync(0, cancellationToken))
@@ -58,7 +84,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             return await _fileStorage.ExecuteWithReadLeaseAsync(
                 sourceStorageKey,
-                (path, ct) => Task.Run(() => ReadCoreAsync(path, configuration, ct), ct),
+                (path, ct) => Task.Run(() => operation(path, ct), ct),
                 timeout.Token
             );
         }
@@ -105,9 +131,44 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         }
     }
 
+    private static async Task<CsvRawPreview> ReadRawCoreAsync(
+        string sourcePath,
+        CsvFileEncoding? requested,
+        CancellationToken cancellationToken)
+    {
+        var encoding = requested ?? await CsvSourceEncoding.DetectAsync(
+            sourcePath,
+            cancellationToken
+        );
+
+        using var reader = await CsvSourceEncoding.OpenReaderAsync(
+            sourcePath,
+            encoding,
+            cancellationToken
+        );
+
+        var buffer = new char[MaxRawPreviewChars + 1];
+        var count = await reader.ReadBlockAsync(buffer.AsMemory(), cancellationToken);
+        var truncated = count > MaxRawPreviewChars;
+        var length = Math.Min(count, MaxRawPreviewChars);
+
+        if (truncated && char.IsHighSurrogate(buffer[length - 1]))
+        {
+            length--;
+        }
+
+        return new CsvRawPreview(
+            encoding,
+            new string(buffer, 0, length),
+            truncated,
+            requested is null
+        );
+    }
+
     private async Task<CsvImportPreview> ReadCoreAsync(
         string sourcePath,
         CsvImportConfiguration? requested,
+        IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken)
     {
         var workspace = Directory.CreateTempSubdirectory("aperture-csv-preview-");
@@ -119,10 +180,19 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 cancellationToken
             );
 
+            var preparation = requested ?? new CsvImportConfiguration(
+                ',',
+                encoding,
+                true,
+                '"',
+                '"',
+                false
+            );
+
             var utf8Path = await CsvSourceEncoding.PrepareUtf8Async(
                 sourcePath,
                 workspace.FullName,
-                encoding,
+                preparation,
                 cancellationToken
             );
 
@@ -138,6 +208,66 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
             await using var connection = new DuckDBConnection(connectionString.ConnectionString);
             await connection.OpenAsync(cancellationToken);
+
+            if (columnNames is not null)
+            {
+                if (requested is null)
+                {
+                    throw new CsvPreviewException(
+                        CsvPreviewFailure.InvalidCsv,
+                        "A manual schema requires a complete CSV configuration."
+                    );
+                }
+
+                var manual = new SniffedCsv(
+                    requested,
+                    NormalizeManualColumns(columnNames)
+                );
+
+                try
+                {
+                    var preview = await ReadRowsAsync(
+                        connection,
+                        utf8Path,
+                        manual,
+                        false,
+                        cancellationToken
+                    );
+
+                    if (!preview.Columns.Select(column => column.Name)
+                        .SequenceEqual(manual.Columns.Select(column => column.Name)))
+                    {
+                        throw new CsvPreviewException(
+                            CsvPreviewFailure.InvalidCsv,
+                            "The preview does not match the manual schema."
+                        );
+                    }
+
+                    return preview;
+                }
+                catch (DuckDBException exception) when (exception.ErrorType is
+                    DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.InvalidCsv)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return new CsvImportPreview(
+                    requested,
+                    manual.Columns.Select(column => new CsvPreviewColumn(
+                        column.Name,
+                        "VARCHAR",
+                        "VARCHAR"
+                    )).ToArray(),
+                    [],
+                    false,
+                    false,
+                    IsSchemaOnly: true
+                );
+            }
 
             var sniffed = await SniffAsync(
                 connection,
@@ -169,6 +299,57 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 );
             }
         }
+    }
+
+    private static SniffedColumn[] NormalizeManualColumns(IReadOnlyList<string?> names)
+    {
+        if (names.Count is < 1 or > MaxColumns
+            || names.Any(name => name is not null
+                && (name.Length > 255 || name.Any(char.IsControl))))
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "Invalid manual CSV column schema."
+            );
+        }
+
+        var reserved = names.Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var columns = new SniffedColumn[names.Count];
+
+        for (var index = 0; index < names.Count; index++)
+        {
+            var name = names[index];
+
+            if (!string.IsNullOrWhiteSpace(name) && used.Add(name))
+            {
+                columns[index] = new SniffedColumn(name, "VARCHAR");
+                continue;
+            }
+
+            var stem = string.IsNullOrWhiteSpace(name) ? $"Column_{index + 1}" : name;
+            var candidate = stem;
+            var suffix = 2;
+
+            while (reserved.Contains(candidate) || !used.Add(candidate))
+            {
+                var ending = $"_{suffix++}";
+                var length = Math.Min(stem.Length, 255 - ending.Length);
+
+                if (length < stem.Length && char.IsHighSurrogate(stem[length - 1]))
+                {
+                    length--;
+                }
+
+                candidate = stem[..length] + ending;
+            }
+
+            columns[index] = new SniffedColumn(candidate, "VARCHAR");
+        }
+
+        return columns;
     }
 
     private static async Task<SniffedCsv> SniffAsync(

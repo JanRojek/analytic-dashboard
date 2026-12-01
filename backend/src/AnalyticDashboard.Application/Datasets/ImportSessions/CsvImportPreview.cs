@@ -7,5 +7,6 @@ public sealed record CsvImportPreview(
     IReadOnlyList<CsvPreviewColumn> Columns,
     IReadOnlyList<IReadOnlyList<string?>> Rows,
     bool HasTruncatedValues,
-    bool EncodingWasInferred
+    bool EncodingWasInferred,
+    bool IsSchemaOnly = false
 );
