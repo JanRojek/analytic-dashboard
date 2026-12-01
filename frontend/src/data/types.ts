@@ -146,10 +146,6 @@ export interface WidgetLayout {
   height: number;
 }
 
-export interface CreateWidgetInput extends WidgetInput {
-  layout: WidgetLayout;
-}
-
 export interface DashboardWidgetUpdate extends Omit<WidgetInput, "datasetId"> {
   widgetId: string;
   datasetId: string | null;
@@ -205,16 +201,6 @@ export interface DataAdapter {
   createDashboard(projectId: string, name: string): Promise<Dashboard>;
   deleteDashboard(projectId: string, dashboardId: string): Promise<void>;
   listWidgets(projectId: string, dashboardId: string): Promise<Widget[]>;
-  createWidget(
-    projectId: string,
-    dashboardId: string,
-    input: CreateWidgetInput,
-  ): Promise<Widget>;
-  deleteWidget(
-    projectId: string,
-    dashboardId: string,
-    widgetId: string,
-  ): Promise<void>;
   widgetData(
     projectId: string,
     dashboardId: string,

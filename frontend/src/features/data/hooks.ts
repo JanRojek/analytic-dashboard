@@ -5,9 +5,9 @@ import type { DatasetListParams } from "../../data/types";
 import { normalizeDatasetListParams } from "../../data/pagination";
 
 export function useDatasets(
-    projectId: string,
-    params: DatasetListParams = {},
-    enabled = true,
+  projectId: string,
+  params: DatasetListParams = {},
+  enabled = true,
 ) {
   const { adapter } = useSession();
   const filters = normalizeDatasetListParams(params);
@@ -15,11 +15,11 @@ export function useDatasets(
 
   return useQuery({
     queryKey: queryKeys.datasets.page(
-        projectId,
-        page,
-        pageSize,
-        search,
-        readyOnly,
+      projectId,
+      page,
+      pageSize,
+      search,
+      readyOnly,
     ),
     queryFn: () => adapter.listDatasets(projectId, filters),
     enabled: enabled && Boolean(projectId),
@@ -39,9 +39,9 @@ export function useDatasetsSummary(projectId: string) {
 const IMPORT_STATUS_POLL_INTERVAL_MS = 750;
 
 export function useImportStatus(
-    projectId: string,
-    datasetId: string,
-    enabled = true,
+  projectId: string,
+  datasetId: string,
+  enabled = true,
 ) {
   const { adapter, mode } = useSession();
 
@@ -70,7 +70,8 @@ export function useDeleteDataset(projectId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (datasetId: string) => adapter.deleteDataset(projectId, datasetId),
+    mutationFn: (datasetId: string) =>
+      adapter.deleteDataset(projectId, datasetId),
 
     onSuccess: async (_, datasetId) => {
       // All filtered pages and the project-wide summary share this prefix.
@@ -117,9 +118,9 @@ export function useDeleteDataset(projectId: string) {
 }
 
 export function useDataset(
-    projectId: string,
-    datasetId: string,
-    enabled = true,
+  projectId: string,
+  datasetId: string,
+  enabled = true,
 ) {
   const { adapter } = useSession();
 
@@ -131,9 +132,9 @@ export function useDataset(
 }
 
 export function useDatasetProfile(
-    projectId: string,
-    datasetId: string,
-    enabled = true,
+  projectId: string,
+  datasetId: string,
+  enabled = true,
 ) {
   const { adapter } = useSession();
 
@@ -145,11 +146,11 @@ export function useDatasetProfile(
 }
 
 export function useDatasetRows(
-    projectId: string,
-    datasetId: string,
-    page: number,
-    pageSize: number,
-    enabled = true,
+  projectId: string,
+  datasetId: string,
+  page: number,
+  pageSize: number,
+  enabled = true,
 ) {
   const { adapter } = useSession();
 

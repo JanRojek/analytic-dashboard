@@ -277,22 +277,6 @@ export const apiAdapter: DataAdapter = {
       widgetsPath(p, d),
       json({ widgets: updates, expectedRevision }, "PUT"),
     ),
-  async createWidget(p, d, input) {
-    const result = await request<{ id: string }>(
-      widgetsPath(p, d),
-      json(input),
-    );
-    const widgets = await request<Widget[]>(widgetsPath(p, d));
-    const widget = widgets.find((item) => item.id === result.id);
-    if (!widget)
-      throw new ApiError(
-        "The chart was created but could not be reloaded. Refresh the dashboard.",
-        0,
-      );
-    return widget;
-  },
-  deleteWidget: (p, d, w) =>
-    request<void>(widgetsPath(p, d, w), { method: "DELETE" }),
   async widgetData(p, d, w) {
     return (
       await request<{ items: QueryItem[] }>(`${widgetsPath(p, d, w)}/data`)

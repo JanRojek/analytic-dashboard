@@ -19,19 +19,19 @@ export function createEditorHistory(initial: EditorSnapshot): EditorHistory {
 }
 
 export function pushEditorChange(
-  history: EditorHistory,
-  next: EditorSnapshot,
-  groupId?: string,
+    history: EditorHistory,
+    next: EditorSnapshot,
+    groupId?: string,
 ): EditorHistory {
   if (next === history.present) {
     return history;
   }
 
   const continuesGroup =
-    Boolean(groupId) &&
-    groupId === history.lastChangeGroup &&
-    history.past.length > 0 &&
-    history.future.length === 0;
+      Boolean(groupId) &&
+      groupId === history.lastChangeGroup &&
+      history.past.length > 0 &&
+      history.future.length === 0;
 
   if (continuesGroup) {
     return {

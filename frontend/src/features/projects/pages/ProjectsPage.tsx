@@ -187,7 +187,6 @@ export default function ProjectsPage() {
             <TextInput
               aria-label="Filter projects on this page"
               placeholder="Filter this page…"
-              description="Filter and sort apply to this page only."
               value={search}
               onChange={(e) => setSearch(e.currentTarget.value)}
               leftSection={<Icon name="search" size={15} />}

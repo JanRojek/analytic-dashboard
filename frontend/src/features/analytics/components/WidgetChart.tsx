@@ -1,5 +1,6 @@
 ﻿import { Chart } from "../../../components/Charts";
 import { ErrorState } from "../../../components/Feedback";
+import { Icon } from "../../../components/Icon";
 import type { Widget } from "../../../data/types";
 
 import { useChartData } from "../hooks";
@@ -25,13 +26,20 @@ export function WidgetChart({
     projectId,
     widget.datasetId ?? "",
     config,
-    widget.datasetId !== null,
+    Boolean(widget.datasetId),
   );
 
-  if (widget.datasetId === null) {
+  if (!widget.datasetId) {
     return (
       <div className="widget-loading" role="status">
-        Source dataset removed
+        <Icon name="data" size={compact ? 16 : 24} />
+        <strong>Source removed</strong>
+        {!compact && (
+          <span>
+            The dataset was deleted. This chart's settings and layout are
+            preserved.
+          </span>
+        )}
       </div>
     );
   }

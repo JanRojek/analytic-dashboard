@@ -412,7 +412,8 @@ test("project and dashboard browsers use URL pages and server totals", async () 
     assert.match(projects, /25 projects/);
     assert.match(projects, /Project pages/);
     assert.match(projects, /Projects per page/);
-    assert.match(projects, /Filter and sort apply to this page only/);
+    assert.match(projects, /aria-label="Filter projects on this page"/);
+    assert.match(projects, /aria-label="Sort projects on this page"/);
     assert.match(projects, /25 dashboards/);
     const dashboards = render(h(DashboardsPage), client, {
       path: "/projects/:projectId/dashboards",
@@ -422,7 +423,7 @@ test("project and dashboard browsers use URL pages and server totals", async () 
     assert.match(dashboards, /25 dashboards/);
     assert.match(dashboards, /Dashboard pages/);
     assert.match(dashboards, /Dashboards per page/);
-    assert.match(dashboards, /Filters dashboards on the current page only/);
+    assert.match(dashboards, /aria-label="Filter dashboards on this page"/);
   } finally {
     client.clear();
   }

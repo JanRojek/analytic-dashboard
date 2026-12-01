@@ -41,7 +41,7 @@ export const DashboardWidgetContent = memo(function DashboardWidgetContent({
               <Icon name="settings" size={16} />
             </ActionIcon>
           </Tooltip>
-        ) : (
+        ) : widget.datasetId ? (
           <Tooltip label="Inspect results">
             <ActionIcon
               variant="subtle"
@@ -51,7 +51,7 @@ export const DashboardWidgetContent = memo(function DashboardWidgetContent({
               <Icon name="data" size={16} />
             </ActionIcon>
           </Tooltip>
-        )}
+        ) : null}
       </div>
 
       <WidgetChart widget={widget} projectId={projectId} fillHeight />

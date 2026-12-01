@@ -1,7 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, TextInput } from "@mantine/core";
 
 import { ErrorState } from "../../../components/Feedback";
+import { queryKeys } from "../../../data/queryKeys";
 import type {
   Dashboard,
   QueryConfig,
@@ -11,7 +12,7 @@ import type {
 import { useSession } from "../../../session/SessionContext";
 import { useDataset, useDatasetProfile } from "../../data/hooks";
 import { DatasetSelect } from "../../data/components/DatasetSelect";
-import { useCreateWidget } from "../../dashboards/hooks";
+import { appendChartToDashboard } from "../appendChartToDashboard";
 
 import { defaults, queryCaption } from "../chartConfig";
 import type { DraftWidget } from "../draftWidgets";
@@ -35,7 +36,7 @@ export function DraftChartInspector({
   onCreated,
 }: DraftChartInspectorProps) {
   const { adapter, mode } = useSession();
-  const createWidget = useCreateWidget(dashboard.projectId);
+  const queryClient = useQueryClient();
   const dataset = useDataset(
     dashboard.projectId,
     draft.datasetId ?? "",
@@ -88,20 +89,41 @@ export function DraftChartInspector({
         );
       }
 
-      if (mode === "demo") {
-        return createWidget.mutateAsync({
-          dashboardId: dashboard.id,
-          input,
-        });
-      }
-
-      return {
+      const widgetId = crypto.randomUUID();
+      const widget: Widget = {
         ...input,
-        id: crypto.randomUUID(),
+        id: widgetId,
         dashboardId: dashboard.id,
         createdAtUtc: new Date().toISOString(),
         layout: { ...layout },
-      } satisfies Widget;
+      };
+
+      if (mode === "demo") {
+        await appendChartToDashboard(
+          adapter,
+          dashboard.projectId,
+          dashboard.id,
+          input,
+          { widgetId, layout },
+        );
+
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.dashboards.widgets(
+              dashboard.projectId,
+              dashboard.id,
+            ),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.dashboards.detail(
+              dashboard.projectId,
+              dashboard.id,
+            ),
+          }),
+        ]);
+      }
+
+      return widget;
     },
     onSuccess: (widget) => onCreated(widget),
   });
@@ -170,7 +192,7 @@ export function DraftChartInspector({
       <p className="analytics-note">
         {mode === "api"
           ? "Applying data adds the configured chart to your editor. Save changes to publish it."
-          : "Your unfinished chart stays in this browser. Applying data creates it in the demo dashboard."}
+          : "Your unfinished chart stays in this browser. Applying data saves it to the demo dashboard."}
       </p>
 
       <Button

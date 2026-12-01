@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   Group,
@@ -10,17 +10,18 @@ import {
 } from "@mantine/core";
 import { useNavigate } from "react-router-dom";
 
+import { ApiError } from "../../../data/api";
+import { queryKeys } from "../../../data/queryKeys";
+import { appendChartToDashboard } from "../appendChartToDashboard";
+
 import { ErrorState } from "../../../components/Feedback";
 import type { WidgetInput } from "../../../data/types";
 import { useSession } from "../../../session/SessionContext";
 import {
   useCreateDashboard,
-  useCreateWidget,
   useDashboards,
   useDashboard,
 } from "../../dashboards/hooks";
-
-import { nextWidgetLayout } from "../widgetPlacement";
 
 type SaveChartDialogProps = {
   opened: boolean;
@@ -39,7 +40,7 @@ export function SaveChartDialog({
   const navigate = useNavigate();
 
   const createDashboard = useCreateDashboard(projectId);
-  const createWidget = useCreateWidget(projectId);
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(24);
   const dashboards = useDashboards(projectId, { page, pageSize }, opened);
@@ -62,30 +63,52 @@ export function SaveChartDialog({
     mutationFn: async () => {
       let dashboardId = target;
 
-      if (target === "__new__") {
+      if (dashboardId === "__new__") {
         const created = await createDashboard.mutateAsync(name.trim());
+
         dashboardId = created.id;
-        setTarget(created.id);
+
+        setTarget(dashboardId);
       }
 
       if (!dashboardId) {
         throw new Error("Choose a dashboard first.");
       }
 
-      const existingWidgets = await adapter.listWidgets(projectId, dashboardId);
+      try {
+        await appendChartToDashboard(adapter, projectId, dashboardId, input);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          throw new Error(
+            "This dashboard changed while the chart was being added. " +
+              "Nothing was overwritten. Press Add chart again to retry with the latest state.",
+          );
+        }
 
-      await createWidget.mutateAsync({
-        dashboardId,
-        input: {
-          ...input,
-          layout: nextWidgetLayout(existingWidgets),
-        },
-      });
+        throw error;
+      }
 
       return dashboardId;
     },
+
     onSuccess: (dashboardId) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboards.editorState(projectId, dashboardId),
+        refetchType: "none",
+      });
+
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboards.widgets(projectId, dashboardId),
+        refetchType: "none",
+      });
+
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboards.detail(projectId, dashboardId),
+        refetchType: "none",
+      });
+
       onClose();
+
       navigate(`/projects/${projectId}/dashboards/${dashboardId}/edit`);
     },
   });
@@ -124,7 +147,10 @@ export function SaveChartDialog({
               { value: "__new__", label: "+ Create a new dashboard" },
             ]}
             value={target}
-            onChange={setTarget}
+            onChange={(value) => {
+              save.reset();
+              setTarget(value);
+            }}
             disabled={save.isPending}
           />
         )}

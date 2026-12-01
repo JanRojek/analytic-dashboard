@@ -72,30 +72,38 @@ export function ConfiguredChartInspector({
           onChange={(event) => changeTitle(event.currentTarget.value)}
         />
 
-        {widget.datasetId !== null && (
-          <details className="inspector-visualization-details">
-            <summary>
-              Change visualization
-              <Icon name="chevron" size={14} />
-            </summary>
+        <details className="inspector-visualization-details">
+          <summary>
+            Change visualization
+            <Icon name="chevron" size={14} />
+          </summary>
 
-            <div className="inspector-visualization-picker">
-              <ChartTypePicker
-                value={widget.type}
-                onChange={(type) => onChange({ type })}
-              />
-            </div>
-          </details>
-        )}
+          <div className="inspector-visualization-picker">
+            <ChartTypePicker
+              value={widget.type}
+              onChange={(type) => onChange({ type })}
+            />
+          </div>
+        </details>
       </div>
 
-      <InspectorQuery
-        key={widget.id}
-        widget={widget}
-        projectId={projectId}
-        onChange={onChange}
-        onOpenDataset={onOpenDataset}
-      />
+      {widget.datasetId ? (
+        <InspectorQuery
+          key={widget.id}
+          widget={widget}
+          projectId={projectId}
+          onChange={onChange}
+          onOpenDataset={onOpenDataset}
+        />
+      ) : (
+        <div className="inspector-section">
+          <span className="inspector-label">Data &amp; question</span>
+          <p className="muted">
+            Source removed. The chart keeps its configuration and layout, but
+            its dataset is no longer available.
+          </p>
+        </div>
+      )}
 
       <div className="inspector-section">
         <Button
@@ -104,6 +112,7 @@ export function ConfiguredChartInspector({
           size="xs"
           leftSection={<Icon name="data" size={15} />}
           onClick={onInspectResults}
+          disabled={!widget.datasetId}
         >
           Inspect results
         </Button>

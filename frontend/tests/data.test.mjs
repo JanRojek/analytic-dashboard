@@ -233,14 +233,45 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
       project.id,
       "A new perspective",
     );
-    const widget = await demoAdapter.createWidget(project.id, dashboard.id, {
-      datasetId: prepared.id,
-      type: "BarChart",
-      title: "Revenue by region",
-      groupByColumn: "region",
-      measureColumn: "revenue",
-      aggregation: "Sum",
-    });
+    const snapshot = await demoAdapter.getDashboardEditorState(
+        project.id,
+        dashboard.id,
+    );
+
+    const widgetId = crypto.randomUUID();
+
+    await demoAdapter.updateDashboardWidgets(
+        project.id,
+        dashboard.id,
+        [
+          ...snapshot.widgets.map((item) => ({
+            widgetId: item.id,
+            datasetId: item.datasetId,
+            type: item.type,
+            title: item.title,
+            groupByColumn: item.groupByColumn,
+            measureColumn: item.measureColumn,
+            aggregation: item.aggregation,
+            layout: item.layout,
+          })),
+          {
+            widgetId,
+            datasetId: prepared.id,
+            type: "BarChart",
+            title: "Revenue by region",
+            groupByColumn: "region",
+            measureColumn: "revenue",
+            aggregation: "Sum",
+            layout: { x: 0, y: 0, width: 6, height: 14 },
+          },
+        ],
+        snapshot.dashboard.revision,
+    );
+
+    const widget = (await demoAdapter.listWidgets(project.id, dashboard.id))
+        .find((item) => item.id === widgetId);
+
+    assert.ok(widget);
     const chartData = await demoAdapter.widgetData(
       project.id,
       dashboard.id,
@@ -306,7 +337,28 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
         /source dataset is unavailable/,
     );
 
-    await demoAdapter.deleteWidget(project.id, dashboard.id, widget.id);
+    const beforeRemoval = await demoAdapter.getDashboardEditorState(
+        project.id,
+        dashboard.id,
+    );
+
+    await demoAdapter.updateDashboardWidgets(
+        project.id,
+        dashboard.id,
+        beforeRemoval.widgets
+            .filter((item) => item.id !== widget.id)
+            .map((item) => ({
+              widgetId: item.id,
+              datasetId: item.datasetId,
+              type: item.type,
+              title: item.title,
+              groupByColumn: item.groupByColumn,
+              measureColumn: item.measureColumn,
+              aggregation: item.aggregation,
+              layout: item.layout,
+            })),
+        beforeRemoval.dashboard.revision,
+    );
 
     assert.equal(
         (await demoAdapter.listWidgets(project.id, dashboard.id)).length,
