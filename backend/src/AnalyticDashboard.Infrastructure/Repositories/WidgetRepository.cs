@@ -55,6 +55,7 @@ public sealed class WidgetRepository : IWidgetRepository
                     && _dbContext.Projects.Any(project =>
                         project.Id == dashboard.ProjectId
                         && project.OwnerId == ownerId)))
+            .IgnoreQueryFilters()
             .OrderBy(widget => widget.CreatedAtUtc)
             .ThenBy(widget => widget.Id)
             .ToListAsync(cancellationToken);

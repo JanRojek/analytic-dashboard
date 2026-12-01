@@ -1,17 +1,8 @@
-using AnalyticDashboard.Api.Endpoints;
-using AnalyticDashboard.Infrastructure;
-using AnalyticDashboard.Application.Datasets.GetDatasetById;
-using AnalyticDashboard.Application.Datasets.GetDatasets;
-using AnalyticDashboard.Application.Datasets.DeleteDataset;
-using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
-using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
-using AnalyticDashboard.Application.Dashboards.CreateDashboard;
-using AnalyticDashboard.Application.Dashboards.DeleteDashboard;
-using AnalyticDashboard.Application.Dashboards.GetDashboardById;
-using AnalyticDashboard.Application.Dashboards.GetDashboards;
-using AnalyticDashboard.Application.Widgets.GetWidgets;
 using System.Text.Json.Serialization;
+
 using AnalyticDashboard.Api.Auth;
+using AnalyticDashboard.Api.Development;
+using AnalyticDashboard.Api.Endpoints;
 using AnalyticDashboard.Application.Analytics.QueryDataset;
 using AnalyticDashboard.Application.Auth.CompleteRegistration;
 using AnalyticDashboard.Application.Auth.ConfirmEmail;
@@ -24,22 +15,34 @@ using AnalyticDashboard.Application.Auth.Register;
 using AnalyticDashboard.Application.Auth.RegistrationStatus;
 using AnalyticDashboard.Application.Auth.ResendConfirmation;
 using AnalyticDashboard.Application.Auth.ResetPassword;
+using AnalyticDashboard.Application.Dashboards.CreateDashboard;
+using AnalyticDashboard.Application.Dashboards.DeleteDashboard;
+using AnalyticDashboard.Application.Dashboards.GetDashboardById;
+using AnalyticDashboard.Application.Dashboards.GetDashboardSnapshot;
+using AnalyticDashboard.Application.Dashboards.GetDashboards;
+using AnalyticDashboard.Application.Datasets.DeleteDataset;
+using AnalyticDashboard.Application.Datasets.GetDatasetById;
+using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
+using AnalyticDashboard.Application.Datasets.GetDatasets;
+using AnalyticDashboard.Application.Datasets.GetDatasetsSummary;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
+using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
+using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Projects.CreateProject;
 using AnalyticDashboard.Application.Projects.DeleteProject;
 using AnalyticDashboard.Application.Projects.GetProjectById;
 using AnalyticDashboard.Application.Projects.GetProjects;
 using AnalyticDashboard.Application.Projects.RenameProject;
 using AnalyticDashboard.Application.Widgets.GetWidgetData;
+using AnalyticDashboard.Application.Widgets.GetWidgets;
+using AnalyticDashboard.Application.Widgets.UpdateDashboardWidgets;
 using AnalyticDashboard.Infrastructure.Auth.Email;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Identity;
+using AnalyticDashboard.Infrastructure;
+
 using Microsoft.AspNetCore.Identity;
-using AnalyticDashboard.Api.Development;
-using AnalyticDashboard.Application.Dashboards.GetDashboardSnapshot;
-using AnalyticDashboard.Application.Datasets.GetDatasetsSummary;
-using AnalyticDashboard.Application.Widgets.UpdateDashboardWidgets;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -70,8 +73,7 @@ builder.Services
         options.Lockout.AllowedForNewUsers = true;
         options.Lockout.MaxFailedAccessAttempts = 5;
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-        options.Stores.SchemaVersion =
-            IdentitySchemaVersions.Version2;
+        options.Stores.SchemaVersion = IdentitySchemaVersions.Version2;
     })
     .AddEntityFrameworkStores<AppDbContext>()
     .AddSignInManager()
@@ -125,6 +127,9 @@ builder.Services.AddScoped<GetDatasetsHandler>();
 builder.Services.AddScoped<GetDatasetByIdHandler>();
 builder.Services.AddScoped<DeleteDatasetHandler>();
 builder.Services.AddScoped<ImportCsvDatasetHandler>();
+builder.Services.AddScoped<ImportSessionService>();
+builder.Services.AddScoped<ImportSessionPreviewHandler>();
+builder.Services.AddScoped<ImportSessionValidationHandler>();
 builder.Services.AddScoped<GetDatasetProfileHandler>();
 builder.Services.AddScoped<CreateDashboardHandler>();
 builder.Services.AddScoped<GetDashboardsHandler>();
@@ -188,6 +193,7 @@ app.UseAuthorization();
 app.MapHealthChecks("/health/db");
 
 app.MapDatasetEndpoints();
+app.MapImportSessionEndpoints();
 app.MapDashboardEndpoints();
 app.MapProjectEndpoints();
 app.MapAuthEndpoints();

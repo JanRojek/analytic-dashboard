@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using AnalyticDashboard.Application.Datasets.Persistence;
+
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -6,8 +8,7 @@ namespace AnalyticDashboard.Infrastructure.Storage;
 
 public sealed class StorageCleanupWorker : BackgroundService
 {
-    private static readonly TimeSpan PollInterval =
-        TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
 
     private const int BatchSize = 20;
 
@@ -33,6 +34,23 @@ public sealed class StorageCleanupWorker : BackgroundService
             {
                 try
                 {
+                    await ExpireSessionsAsync(stoppingToken);
+                }
+                catch (OperationCanceledException)
+                    when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogError(
+                        exception,
+                        "Import session expiration batch failed."
+                    );
+                }
+
+                try
+                {
                     await ProcessBatchAsync(stoppingToken);
                 }
                 catch (OperationCanceledException)
@@ -52,6 +70,22 @@ public sealed class StorageCleanupWorker : BackgroundService
         }
         catch (OperationCanceledException)
             when (stoppingToken.IsCancellationRequested) {}
+    }
+
+    private async Task ExpireSessionsAsync(CancellationToken cancellationToken)
+    {
+        for (var i = 0; i < BatchSize; i++)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+
+            var store = scope.ServiceProvider
+                .GetRequiredService<IImportSessionLifecycleStore>();
+
+            if (!await store.ExpireNextAsync(cancellationToken))
+            {
+                break;
+            }
+        }
     }
 
     private async Task ProcessBatchAsync(

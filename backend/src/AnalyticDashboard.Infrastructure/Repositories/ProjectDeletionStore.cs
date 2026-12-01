@@ -1,4 +1,4 @@
-﻿using AnalyticDashboard.Application.Projects.Persistence;
+using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
@@ -69,15 +69,25 @@ public sealed class ProjectDeletionStore : IProjectDeletionStore
             .Select(dataset => dataset.Id)
             .ToListAsync(cancellationToken);
 
-        foreach (var datasetId in datasetIds)
+        var unconfirmedDatasetIds = await _dbContext.ImportSessions
+            .Where(session => session.ProjectId == projectId
+                && session.Status != ImportSessionStatus.Confirmed)
+            .Select(session => session.DatasetId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var datasetId in datasetIds.Concat(unconfirmedDatasetIds).Distinct())
         {
             _cleanupQueue.EnqueueDatasetDeletion(datasetId);
         }
 
-        if (datasetIds.Count > 0)
+        if (datasetIds.Count > 0 || unconfirmedDatasetIds.Count > 0)
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
+
+        await _dbContext.ImportSessions
+            .Where(session => session.ProjectId == projectId)
+            .ExecuteDeleteAsync(cancellationToken);
 
         var affectedRows = await _dbContext.Projects
             .Where(project =>

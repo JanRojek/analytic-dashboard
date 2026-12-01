@@ -1,4 +1,7 @@
-﻿using AnalyticDashboard.Application.Datasets.Persistence;
+﻿using System.Text;
+
+using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.Persistence;
 
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
@@ -34,8 +37,7 @@ public sealed class ImportJobProcessor
         _logger = logger;
     }
 
-    public async Task<bool> ProcessNextAsync(
-        CancellationToken cancellationToken)
+    public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
     {
         var workItem = await _importJobRepository.ClaimNextPendingAsync(
             cancellationToken
@@ -86,7 +88,6 @@ public sealed class ImportJobProcessor
                 await heartbeat;
             }
 
-            // A heartbeat left running could undo the shorter retry cooldown.
             if (!processed)
             {
                 if (await _importJobRepository.TryAbandonAsync(workItem, cancellationToken))
@@ -151,6 +152,7 @@ public sealed class ImportJobProcessor
                 () => _csvImporter.ImportAsync(
                     workItem.Job.SourceStorageKey,
                     resultStorageDirectory,
+                    workItem.Job.Plan,
                     conversionToken
                 ),
                 conversionToken
@@ -164,6 +166,7 @@ public sealed class ImportJobProcessor
             return true;
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException
+            or CsvPreviewException or DecoderFallbackException
             or DuckDBException { ErrorType: DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion })
         {
             var failed = await _importJobRepository.TryFailAsync(
@@ -328,6 +331,8 @@ public sealed class ImportJobProcessor
                 "CSV format is invalid.",
             DuckDBException { ErrorType: DuckDBErrorType.Conversion } =>
                 "CSV values do not match the detected column types.",
+            CsvPreviewException or DecoderFallbackException =>
+                "CSV does not match the validated import plan.",
             _ => "Import failed."
         };
     }

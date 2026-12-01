@@ -1,31 +1,33 @@
 using System.ComponentModel.DataAnnotations;
 
+using AnalyticDashboard.Application.Analytics.QueryDataset;
 using AnalyticDashboard.Application.Auth.Accounts;
 using AnalyticDashboard.Application.Auth.Email;
-using AnalyticDashboard.Application.Projects.Persistence;
-using AnalyticDashboard.Infrastructure.Data;
-using AnalyticDashboard.Infrastructure.Repositories;
-using AnalyticDashboard.Infrastructure.Services.Import;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
-using AnalyticDashboard.Application.Profiling;
-using AnalyticDashboard.Infrastructure.Auth.Email;
-using AnalyticDashboard.Infrastructure.Identity;
-using AnalyticDashboard.Infrastructure.Services.Profiling;
-using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Storage;
-using AnalyticDashboard.Infrastructure.Storage;
-using AnalyticDashboard.Application.Analytics.QueryDataset;
 using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Dashboards.Persistence;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
+using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.Persistence;
+using AnalyticDashboard.Application.Profiling;
+using AnalyticDashboard.Application.Projects.Persistence;
+using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Application.Widgets.Persistence;
+using AnalyticDashboard.Infrastructure.Auth.Email;
+using AnalyticDashboard.Infrastructure.Data;
+using AnalyticDashboard.Infrastructure.Identity;
+using AnalyticDashboard.Infrastructure.Repositories;
 using AnalyticDashboard.Infrastructure.Services.Analytics;
-using AnalyticDashboard.Infrastructure.Services.DuckDb;
 using AnalyticDashboard.Infrastructure.Services.Datasets;
+using AnalyticDashboard.Infrastructure.Services.DuckDb;
+using AnalyticDashboard.Infrastructure.Services.Import;
+using AnalyticDashboard.Infrastructure.Services.Profiling;
+using AnalyticDashboard.Infrastructure.Storage;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using MimeKit;
 
 namespace AnalyticDashboard.Infrastructure;
@@ -54,6 +56,23 @@ public static class DependencyInjection
         services.AddScoped<IImportJobRepository, ImportJobRepository>();
 
         services.AddScoped<IPendingDatasetImportRepository, PendingDatasetImportRepository>();
+
+        services.AddScoped<IImportSessionRepository, ImportSessionRepository>();
+
+        services.AddScoped<IImportSessionLifecycleStore, ImportSessionLifecycleStore>();
+
+        services.AddOptions<ImportSessionOptions>()
+            .Bind(configuration.GetSection("ImportSessions"))
+            .Validate(
+                options => options.Lifetime >= TimeSpan.FromMinutes(1)
+                    && options.Lifetime <= TimeSpan.FromDays(7),
+                "ImportSessions:Lifetime must be between 1 minute and 7 days."
+            )
+            .Validate(
+                options => options.MaxActiveSessionsPerOwner is >= 1 and <= 100,
+                "ImportSessions:MaxActiveSessionsPerOwner must be between 1 and 100."
+            )
+            .ValidateOnStart();
 
         services.AddScoped<LocalFileStorage>();
 
@@ -114,6 +133,12 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services.AddScoped<DuckDbCsvImporter>();
+
+        services.AddScoped<ICsvImportPreviewReader, DuckDbCsvPreviewReader>();
+
+        services.AddScoped<ICsvImportValidator, DuckDbCsvImportValidator>();
+
+        services.AddScoped<IImportSessionConfirmationStore, ImportSessionConfirmationStore>();
 
         services.TryAddSingleton(TimeProvider.System);
 

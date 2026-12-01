@@ -185,7 +185,7 @@ public sealed class UpdateDashboardWidgetsHandler
             .ToList();
 
         var widgetsToDelete = existingWidgets
-            .Where(widget => !submittedWidgetIds.Contains(widget.Id))
+            .Where(widget => !widget.IsDeleted && !submittedWidgetIds.Contains(widget.Id))
             .ToList();
 
         foreach (var change in widgetsToCreate)
@@ -209,6 +209,7 @@ public sealed class UpdateDashboardWidgetsHandler
         {
             var widget = existingWidgetsById[change.WidgetId];
 
+            widget.Restore();
             widget.UpdateLayout(change.Layout);
 
             if (change.DatasetId is { } datasetId)
@@ -228,9 +229,16 @@ public sealed class UpdateDashboardWidgetsHandler
             }
         }
 
-        foreach (var change in widgetsToDelete)
+        foreach (var widget in widgetsToDelete)
         {
-            _widgetRepository.StageRemove(change);
+            if (widget.DatasetId is null)
+            {
+                widget.MarkDeleted();
+            }
+            else
+            {
+                _widgetRepository.StageRemove(widget);
+            }
         }
 
         dashboard.AdvanceRevision();

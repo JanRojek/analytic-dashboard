@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Claims;
+
 using AnalyticDashboard.Api.Auth;
 using AnalyticDashboard.Api.Contracts.Datasets;
 using AnalyticDashboard.Application.Analytics.QueryDataset;
@@ -7,22 +8,24 @@ using AnalyticDashboard.Application.Common.Pagination;
 using AnalyticDashboard.Application.Datasets.DeleteDataset;
 using AnalyticDashboard.Application.Datasets.GetDatasetById;
 using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
-using AnalyticDashboard.Application.Datasets.GetDatasets;
-using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
-using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
+using AnalyticDashboard.Application.Datasets.GetDatasets;
 using AnalyticDashboard.Application.Datasets.GetDatasetsSummary;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
+using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
+using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
+
 using Microsoft.AspNetCore.Mvc;
 
 namespace AnalyticDashboard.Api.Endpoints;
 
 public static class DatasetEndpoints
 {
-    private const long MaxCsvFileBytes = 256L * 1024 * 1024;
+    private const long MaxCsvFileBytes = ImportSessionLimits.MaxCsvFileBytes;
 
-    private const long MaxCsvRequestBytes = MaxCsvFileBytes + 1024 * 1024;
+    private const long MaxCsvRequestBytes = ImportSessionLimits.MaxCsvRequestBytes;
 
     public static IEndpointRouteBuilder MapDatasetEndpoints(
         this IEndpointRouteBuilder app)
@@ -73,7 +76,7 @@ public static class DatasetEndpoints
                 return Results.Problem(
                     statusCode: StatusCodes.Status413PayloadTooLarge,
                     title: "CSV file too large",
-                    detail: "The CSV file cannot exceed 256 MiB."
+                    detail: "The CSV file cannot exceed 1 GiB."
                 );
             }
 

@@ -1,4 +1,6 @@
-﻿namespace AnalyticDashboard.Domain.Entities;
+﻿using AnalyticDashboard.Domain.ValueObjects;
+
+namespace AnalyticDashboard.Domain.Entities;
 
 public sealed class ImportJob
 {
@@ -9,6 +11,8 @@ public sealed class ImportJob
     public string SourceFileName { get; private set; }
 
     public string SourceStorageKey { get; private set; }
+
+    public CsvImportPlan? Plan { get; private set; }
 
     public ImportJobStatus Status { get; private set; }
 
@@ -56,6 +60,25 @@ public sealed class ImportJob
         SourceStorageKey = sourceStorageKey;
         Status = ImportJobStatus.Pending;
         CreatedAtUtc = DateTime.UtcNow;
+    }
+
+    public static ImportJob CreateValidated(
+        Guid datasetVersionId,
+        string sourceFileName,
+        string sourceStorageKey,
+        CsvImportPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        if (plan.ValidatedRowCount is null)
+        {
+            throw new ArgumentException("The import plan must be validated.", nameof(plan));
+        }
+
+        return new ImportJob(datasetVersionId, sourceFileName, sourceStorageKey)
+        {
+            Plan = plan
+        };
     }
 
     public void MarkCompleted()

@@ -1,5 +1,9 @@
 ﻿using System.Globalization;
+
+using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Storage;
+using AnalyticDashboard.Domain.ValueObjects;
+
 using DuckDB.NET.Data;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,9 +26,18 @@ public sealed class DuckDbCsvImporter
         _options = options.Value;
     }
 
+    public Task<DuckDbCsvImportResult> ImportAsync(
+        string sourceStorageKey,
+        string resultStorageDirectory,
+        CancellationToken cancellationToken)
+    {
+        return ImportAsync(sourceStorageKey, resultStorageDirectory, null, cancellationToken);
+    }
+
     public async Task<DuckDbCsvImportResult> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
+        CsvImportPlan? plan,
         CancellationToken cancellationToken)
     {
         var resultStorageKey = $"{resultStorageDirectory}/{Guid.NewGuid():N}.parquet";
@@ -40,11 +53,30 @@ public sealed class DuckDbCsvImporter
                 cancellationToken
             );
 
+            var sourcePath = plan is null
+                ? tempSourcePath
+                : await CsvSourceEncoding.PrepareUtf8Async(
+                    tempSourcePath,
+                    workspace.FullName,
+                    plan.Configuration.Encoding,
+                    cancellationToken
+                );
+
             var result = await ConvertToParquetAsync(
-                tempSourcePath,
+                sourcePath,
                 tempParquetPath,
+                plan,
                 cancellationToken
             );
+
+            if (plan is not null && (result.RowCount != plan.ValidatedRowCount
+                || result.ColumnCount != plan.Columns.Count))
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv,
+                    "The imported result does not match the validated schema and row count."
+                );
+            }
 
             await SaveParquetAsync(
                 tempParquetPath,
@@ -90,9 +122,10 @@ public sealed class DuckDbCsvImporter
         );
     }
 
-    private async Task<ImportMetadata> ConvertToParquetAsync(
+    internal async Task<ImportMetadata> ConvertToParquetAsync(
         string sourcePath,
         string parquetPath,
+        CsvImportPlan? plan,
         CancellationToken cancellationToken)
     {
         var connectionString = new DuckDBConnectionStringBuilder
@@ -120,13 +153,14 @@ public sealed class DuckDbCsvImporter
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        command.CommandText = """
+        var csvRead = plan is null
+            ? "read_csv_auto($sourcePath, header = true)"
+            : CsvReadSql.Build(plan);
+
+        command.CommandText = $"""
             COPY (
                 SELECT *
-                FROM read_csv_auto(
-                    $sourcePath,
-                    header = true
-                )
+                FROM {csvRead}
             )
             TO $parquetPath
             (
@@ -192,6 +226,16 @@ public sealed class DuckDbCsvImporter
         ))
         {
             columnCount = reader.FieldCount;
+
+            if (plan is not null && (columnCount != plan.Columns.Count
+                || !Enumerable.Range(0, columnCount).Select(reader.GetName)
+                    .SequenceEqual(plan.Columns.Select(column => column.Name))))
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv,
+                    "The materialized column names do not match the import plan."
+                );
+            }
         }
 
         return new ImportMetadata(
@@ -239,7 +283,7 @@ public sealed class DuckDbCsvImporter
         }
     }
 
-    private sealed record ImportMetadata(
+    internal sealed record ImportMetadata(
         int RowCount,
         int ColumnCount
     );

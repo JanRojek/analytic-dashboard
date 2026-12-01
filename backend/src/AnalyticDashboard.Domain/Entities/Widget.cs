@@ -25,6 +25,8 @@ public sealed class Widget
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    public bool IsDeleted { get; private set; }
+
     public const int MaxTitleLength = 200;
 
     public const int MaxGroupByColumnLength = 255;
@@ -82,6 +84,23 @@ public sealed class Widget
         Layout = null!;
     }
 
+    public void MarkDeleted()
+    {
+        if (DatasetId is not null)
+        {
+            throw new InvalidOperationException(
+                "Only detached widgets can be archived."
+            );
+        }
+
+        IsDeleted = true;
+    }
+
+    public void Restore()
+    {
+        IsDeleted = false;
+    }
+
     public void DetachDataset()
     {
         DatasetId = null;
@@ -134,7 +153,8 @@ public sealed class Widget
         {
             throw new InvalidEntityNameException(
                 nameof(Widget),
-                "Widget title cannot be empty.");
+                "Widget title cannot be empty."
+            );
         }
 
         title = title.Trim();
@@ -143,7 +163,8 @@ public sealed class Widget
         {
             throw new InvalidEntityNameException(
                 nameof(Widget),
-                $"Widget title cannot be longer than {MaxTitleLength} characters.");
+                $"Widget title cannot be longer than {MaxTitleLength} characters."
+            );
         }
 
         return title;

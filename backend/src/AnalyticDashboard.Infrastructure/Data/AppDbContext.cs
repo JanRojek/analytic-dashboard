@@ -16,6 +16,7 @@ public class AppDbContext : IdentityUserContext<ApplicationUser, Guid>, IUnitOfW
     public DbSet<Dataset> Datasets => Set<Dataset>();
     public DbSet<DatasetVersion> DatasetVersions => Set<DatasetVersion>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
+    public DbSet<ImportSession> ImportSessions => Set<ImportSession>();
     public DbSet<Dashboard> Dashboards => Set<Dashboard>();
     public DbSet<Widget> Widgets => Set<Widget>();
     public DbSet<StorageCleanupJob> StorageCleanupJobs => Set<StorageCleanupJob>();
@@ -38,6 +39,9 @@ public class AppDbContext : IdentityUserContext<ApplicationUser, Guid>, IUnitOfW
         modelBuilder.ApplyConfigurationsFromAssembly(
             typeof(AppDbContext).Assembly
         );
+
+        modelBuilder.Entity<Widget>()
+            .HasQueryFilter(widget => !widget.IsDeleted);
 
         modelBuilder.HasPostgresExtension("citext");
     }

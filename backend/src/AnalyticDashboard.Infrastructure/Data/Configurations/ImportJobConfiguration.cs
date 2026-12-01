@@ -1,4 +1,7 @@
-﻿using AnalyticDashboard.Domain.Entities;
+﻿using System.Text.Json;
+
+using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -7,8 +10,7 @@ namespace AnalyticDashboard.Infrastructure.Data.Configurations;
 public sealed class ImportJobConfiguration
     : IEntityTypeConfiguration<ImportJob>
 {
-    public void Configure(
-        EntityTypeBuilder<ImportJob> builder)
+    public void Configure(EntityTypeBuilder<ImportJob> builder)
     {
         builder.ToTable("import_jobs");
 
@@ -24,6 +26,13 @@ public sealed class ImportJobConfiguration
         builder.Property(job => job.SourceStorageKey)
             .IsRequired()
             .HasMaxLength(500);
+
+        builder.Property(job => job.Plan)
+            .HasConversion(
+                plan => JsonSerializer.Serialize(plan, (JsonSerializerOptions?)null),
+                json => JsonSerializer.Deserialize<CsvImportPlan>(json, (JsonSerializerOptions?)null)!
+            )
+            .HasColumnType("jsonb");
 
         builder.Property(job => job.Status)
             .HasConversion<string>()

@@ -14,10 +14,18 @@ public sealed class Dataset
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    public Dataset(Guid projectId, string name) : this(Guid.NewGuid(), projectId, name) { }
+
     public Dataset(
+        Guid id,
         Guid projectId,
         string name)
     {
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException("Dataset id cannot be empty.", nameof(id));
+        }
+
         if (projectId == Guid.Empty)
         {
             throw new ArgumentException(
@@ -32,7 +40,7 @@ public sealed class Dataset
             );
         }
 
-        Id = Guid.NewGuid();
+        Id = id;
         ProjectId = projectId;
         Name = name.Trim();
         CreatedAtUtc = DateTime.UtcNow;

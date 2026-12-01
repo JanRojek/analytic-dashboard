@@ -1,4 +1,4 @@
-﻿namespace AnalyticDashboard.Domain.Entities;
+namespace AnalyticDashboard.Domain.Entities;
 
 public sealed class DatasetVersion
 {
@@ -22,11 +22,20 @@ public sealed class DatasetVersion
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    public DatasetVersion(Guid datasetId, int versionNumber, string originalFileName)
+        : this(Guid.NewGuid(), datasetId, versionNumber, originalFileName) { }
+
     public DatasetVersion(
+        Guid id,
         Guid datasetId,
         int versionNumber,
         string originalFileName)
     {
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException("Dataset version id cannot be empty.", nameof(id));
+        }
+
         if (datasetId == Guid.Empty)
         {
             throw new ArgumentException(
@@ -49,7 +58,7 @@ public sealed class DatasetVersion
             );
         }
 
-        Id = Guid.NewGuid();
+        Id = id;
         DatasetId = datasetId;
         VersionNumber = versionNumber;
         OriginalFileName = originalFileName;

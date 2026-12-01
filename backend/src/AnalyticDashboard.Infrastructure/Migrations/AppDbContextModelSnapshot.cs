@@ -155,6 +155,9 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<DateTime?>("LeaseExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Plan")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("SourceFileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -184,6 +187,81 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.HasIndex("Status", "CreatedAtUtc", "Id");
 
                     b.ToTable("import_jobs", (string)null);
+                });
+
+            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ImportSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Configuration")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("ConfirmedImportJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DatasetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DatasetVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Plan")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SourceStorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DatasetId")
+                        .IsUnique();
+
+                    b.HasIndex("DatasetVersionId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "Status");
+
+                    b.HasIndex("Status", "ExpiresAtUtc");
+
+                    b.ToTable("import_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_import_sessions_ConfirmedJob", "(\"Status\" = 'Confirmed') = (\"ConfirmedImportJobId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_import_sessions_ExpiresAtUtc_AfterCreation", "\"ExpiresAtUtc\" > \"CreatedAtUtc\"");
+
+                            t.HasCheckConstraint("CK_import_sessions_FileSizeBytes_Positive", "\"FileSizeBytes\" > 0");
+
+                            t.HasCheckConstraint("CK_import_sessions_Revision_NonNegative", "\"Revision\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Project", b =>
@@ -248,6 +326,9 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("MeasureColumn")
                         .IsRequired()
@@ -497,6 +578,15 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("DatasetVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ImportSession", b =>
+                {
+                    b.HasOne("AnalyticDashboard.Domain.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

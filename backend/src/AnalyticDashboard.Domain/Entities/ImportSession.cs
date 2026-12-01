@@ -1,0 +1,174 @@
+using AnalyticDashboard.Domain.ValueObjects;
+
+namespace AnalyticDashboard.Domain.Entities;
+
+public sealed class ImportSession
+{
+    public Guid Id { get; private set; }
+
+    public Guid ProjectId { get; private set; }
+
+    public Guid DatasetId { get; private set; }
+
+    public Guid DatasetVersionId { get; private set; }
+
+    public string OriginalFileName { get; private set; } = null!;
+
+    public long FileSizeBytes { get; private set; }
+
+    public string SourceStorageKey { get; private set; } = null!;
+
+    public ImportSessionStatus Status { get; private set; }
+
+    public long Revision { get; private set; }
+
+    public CsvImportConfiguration? Configuration { get; private set; }
+
+    public CsvImportPlan? Plan { get; private set; }
+
+    public DateTime CreatedAtUtc { get; private set; }
+
+    public DateTime ExpiresAtUtc { get; private set; }
+
+    public Guid? ConfirmedImportJobId { get; private set; }
+
+    private ImportSession() {}
+
+    public ImportSession(
+        Guid projectId,
+        string originalFileName,
+        long fileSizeBytes,
+        DateTime nowUtc,
+        TimeSpan lifetime)
+    {
+        if (projectId == Guid.Empty)
+        {
+            throw new ArgumentException("ProjectId cannot be empty.", nameof(projectId));
+        }
+
+        if (string.IsNullOrWhiteSpace(originalFileName)
+            || originalFileName.EnumerateRunes().Count() > DatasetVersion.MaxOriginalFileNameLength
+            || originalFileName.IndexOfAny(['/', '\\', '\0']) >= 0
+            || !string.Equals(Path.GetExtension(originalFileName), ".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("An original CSV file name is required.", nameof(originalFileName));
+        }
+
+        if (fileSizeBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fileSizeBytes));
+        }
+
+        RequireUtc(nowUtc);
+
+        if (lifetime <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        Id = Guid.NewGuid();
+        ProjectId = projectId;
+        DatasetId = Guid.NewGuid();
+        DatasetVersionId = Guid.NewGuid();
+        OriginalFileName = originalFileName;
+        FileSizeBytes = fileSizeBytes;
+        SourceStorageKey = $"datasets/{DatasetId:N}/imports/{DatasetVersionId:N}/source.csv";
+        Status = ImportSessionStatus.Uploading;
+        CreatedAtUtc = nowUtc;
+        ExpiresAtUtc = nowUtc.Add(lifetime);
+    }
+
+    public bool IsExpired(DateTime nowUtc)
+    {
+        RequireUtc(nowUtc);
+        return nowUtc >= ExpiresAtUtc;
+    }
+
+    public void MarkReady(DateTime nowUtc)
+    {
+        EnsureActive(nowUtc, ImportSessionStatus.Uploading);
+        AdvanceRevision();
+        Status = ImportSessionStatus.Ready;
+    }
+
+    public void SetConfiguration(
+        CsvImportConfiguration configuration,
+        DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        EnsureActive(nowUtc, ImportSessionStatus.Ready);
+        AdvanceRevision();
+        Configuration = configuration;
+        Plan = null;
+    }
+
+    public void SetPreview(CsvImportPlan plan, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        if (plan.ValidatedRowCount is not null)
+        {
+            throw new ArgumentException("A preview cannot contain validation evidence.", nameof(plan));
+        }
+
+        SetConfiguration(plan.Configuration, nowUtc);
+        Plan = plan;
+    }
+
+    public void SetValidatedPlan(CsvImportPlan plan, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        EnsureActive(nowUtc, ImportSessionStatus.Ready);
+
+        if (Plan is null || plan.Configuration != Configuration
+            || plan.ValidatedRowCount is null
+            || !Plan.Columns.Select(column => column.Name)
+                .SequenceEqual(plan.Columns.Select(column => column.Name)))
+        {
+            throw new InvalidOperationException("Validation must match the current preview schema.");
+        }
+
+        AdvanceRevision();
+        Plan = plan;
+    }
+
+    public void MarkConfirmed(Guid importJobId, DateTime nowUtc)
+    {
+        EnsureActive(nowUtc, ImportSessionStatus.Ready);
+
+        if (importJobId == Guid.Empty || Plan?.ValidatedRowCount is null)
+        {
+            throw new InvalidOperationException("A validated import plan and job id are required.");
+        }
+
+        AdvanceRevision();
+        ConfirmedImportJobId = importJobId;
+        Status = ImportSessionStatus.Confirmed;
+    }
+
+    private void EnsureActive(DateTime nowUtc, ImportSessionStatus expectedStatus)
+    {
+        if (Status != expectedStatus)
+        {
+            throw new InvalidOperationException($"Import session must be in state {expectedStatus}.");
+        }
+
+        if (IsExpired(nowUtc))
+        {
+            throw new InvalidOperationException("Import session has expired.");
+        }
+    }
+
+    private void AdvanceRevision()
+    {
+        Revision = checked(Revision + 1);
+    }
+
+    private static void RequireUtc(DateTime nowUtc)
+    {
+        if (nowUtc.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("UTC time is required.", nameof(nowUtc));
+        }
+    }
+}

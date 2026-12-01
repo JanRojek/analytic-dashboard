@@ -1,0 +1,111 @@
+using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
+
+namespace AnalyticDashboard.UnitTests.Datasets;
+
+public sealed class ImportSessionTests
+{
+    private static readonly DateTime Now = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
+
+    private static ImportSession CreateSession() => new(
+        Guid.NewGuid(), "sales.csv", 1024L * 1024 * 1024, Now, TimeSpan.FromHours(24)
+    );
+
+    private static CsvImportConfiguration CreateConfiguration(char delimiter = ',') => new(
+        delimiter, CsvFileEncoding.Utf8, true, '"', '"', false
+    );
+
+    [Fact]
+    public void Constructor_ShouldReserveIdentifiersAndUseFinalStorageKey()
+    {
+        var session = CreateSession();
+
+        Assert.NotEqual(Guid.Empty, session.Id);
+        Assert.NotEqual(Guid.Empty, session.DatasetId);
+        Assert.NotEqual(Guid.Empty, session.DatasetVersionId);
+        Assert.Equal(ImportSessionStatus.Uploading, session.Status);
+        Assert.Equal(0L, session.Revision);
+        Assert.Equal(Now.AddHours(24), session.ExpiresAtUtc);
+        Assert.Equal(1024L * 1024 * 1024, session.FileSizeBytes);
+        Assert.Equal($"datasets/{session.DatasetId:N}/imports/{session.DatasetVersionId:N}/source.csv", session.SourceStorageKey);
+        Assert.Null(session.Configuration);
+        Assert.Null(session.ConfirmedImportJobId);
+
+        var dataset = new Dataset(session.DatasetId, session.ProjectId, "Sales");
+        var version = new DatasetVersion(session.DatasetVersionId, dataset.Id, 1, session.OriginalFileName);
+
+        Assert.Equal(session.DatasetId, dataset.Id);
+        Assert.Equal(session.DatasetVersionId, version.Id);
+        Assert.Null(dataset.CurrentVersionId);
+        Assert.Equal(DatasetVersionStatus.Pending, version.Status);
+    }
+
+    [Fact]
+    public void SetConfiguration_ShouldRequireReadyAndAdvanceRevision()
+    {
+        var session = CreateSession();
+        var configuration = CreateConfiguration();
+
+        Assert.Throws<InvalidOperationException>(() => session.SetConfiguration(configuration, Now));
+        session.MarkReady(Now);
+        Assert.Equal(1L, session.Revision);
+        Assert.Equal(ImportSessionStatus.Ready, session.Status);
+        Assert.Throws<InvalidOperationException>(() => session.MarkReady(Now));
+
+        session.SetConfiguration(configuration, Now);
+        Assert.Equal(2L, session.Revision);
+        Assert.Equal(configuration, session.Configuration);
+
+        var changed = CreateConfiguration(';');
+        session.SetConfiguration(changed, Now);
+        Assert.Equal(3L, session.Revision);
+        Assert.Equal(changed, session.Configuration);
+    }
+
+    [Fact]
+    public void ExpiredSession_ShouldRejectStateChangesAtExpiry()
+    {
+        var session = CreateSession();
+        var expiresAt = session.ExpiresAtUtc;
+
+        Assert.False(session.IsExpired(expiresAt.AddTicks(-1)));
+        Assert.True(session.IsExpired(expiresAt));
+        Assert.Throws<InvalidOperationException>(() => session.MarkReady(expiresAt));
+
+        session.MarkReady(expiresAt.AddTicks(-1));
+        Assert.Throws<InvalidOperationException>(() => session.SetConfiguration(CreateConfiguration(), expiresAt));
+        Assert.Equal(1L, session.Revision);
+        Assert.Null(session.Configuration);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public void Constructor_ShouldRejectNonPositiveFileSize(long bytes)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ImportSession(
+            Guid.NewGuid(), "sales.csv", bytes, Now, TimeSpan.FromHours(24)
+        ));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("sales.xlsx")]
+    [InlineData("../sales.csv")]
+    [InlineData("dir\\sales.csv")]
+    public void Constructor_ShouldRejectInvalidOriginalFileName(string name)
+    {
+        Assert.Throws<ArgumentException>(() => new ImportSession(
+            Guid.NewGuid(), name, 1L, Now, TimeSpan.FromHours(24)
+        ));
+    }
+
+    [Fact]
+    public void Configuration_ShouldRejectUnsupportedValues()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => CreateConfiguration('x'));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CsvImportConfiguration(',', (CsvFileEncoding)100, true, '"', '"', false));
+        Assert.Throws<ArgumentException>(() => new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, null, '"', false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, 'x', null, false));
+    }
+}

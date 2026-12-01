@@ -1,0 +1,461 @@
+using System.Diagnostics;
+using System.Security.Claims;
+using AnalyticDashboard.Api.Auth;
+using AnalyticDashboard.Api.Contracts.Datasets;
+using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Domain.Entities;
+
+using Microsoft.AspNetCore.Mvc;
+
+namespace AnalyticDashboard.Api.Endpoints;
+
+public static class ImportSessionEndpoints
+{
+    public static IEndpointRouteBuilder MapImportSessionEndpoints(this IEndpointRouteBuilder app)
+    {
+        var sessions = app
+            .MapGroup("/projects/{projectId:guid}/datasets/import-sessions")
+            .WithTags("Import sessions")
+            .RequireAuthorization()
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
+
+        sessions.MapPost("/csv", async (
+            Guid projectId,
+            IFormFile file,
+            HttpRequest request,
+            ClaimsPrincipal user,
+            ImportSessionService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (!HasMutationHeader(request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (file.Length > ImportSessionLimits.MaxCsvFileBytes)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status413PayloadTooLarge,
+                    title: "CSV file too large",
+                    detail: "The CSV file cannot exceed 1 GiB."
+                );
+            }
+
+            await using var stream = file.OpenReadStream();
+
+            var result = await service.UploadAsync(
+                projectId,
+                ownerId,
+                stream,
+                file.FileName,
+                file.Length,
+                cancellationToken
+            );
+
+            return result switch
+            {
+                CreateImportSessionResult.Created created => Results.Created(
+                    $"/projects/{projectId}/datasets/import-sessions/{created.Session.Id}",
+                    ImportSessionResponse.FromSession(created.Session)
+                ),
+                CreateImportSessionResult.ProjectNotFound => Results.NotFound(),
+                CreateImportSessionResult.InvalidFile invalid => Results.ValidationProblem(
+                    new Dictionary<string, string[]> { ["File"] = [invalid.Message] }
+                ),
+                CreateImportSessionResult.LimitReached => Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Active import session limit reached",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = "import_session_limit_reached"
+                    }
+                ),
+                CreateImportSessionResult.SessionUnavailable => Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Import session is no longer available"
+                ),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("CreateCsvImportSession")
+        .DisableAntiforgery()
+        .WithMetadata(
+            new RequestSizeLimitAttribute(ImportSessionLimits.MaxCsvRequestBytes),
+            new RequestFormLimitsAttribute
+            {
+                MultipartBodyLengthLimit = ImportSessionLimits.MaxCsvFileBytes
+            }
+        )
+        .Produces<ImportSessionResponse>(StatusCodes.Status201Created)
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
+
+        sessions.MapGet("/{sessionId:guid}", async (
+            Guid projectId,
+            Guid sessionId,
+            ClaimsPrincipal user,
+            ImportSessionService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var session = await service.GetAsync(
+                sessionId,
+                projectId,
+                ownerId,
+                cancellationToken
+            );
+
+            return session is null
+                ? Results.NotFound()
+                : Results.Ok(ImportSessionResponse.FromSession(session));
+        })
+        .WithName("GetImportSession")
+        .Produces<ImportSessionResponse>()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound);
+
+        sessions.MapDelete("/{sessionId:guid}", async (
+            Guid projectId,
+            Guid sessionId,
+            HttpRequest request,
+            ClaimsPrincipal user,
+            ImportSessionService service,
+            CancellationToken cancellationToken) =>
+        {
+            if (!HasMutationHeader(request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var result = await service.CancelAsync(
+                sessionId,
+                projectId,
+                ownerId,
+                cancellationToken
+            );
+
+            return result switch
+            {
+                CancelImportSessionResult.Cancelled => Results.NoContent(),
+                CancelImportSessionResult.NotFound => Results.NotFound(),
+                CancelImportSessionResult.AlreadyConfirmed => Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Import session has already been confirmed"
+                ),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("CancelImportSession")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        sessions.MapPost("/{sessionId:guid}/preview", async (
+            Guid projectId,
+            Guid sessionId,
+            ImportSessionPreviewRequest body,
+            HttpRequest request,
+            ClaimsPrincipal user,
+            ImportSessionPreviewHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            if (!HasMutationHeader(request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (body.ExpectedRevision is null or < 0)
+            {
+                return Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["ExpectedRevision"] = ["A non-negative revision is required."]
+                    }
+                );
+            }
+
+            CsvImportConfiguration? configuration;
+
+            try
+            {
+                configuration = body.Configuration?.ToConfiguration();
+            }
+            catch (ArgumentException)
+            {
+                return Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["Configuration"] = ["Invalid or incomplete CSV configuration."]
+                    }
+                );
+            }
+
+            var result = await handler.HandleAsync(
+                sessionId,
+                projectId,
+                ownerId,
+                body.ExpectedRevision.Value,
+                configuration,
+                cancellationToken
+            );
+
+            return result switch
+            {
+                ImportSessionPreviewResult.Success success => Results.Ok(
+                    new ImportSessionPreviewResponse(
+                        success.Revision,
+                        success.Preview.Configuration,
+                        success.Preview.Columns.Select(column => new CsvPreviewColumnResponse(
+                            column.Name,
+                            column.SuggestedType,
+                            column.ImportType
+                        )).ToArray(),
+                        success.Preview.Rows,
+                        success.Preview.HasTruncatedValues,
+                        success.Preview.EncodingWasInferred
+                    )
+                ),
+                ImportSessionPreviewResult.NotFound => Results.NotFound(),
+                ImportSessionPreviewResult.Conflict => Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Import session state or revision changed",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = "import_session_conflict"
+                    }
+                ),
+                ImportSessionPreviewResult.Failed failed => PreviewProblem(failed),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("PreviewCsvImportSession")
+        .Produces<ImportSessionPreviewResponse>()
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status429TooManyRequests)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        sessions.MapPost("/{sessionId:guid}/validate", async (
+            Guid projectId,
+            Guid sessionId,
+            ImportSessionValidationRequest body,
+            HttpRequest request,
+            ClaimsPrincipal user,
+            ImportSessionValidationHandler handler,
+            CancellationToken cancellationToken) =>
+        {
+            if (!HasMutationHeader(request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            if (body.ExpectedRevision is null or < 0)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["ExpectedRevision"] = ["A non-negative revision is required."]
+                });
+            }
+
+            var result = await handler.HandleAsync(
+                sessionId,
+                projectId,
+                ownerId,
+                body.ExpectedRevision.Value,
+                body.ColumnTypes,
+                cancellationToken
+            );
+
+            return result switch
+            {
+                ImportSessionValidationResult.Success success => Results.Ok(
+                    new ImportSessionValidationResponse(success.Revision, success.Plan)
+                ),
+                ImportSessionValidationResult.NotFound => Results.NotFound(),
+                ImportSessionValidationResult.Conflict => SessionConflict(),
+                ImportSessionValidationResult.InvalidTypes => Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["ColumnTypes"] = ["Invalid column types for the current CSV schema."]
+                    }
+                ),
+                ImportSessionValidationResult.StructuralFailure failed => Results.Problem(
+                    statusCode: StatusCodes.Status422UnprocessableEntity,
+                    title: "CSV structural validation failed",
+                    detail: "Resolve the reported structural issues before import.",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = "csv_structural_issues",
+                        ["revision"] = failed.Revision,
+                        ["diagnostics"] = failed.Diagnostics
+                    }
+                ),
+                ImportSessionValidationResult.Failed failed => PreviewProblem(
+                    new ImportSessionPreviewResult.Failed(failed.Failure, failed.Message),
+                    "CSV validation failed"
+                ),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("ValidateCsvImportSession")
+        .Produces<ImportSessionValidationResponse>()
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status429TooManyRequests)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        sessions.MapPost("/{sessionId:guid}/confirm", async (
+            Guid projectId,
+            Guid sessionId,
+            ConfirmImportSessionRequest body,
+            HttpRequest request,
+            ClaimsPrincipal user,
+            IImportSessionConfirmationStore store,
+            CancellationToken cancellationToken) =>
+        {
+            if (!HasMutationHeader(request))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var name = body.DatasetName?.Trim();
+
+            if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl)
+                || name.EnumerateRunes().Count() > Dataset.MaxNameLength)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["DatasetName"] = [$"Dataset name must contain 1 to {Dataset.MaxNameLength} characters."]
+                });
+            }
+
+            if (body.ExpectedRevision is null or < 0)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["ExpectedRevision"] = ["A non-negative revision is required."]
+                });
+            }
+
+            var result = await store.ConfirmAsync(
+                sessionId,
+                projectId,
+                ownerId,
+                body.ExpectedRevision.Value,
+                name,
+                cancellationToken
+            );
+
+            return result switch
+            {
+                ImportSessionConfirmationResult.Accepted accepted => Results.Accepted(
+                    value: new ImportCsvDatasetResponse(
+                        accepted.DatasetId,
+                        accepted.DatasetVersionId,
+                        accepted.ImportJobId
+                    )
+                ),
+                ImportSessionConfirmationResult.NotFound => Results.NotFound(),
+                ImportSessionConfirmationResult.Conflict => SessionConflict(),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("ConfirmCsvImportSession")
+        .Produces<ImportCsvDatasetResponse>(StatusCodes.Status202Accepted)
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        return app;
+    }
+
+    private static IResult SessionConflict()
+    {
+        return Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Import session state or revision changed, or validation is missing",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "import_session_conflict"
+            }
+        );
+    }
+
+    private static IResult PreviewProblem(
+        ImportSessionPreviewResult.Failed failed,
+        string title = "CSV preview unavailable")
+    {
+        var statusCode = failed.Failure switch
+        {
+            CsvPreviewFailure.Busy => StatusCodes.Status429TooManyRequests,
+            CsvPreviewFailure.Timeout => StatusCodes.Status503ServiceUnavailable,
+            CsvPreviewFailure.SourceUnavailable => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status422UnprocessableEntity
+        };
+
+        return Results.Problem(
+            statusCode: statusCode,
+            title: title,
+            detail: failed.Message,
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = failed.Failure.ToString()
+            }
+        );
+    }
+
+    private static bool HasMutationHeader(HttpRequest request)
+    {
+        return string.Equals(
+            request.Headers["X-Aperture-Request"].ToString(),
+            "fetch",
+            StringComparison.Ordinal
+        );
+    }
+}
