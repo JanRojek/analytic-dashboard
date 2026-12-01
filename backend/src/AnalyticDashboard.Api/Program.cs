@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 
 using AnalyticDashboard.Api.Auth;
+using AnalyticDashboard.Api.Contracts.Widgets;
 using AnalyticDashboard.Api.Development;
 using AnalyticDashboard.Api.Endpoints;
 using AnalyticDashboard.Application.Analytics.QueryDataset;
@@ -57,7 +58,18 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     );
 });
 
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    var defaultSchemaId = options.SchemaGeneratorOptions.SchemaIdSelector;
+
+    // Keep the published component IDs when replacing the Application records.
+    options.CustomSchemaIds(type => type switch
+    {
+        _ when type == typeof(GetWidgetDataResponse) => "Success",
+        _ when type == typeof(WidgetDataItemResponse) => "Item",
+        _ => defaultSchemaId(type)
+    });
+});
 
 builder.Services.AddAuthorization();
 

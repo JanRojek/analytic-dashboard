@@ -53,10 +53,42 @@ public static class WidgetEndpoints
                 cancellationToken
             );
 
-            return Results.Ok(result);
+            return result switch
+            {
+                GetWidgetsResult.Success success =>
+                    Results.Ok(success.Items
+                        .Select(item => new GetWidgetsResponse(
+                            item.Id,
+                            item.DashboardId,
+                            item.DatasetId,
+                            item.Type,
+                            item.Title,
+                            item.GroupByColumn,
+                            item.MeasureColumn,
+                            item.Aggregation,
+                            new WidgetLayoutResponse(
+                                item.Layout.X,
+                                item.Layout.Y,
+                                item.Layout.Width,
+                                item.Layout.Height
+                            ),
+                            item.CreatedAtUtc
+                        ))
+                        .ToList()),
+
+                GetWidgetsResult.NotFound =>
+                    Results.Problem(
+                        statusCode: StatusCodes.Status404NotFound,
+                        title: "Dashboard not found",
+                        detail: "The dashboard does not exist or is not accessible by the current user."
+                    ),
+
+                _ => throw new UnreachableException()
+            };
         })
         .WithName("GetWidgets")
-        .Produces<IReadOnlyList<GetWidgetsResponse>>();
+        .Produces<IReadOnlyList<GetWidgetsResponse>>()
+        .ProducesProblem(StatusCodes.Status404NotFound);
 
         widgets.MapGet("/{widgetId:guid}/data", async (
             Guid projectId,
@@ -90,7 +122,15 @@ public static class WidgetEndpoints
             return result switch
             {
                 GetWidgetDataResult.Success success =>
-                    Results.Ok(success),
+                    Results.Ok(new GetWidgetDataResponse(
+                        success.WidgetId,
+                        success.Type,
+                        success.Title,
+                        success.Items.Select(item => new WidgetDataItemResponse(
+                            item.Label,
+                            item.Value
+                        )).ToList()
+                    )),
 
                 GetWidgetDataResult.NotFound =>
                     Results.Problem(
@@ -123,7 +163,7 @@ public static class WidgetEndpoints
             };
         })
         .WithName("GetWidgetData")
-        .Produces<GetWidgetDataResult.Success>()
+        .Produces<GetWidgetDataResponse>()
         .ProducesProblem(
             StatusCodes.Status409Conflict
         )

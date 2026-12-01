@@ -105,7 +105,7 @@ public sealed class ImportSessionService
         }
     }
 
-    public async Task<ImportSession?> GetAsync(
+    public async Task<GetImportSessionResult> GetAsync(
         Guid sessionId,
         Guid projectId,
         Guid ownerId,
@@ -121,8 +121,8 @@ public sealed class ImportSessionService
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         return session is not null && !session.IsExpired(now)
-            ? session
-            : null;
+            ? new GetImportSessionResult.Found(session)
+            : new GetImportSessionResult.NotFound();
     }
 
     public Task<CancelImportSessionResult> CancelAsync(

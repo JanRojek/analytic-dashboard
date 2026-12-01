@@ -180,16 +180,26 @@ public static class DashboardEndpoints
                 cancellationToken
             );
 
-            if (result is null)
+            return result switch
             {
-                return Results.Problem(
-                    statusCode: StatusCodes.Status404NotFound,
-                    title: "Dashboard not found",
-                    detail: "The dashboard does not exist or is not accessible by the current user."
-                );
-            }
+                GetDashboardByIdResult.Found found =>
+                    Results.Ok(new GetDashboardByIdResponse(
+                        found.Id,
+                        found.ProjectId,
+                        found.Name,
+                        found.Revision,
+                        found.CreatedAtUtc
+                    )),
 
-            return Results.Ok(result);
+                GetDashboardByIdResult.NotFound =>
+                    Results.Problem(
+                        statusCode: StatusCodes.Status404NotFound,
+                        title: "Dashboard not found",
+                        detail: "The dashboard does not exist or is not accessible by the current user."
+                    ),
+
+                _ => throw new UnreachableException()
+            };
         })
         .WithName("GetDashboardById")
         .Produces<GetDashboardByIdResponse>()
@@ -285,21 +295,24 @@ public static class DashboardEndpoints
                 ownerId
             );
 
-            var success = await handler.HandleAsync(
+            var result = await handler.HandleAsync(
                 command,
                 cancellationToken
             );
 
-            if (!success)
+            return result switch
             {
-                return Results.Problem(
-                    statusCode: StatusCodes.Status404NotFound,
-                    title: "Dashboard not found",
-                    detail: "The dashboard does not exist or is not accessible by the current user."
-                );
-            }
+                DeleteDashboardResult.Success => Results.NoContent(),
 
-            return Results.NoContent();
+                DeleteDashboardResult.NotFound =>
+                    Results.Problem(
+                        statusCode: StatusCodes.Status404NotFound,
+                        title: "Dashboard not found",
+                        detail: "The dashboard does not exist or is not accessible by the current user."
+                    ),
+
+                _ => throw new UnreachableException()
+            };
         })
         .WithName("DeleteDashboard")
         .Produces(

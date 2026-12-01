@@ -1,6 +1,10 @@
 ﻿using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
+
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AnalyticDashboard.IntegrationTests.Dashboards;
@@ -50,9 +54,30 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
         dbContext.Projects.Add(project);
         dbContext.Dashboards.Add(dashboard);
 
-        await dbContext.SaveChangesAsync(
-            CancellationToken
-        );
+        await dbContext.SaveChangesAsync(CancellationToken);
+        await dbContext.Entry(dashboard).ReloadAsync(CancellationToken);
+    }
+
+    [Fact]
+    public async Task GetDashboardById_ShouldReturnAllDashboardFields()
+    {
+        var ownerId = Guid.NewGuid();
+        var project = new Project(ownerId, "Project for dashboard details");
+        var dashboard = new Dashboard(project.Id, "Dashboard details");
+        dashboard.AdvanceRevision();
+        await AddProjectAndDashboardAsync(project, dashboard);
+
+        using var request = CreateGetRequest(project.Id, dashboard.Id, ownerId);
+        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+        Assert.Equal(5, body.EnumerateObject().Count());
+        Assert.Equal(dashboard.Id, body.GetProperty("id").GetGuid());
+        Assert.Equal(project.Id, body.GetProperty("projectId").GetGuid());
+        Assert.Equal(dashboard.Name, body.GetProperty("name").GetString());
+        Assert.Equal(dashboard.Revision, body.GetProperty("revision").GetInt64());
+        Assert.Equal(dashboard.CreatedAtUtc, body.GetProperty("createdAtUtc").GetDateTime());
     }
 
     [Fact]

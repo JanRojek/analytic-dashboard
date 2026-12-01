@@ -11,15 +11,19 @@ public sealed class DeleteDashboardHandler
         _dashboardRepository = dashboardRepository;
     }
 
-    public async Task<bool> HandleAsync(
+    public async Task<DeleteDashboardResult> HandleAsync(
         DeleteDashboardCommand command,
         CancellationToken cancellationToken)
     {
-        return await _dashboardRepository.DeleteByIdAndProjectOwnerAsync(
+        var deleted = await _dashboardRepository.DeleteByIdAndProjectOwnerAsync(
             command.Id,
             command.ProjectId,
             command.OwnerId,
             cancellationToken
         );
+
+        return deleted
+            ? new DeleteDashboardResult.Success()
+            : new DeleteDashboardResult.NotFound();
     }
 }

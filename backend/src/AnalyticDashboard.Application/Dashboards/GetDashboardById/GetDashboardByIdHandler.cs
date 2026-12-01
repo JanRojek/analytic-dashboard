@@ -11,7 +11,7 @@ public class GetDashboardByIdHandler
         _dashboardRepository = dashboardRepository;
     }
 
-    public async Task<GetDashboardByIdResponse?> HandleAsync(
+    public async Task<GetDashboardByIdResult> HandleAsync(
         GetDashboardByIdQuery query,
         CancellationToken cancellationToken)
     {
@@ -24,10 +24,10 @@ public class GetDashboardByIdHandler
 
         if (dashboard == null)
         {
-            return null;
+            return new GetDashboardByIdResult.NotFound();
         }
 
-        return new GetDashboardByIdResponse(
+        return new GetDashboardByIdResult.Found(
             dashboard.Id,
             dashboard.ProjectId,
             dashboard.Name,

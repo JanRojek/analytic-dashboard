@@ -3,7 +3,7 @@ using AnalyticDashboard.Domain.Entities;
 
 namespace AnalyticDashboard.Application.Widgets.GetWidgets;
 
-public sealed record GetWidgetsResponse(
+public sealed record GetWidgetsItem(
     Guid Id,
     Guid DashboardId,
     Guid? DatasetId,
@@ -12,6 +12,6 @@ public sealed record GetWidgetsResponse(
     string GroupByColumn,
     string MeasureColumn,
     AggregationType Aggregation,
-    WidgetLayoutResponse Layout,
+    GetWidgetsLayout Layout,
     DateTime CreatedAtUtc
 );

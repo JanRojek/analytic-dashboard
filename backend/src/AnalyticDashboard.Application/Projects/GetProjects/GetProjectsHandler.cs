@@ -12,7 +12,7 @@ public sealed class GetProjectsHandler
         _projectRepository = projectRepository;
     }
 
-    public async Task<PagedResult<GetProjectsItem>> HandleAsync(
+    public async Task<GetProjectsResult> HandleAsync(
         GetProjectsQuery query,
         CancellationToken cancellationToken)
     {
@@ -41,12 +41,14 @@ public sealed class GetProjectsHandler
             ))
             .ToList();
 
-        return new PagedResult<GetProjectsItem>(
+        var page = new PagedResult<GetProjectsItem>(
             items,
             pagination.Page,
             pagination.PageSize,
             totalCount,
             pagination.TotalPages
         );
+
+        return new GetProjectsResult.Success(page);
     }
 }

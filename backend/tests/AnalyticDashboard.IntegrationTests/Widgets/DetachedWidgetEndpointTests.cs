@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
@@ -58,6 +59,75 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(widget.Layout.Y, layout.GetProperty("y").GetInt32());
         Assert.Equal(widget.Layout.Width, layout.GetProperty("width").GetInt32());
         Assert.Equal(widget.Layout.Height, layout.GetProperty("height").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("empty", HttpStatusCode.OK)]
+    [InlineData("missing", HttpStatusCode.NotFound)]
+    [InlineData("foreign", HttpStatusCode.NotFound)]
+    [InlineData("wrong-project", HttpStatusCode.NotFound)]
+    public async Task GetWidgets_ShouldDistinguishEmptyFromUnavailable_InOneQuery(
+        string scenario,
+        HttpStatusCode expectedStatus)
+    {
+        var ownerId = Guid.NewGuid();
+        var project = new Project(ownerId, "Project with an empty dashboard");
+        var otherProject = new Project(ownerId, "Other project");
+        var dashboard = new Dashboard(project.Id, "Empty dashboard");
+
+        string connectionString;
+        await using (var scope = _fixture.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            connectionString = context.Database.GetDbConnection().ConnectionString;
+            context.AddRange(project, otherProject, dashboard);
+            await context.SaveChangesAsync(CancellationToken);
+        }
+
+        var interceptor = new WidgetListCommandCounter();
+        await using var factory = new CustomWebApplicationFactory(connectionString)
+            .WithWebHostBuilder(builder =>
+                builder.ConfigureTestServices(services =>
+                    services.AddDbContext<AppDbContext>(options =>
+                        options.AddInterceptors(interceptor)
+                    )
+                )
+            );
+
+        var (projectId, dashboardId, userId) = scenario switch
+        {
+            "empty" => (project.Id, dashboard.Id, ownerId),
+            "missing" => (project.Id, Guid.NewGuid(), ownerId),
+            "foreign" => (project.Id, dashboard.Id, Guid.NewGuid()),
+            "wrong-project" => (otherProject.Id, dashboard.Id, ownerId),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        using var client = factory.CreateClient();
+        using var request = CreateRequest(
+            $"/projects/{projectId}/dashboards/{dashboardId}/widgets",
+            userId
+        );
+        using var response = await client.SendAsync(request, CancellationToken);
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal(1, interceptor.ReadCount);
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+        if (expectedStatus == HttpStatusCode.OK)
+        {
+            Assert.Equal(JsonValueKind.Array, body.ValueKind);
+            Assert.Empty(body.EnumerateArray());
+        }
+        else
+        {
+            Assert.Equal(
+                "application/problem+json",
+                response.Content.Headers.ContentType?.MediaType
+            );
+            Assert.Equal(404, body.GetProperty("status").GetInt32());
+            Assert.Equal("Dashboard not found", body.GetProperty("title").GetString());
+        }
     }
 
     [Theory]
@@ -143,6 +213,28 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
         request.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
 
         return request;
+    }
+
+    private sealed class WidgetListCommandCounter : DbCommandInterceptor
+    {
+        public int ReadCount { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Regex.IsMatch(
+                command.CommandText,
+                """\b(?:FROM|JOIN)\s+"?(?:dashboards|widgets)\b""",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                ReadCount++;
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class RejectDatasetQueriesInterceptor : DbCommandInterceptor

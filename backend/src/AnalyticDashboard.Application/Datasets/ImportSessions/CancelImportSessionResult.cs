@@ -1,8 +1,10 @@
 namespace AnalyticDashboard.Application.Datasets.ImportSessions;
 
-public enum CancelImportSessionResult
+public abstract record CancelImportSessionResult
 {
-    Cancelled,
-    NotFound,
-    AlreadyConfirmed
+    public sealed record Cancelled : CancelImportSessionResult;
+
+    public sealed record NotFound : CancelImportSessionResult;
+
+    public sealed record AlreadyConfirmed : CancelImportSessionResult;
 }

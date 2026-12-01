@@ -1,4 +1,4 @@
-namespace AnalyticDashboard.Application.Dashboards.GetDashboardById;
+namespace AnalyticDashboard.Api.Contracts.Dashboards;
 
 public sealed record GetDashboardByIdResponse(
     Guid Id,

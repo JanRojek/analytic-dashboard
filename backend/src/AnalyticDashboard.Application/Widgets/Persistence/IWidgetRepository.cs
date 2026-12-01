@@ -6,7 +6,7 @@ public interface IWidgetRepository
 {
     void StageAdd(Widget widget);
 
-    Task<IReadOnlyList<Widget>> GetAllByDashboardProjectOwnerAsync(
+    Task<IReadOnlyList<Widget>?> GetAllByDashboardProjectOwnerAsync(
         Guid dashboardId,
         Guid projectId,
         Guid ownerId,

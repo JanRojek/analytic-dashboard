@@ -155,21 +155,25 @@ public static class ProjectEndpoints
                 cancellationToken
             );
 
-            return Results.Ok(
-                new GetProjectsResponse(
-                    result.Items
-                        .Select(item => new GetProjectsResponseItem(
-                            item.Id,
-                            item.Name,
-                            item.CreatedAtUtc
-                        ))
-                        .ToList(),
-                    result.Page,
-                    result.PageSize,
-                    result.TotalCount,
-                    result.TotalPages
-                )
-            );
+            return result switch
+            {
+                GetProjectsResult.Success success =>
+                    Results.Ok(new GetProjectsResponse(
+                        success.Page.Items
+                            .Select(item => new GetProjectsResponseItem(
+                                item.Id,
+                                item.Name,
+                                item.CreatedAtUtc
+                            ))
+                            .ToList(),
+                        success.Page.Page,
+                        success.Page.PageSize,
+                        success.Page.TotalCount,
+                        success.Page.TotalPages
+                    )),
+
+                _ => throw new UnreachableException()
+            };
         })
         .WithName("GetProjects")
         .Produces<GetProjectsResponse>()

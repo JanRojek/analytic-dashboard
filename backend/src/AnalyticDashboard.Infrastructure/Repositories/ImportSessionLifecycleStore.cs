@@ -146,7 +146,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         if (transaction is null
             || !await OwnsProjectAsync(projectId, ownerId, cancellationToken))
         {
-            return CancelImportSessionResult.NotFound;
+            return new CancelImportSessionResult.NotFound();
         }
 
         var session = await GetFreshSessionAsync(
@@ -157,18 +157,18 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
         if (session is null)
         {
-            return CancelImportSessionResult.NotFound;
+            return new CancelImportSessionResult.NotFound();
         }
 
         if (session.Status == ImportSessionStatus.Confirmed)
         {
-            return CancelImportSessionResult.AlreadyConfirmed;
+            return new CancelImportSessionResult.AlreadyConfirmed();
         }
 
         await RemoveSessionAsync(session, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return CancelImportSessionResult.Cancelled;
+        return new CancelImportSessionResult.Cancelled();
     }
 
     public async Task<bool> ExpireNextAsync(CancellationToken cancellationToken)

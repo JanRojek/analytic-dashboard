@@ -113,16 +113,22 @@ public static class ImportSessionEndpoints
                 return Results.Unauthorized();
             }
 
-            var session = await service.GetAsync(
+            var result = await service.GetAsync(
                 sessionId,
                 projectId,
                 ownerId,
                 cancellationToken
             );
 
-            return session is null
-                ? Results.NotFound()
-                : Results.Ok(ImportSessionResponse.FromSession(session));
+            return result switch
+            {
+                GetImportSessionResult.Found found =>
+                    Results.Ok(ImportSessionResponse.FromSession(found.Session)),
+
+                GetImportSessionResult.NotFound => Results.NotFound(),
+
+                _ => throw new UnreachableException()
+            };
         })
         .WithName("GetImportSession")
         .Produces<ImportSessionResponse>()

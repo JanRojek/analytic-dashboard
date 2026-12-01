@@ -11,7 +11,7 @@ public sealed class GetWidgetsHandler
         _widgetRepository = widgetRepository;
     }
 
-    public async Task<IReadOnlyList<GetWidgetsResponse>> HandleAsync(
+    public async Task<GetWidgetsResult> HandleAsync(
         GetWidgetsQuery query,
         CancellationToken cancellationToken)
     {
@@ -22,7 +22,12 @@ public sealed class GetWidgetsHandler
             cancellationToken
         );
 
-        return widgets.Select(widget => new GetWidgetsResponse(
+        if (widgets is null)
+        {
+            return new GetWidgetsResult.NotFound();
+        }
+
+        var items = widgets.Select(widget => new GetWidgetsItem(
             widget.Id,
             widget.DashboardId,
             widget.DatasetId,
@@ -31,7 +36,7 @@ public sealed class GetWidgetsHandler
             widget.GroupByColumn,
             widget.MeasureColumn,
             widget.Aggregation,
-            new WidgetLayoutResponse(
+            new GetWidgetsLayout(
                 widget.Layout.X,
                 widget.Layout.Y,
                 widget.Layout.Width,
@@ -39,5 +44,7 @@ public sealed class GetWidgetsHandler
             ),
             widget.CreatedAtUtc
         )).ToList();
+
+        return new GetWidgetsResult.Success(items);
     }
 }
