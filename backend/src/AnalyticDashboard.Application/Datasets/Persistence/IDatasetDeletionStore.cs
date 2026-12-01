@@ -9,10 +9,3 @@ public interface IDatasetDeletionStore
         CancellationToken cancellationToken
     );
 }
-
-public enum DatasetDeletionOutcome
-{
-    Deleted,
-    NotFound,
-    ImportInProgress
-}

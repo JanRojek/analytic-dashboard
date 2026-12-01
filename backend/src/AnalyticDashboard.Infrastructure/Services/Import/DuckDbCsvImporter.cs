@@ -282,9 +282,4 @@ public sealed class DuckDbCsvImporter
             );
         }
     }
-
-    internal sealed record ImportMetadata(
-        int RowCount,
-        int ColumnCount
-    );
 }

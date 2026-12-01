@@ -9,12 +9,3 @@ public sealed record DatasetProfile(
     IReadOnlyList<ColumnProfile> Columns,
     IReadOnlyList<IReadOnlyDictionary<string, string?>> PreviewRows
 );
-
-public sealed record ColumnProfile(
-    string Name,
-    string Type,
-    int NullCount,
-    string? Min,
-    string? Max,
-    double? Avg
-);

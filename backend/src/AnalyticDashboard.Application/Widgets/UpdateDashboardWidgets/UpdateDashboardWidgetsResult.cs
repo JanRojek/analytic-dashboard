@@ -17,6 +17,3 @@ public abstract record UpdateDashboardWidgetsResult
 
     public sealed record LayoutCollision(IReadOnlyList<WidgetCollision> Collisions) : UpdateDashboardWidgetsResult;
 }
-
-public sealed record WidgetCollision(Guid FirstWidgetId, Guid SecondWidgetId);
-public sealed record WidgetConfigurationError(Guid WidgetId, string Reason);

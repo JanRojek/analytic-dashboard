@@ -1,24 +1,5 @@
 namespace AnalyticDashboard.Application.Datasets.ImportSessions;
 
-public enum CsvStructuralIssueKind
-{
-    MissingFields,
-    ExtraFields,
-    BlankRecord,
-    InvalidEscape,
-    UnexpectedCharacterAfterQuote,
-    UnexpectedQuote,
-    UnclosedQuote,
-    NoRecords
-}
-
-public sealed record CsvStructuralIssue(
-    CsvStructuralIssueKind Kind,
-    long? RecordNumber,
-    bool IsHeader,
-    long? ActualFieldCount
-);
-
 public sealed record CsvStructuralDiagnostics(
     int ExpectedFieldCount,
     bool HasHeader,
@@ -36,16 +17,4 @@ public sealed record CsvStructuralDiagnostics(
         MissingFieldRecordCount + ExtraFieldRecordCount + BlankRecordCount;
 
     public bool HasIssues => Issues.Count > 0;
-}
-
-public sealed class CsvStructuralValidationException : Exception
-{
-    public CsvStructuralDiagnostics Diagnostics { get; }
-
-    public CsvStructuralValidationException(
-        CsvStructuralDiagnostics diagnostics)
-        : base("CSV structural issues must be resolved before import.")
-    {
-        Diagnostics = diagnostics;
-    }
 }

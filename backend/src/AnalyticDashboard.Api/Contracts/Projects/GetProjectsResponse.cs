@@ -7,9 +7,3 @@ public sealed record GetProjectsResponse(
     int TotalCount,
     int TotalPages
 );
-
-public sealed record GetProjectsResponseItem(
-    Guid Id,
-    string Name,
-    DateTime CreatedAtUtc
-);

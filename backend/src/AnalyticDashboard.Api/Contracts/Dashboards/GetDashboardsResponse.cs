@@ -7,10 +7,3 @@ public sealed record GetDashboardsResponse(
     int TotalCount,
     int TotalPages
 );
-
-public sealed record GetDashboardsResponseItem(
-    Guid Id,
-    Guid ProjectId,
-    string Name,
-    DateTime CreatedAtUtc
-);

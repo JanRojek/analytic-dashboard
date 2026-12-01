@@ -14,10 +14,3 @@ public abstract record CreateImportSessionResult
 
     public sealed record SessionUnavailable : CreateImportSessionResult;
 }
-
-public enum CancelImportSessionResult
-{
-    Cancelled,
-    NotFound,
-    AlreadyConfirmed
-}

@@ -8,10 +8,3 @@ public interface IProjectDeletionStore
         CancellationToken cancellationToken
     );
 }
-
-public enum ProjectDeletionOutcome
-{
-    Deleted,
-    NotFound,
-    ImportInProgress
-}

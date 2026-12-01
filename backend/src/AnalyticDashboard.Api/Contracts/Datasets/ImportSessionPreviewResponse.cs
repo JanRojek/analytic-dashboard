@@ -10,9 +10,3 @@ public sealed record ImportSessionPreviewResponse(
     bool HasTruncatedValues,
     bool EncodingWasInferred
 );
-
-public sealed record CsvPreviewColumnResponse(
-    string Name,
-    string SuggestedType,
-    string ImportType
-);

@@ -2,8 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace AnalyticDashboard.Domain.ValueObjects;
 
-public sealed record CsvImportColumn(string Name, string Type);
-
 public sealed class CsvImportPlan
 {
     private static readonly HashSet<string> SupportedTypes = new(StringComparer.Ordinal)

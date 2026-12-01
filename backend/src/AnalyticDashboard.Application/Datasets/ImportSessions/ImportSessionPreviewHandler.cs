@@ -114,16 +114,3 @@ public sealed class ImportSessionPreviewHandler
         return new ImportSessionPreviewResult.Success(session.Revision, preview);
     }
 }
-
-public abstract record ImportSessionPreviewResult
-{
-    public sealed record Success(long Revision, CsvImportPreview Preview)
-        : ImportSessionPreviewResult;
-
-    public sealed record NotFound : ImportSessionPreviewResult;
-
-    public sealed record Conflict : ImportSessionPreviewResult;
-
-    public sealed record Failed(CsvPreviewFailure Failure, string Message)
-        : ImportSessionPreviewResult;
-}

@@ -3,9 +3,3 @@
 public sealed record GetRegistrationStatusResponse(
     RegistrationStatus Status
 );
-
-public enum RegistrationStatus
-{
-    Pending,
-    Confirmed
-}

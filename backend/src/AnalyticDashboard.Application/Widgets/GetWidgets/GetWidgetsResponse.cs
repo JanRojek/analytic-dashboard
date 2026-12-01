@@ -15,10 +15,3 @@ public sealed record GetWidgetsResponse(
     WidgetLayoutResponse Layout,
     DateTime CreatedAtUtc
 );
-
-public sealed record WidgetLayoutResponse(
-    int X,
-    int Y,
-    int Width,
-    int Height
-);

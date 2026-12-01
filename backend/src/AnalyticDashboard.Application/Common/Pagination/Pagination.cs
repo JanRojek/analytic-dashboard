@@ -36,10 +36,3 @@ public static class Pagination
         );
     }
 }
-
-public sealed record ResolvedPagination(
-    int Page,
-    int PageSize,
-    int Skip,
-    int TotalPages
-);
