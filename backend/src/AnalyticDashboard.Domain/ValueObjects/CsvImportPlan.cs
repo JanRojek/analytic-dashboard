@@ -28,13 +28,13 @@ public sealed class CsvImportPlan
 
     public IReadOnlyList<CsvFragmentCorrection> FragmentCorrections { get; }
 
-    public const int MaxFragmentCorrections = 100;
+    public const int MaxFragmentCorrections = 1000;
 
-    public const int MaxManualCorrections = 1000;
+    public const int MaxManualCorrections = 10_000;
 
     public const int MaxReplacementChars = 16 * 1024;
 
-    public const int MaxTotalReplacementChars = 1024 * 1024;
+    public const int MaxTotalReplacementChars = 4 * 1024 * 1024;
 
     [JsonConstructor]
     public CsvImportPlan(

@@ -231,6 +231,56 @@ public sealed class ImportSessionTests
     }
 
     [Fact]
+    public void Plan_ShouldAcceptIncreasedCorrectionCountsAndRejectExcessEntries()
+    {
+        var plan = new CsvImportPlan(CreateConfiguration(), [new("Id", "VARCHAR")]);
+        var manual = Enumerable.Range(2, CsvImportPlan.MaxManualCorrections)
+            .Select(number => new CsvManualCorrection(number, true, null))
+            .ToArray();
+        var fragments = Enumerable.Range(0, CsvImportPlan.MaxFragmentCorrections)
+            .Select(offset => new CsvFragmentCorrection(offset, "a", "b"))
+            .ToArray();
+
+        var corrected = plan.WithFragmentCorrections(fragments).WithManualCorrections(manual);
+
+        Assert.Equal(10_000, corrected.ManualCorrections.Count);
+        Assert.Equal(1000, corrected.FragmentCorrections.Count);
+
+        Assert.Throws<ArgumentException>(() => corrected.WithManualCorrections(
+            [.. manual, new CsvManualCorrection(CsvImportPlan.MaxManualCorrections + 2L, true, null)]
+        ));
+        Assert.Throws<ArgumentException>(() => corrected.WithFragmentCorrections(
+            [.. fragments, new CsvFragmentCorrection(CsvImportPlan.MaxFragmentCorrections, "a", "b")]
+        ));
+    }
+
+    [Fact]
+    public void Plan_ShouldEnforceSharedTextBudgetAcrossBothCorrectionKinds()
+    {
+        var plan = new CsvImportPlan(CreateConfiguration(), [new("Id", "VARCHAR")]);
+        var text = new string('a', CsvImportPlan.MaxReplacementChars);
+        var fullReplacements = CsvImportPlan.MaxTotalReplacementChars / CsvImportPlan.MaxReplacementChars - 1;
+        var manual = Enumerable.Range(2, fullReplacements)
+            .Select(number => new CsvManualCorrection(number, false, text))
+            .ToArray();
+        var fragment = new CsvFragmentCorrection(
+            0,
+            "x",
+            new string('b', CsvImportPlan.MaxReplacementChars - 1)
+        );
+
+        var corrected = plan.WithFragmentCorrections([fragment]).WithManualCorrections(manual);
+
+        Assert.Equal(fullReplacements, corrected.ManualCorrections.Count);
+        Assert.Equal(fragment, Assert.Single(corrected.FragmentCorrections));
+
+        var largerFragment = fragment with { Replacement = fragment.Replacement + "b" };
+        var largerPlan = plan.WithFragmentCorrections([largerFragment]);
+
+        Assert.Throws<ArgumentException>(() => largerPlan.WithManualCorrections(manual));
+    }
+
+    [Fact]
     public void Configuration_ShouldRejectUnsupportedValues()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => CreateConfiguration('x'));
