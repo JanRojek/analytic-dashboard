@@ -26,6 +26,10 @@ public sealed class CsvImportPlan
 
     public IReadOnlyList<CsvManualCorrection> ManualCorrections { get; }
 
+    public IReadOnlyList<CsvFragmentCorrection> FragmentCorrections { get; }
+
+    public const int MaxFragmentCorrections = 100;
+
     public const int MaxManualCorrections = 1000;
 
     public const int MaxReplacementChars = 16 * 1024;
@@ -40,14 +44,15 @@ public sealed class CsvImportPlan
         CsvRepairOptions? repairOptions = null,
         CsvRepairSummary? repairSummary = null,
         string? validatedContentSha256 = null,
-        IReadOnlyList<CsvManualCorrection>? manualCorrections = null)
+        IReadOnlyList<CsvManualCorrection>? manualCorrections = null,
+        IReadOnlyList<CsvFragmentCorrection>? fragmentCorrections = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(columns);
 
         if (columns.Count is < 1 or > 512
-            || columns.Any(column => column is null
-                || string.IsNullOrWhiteSpace(column.Name)
+            || ContainsNull(columns)
+            || columns.Any(column => string.IsNullOrWhiteSpace(column.Name)
                 || column.Name.Contains('\0')
                 || !IsSupportedType(column.Type))
             || columns.Select(column => column.Name)
@@ -77,8 +82,8 @@ public sealed class CsvImportPlan
         manualCorrections ??= [];
 
         if (manualCorrections.Count > MaxManualCorrections
-            || manualCorrections.Any(correction => correction is null
-                || correction.RecordNumber < 1
+            || ContainsNull(manualCorrections)
+            || manualCorrections.Any(correction => correction.RecordNumber < 1
                 || (configuration.HasHeader && correction.RecordNumber == 1)
                 || (correction.Skip ? correction.Replacement is not null
                     : string.IsNullOrEmpty(correction.Replacement)
@@ -94,8 +99,42 @@ public sealed class CsvImportPlan
             throw new ArgumentException("Invalid manual CSV corrections.", nameof(manualCorrections));
         }
 
+        fragmentCorrections ??= [];
+
+        if (fragmentCorrections.Count > MaxFragmentCorrections
+            || ContainsNull(fragmentCorrections)
+            || ContainsNull(fragmentCorrections.Select(correction => correction.Replacement))
+            || fragmentCorrections.Any(correction => correction.Offset < 0
+                || string.IsNullOrEmpty(correction.OriginalText)
+                || correction.OriginalText.Length > MaxReplacementChars
+                || correction.Replacement.Length > MaxReplacementChars
+                || correction.Replacement.Contains('\0')
+                || (correction.Offset == 0 && correction.Replacement.StartsWith('\uFEFF'))
+                || correction.OriginalText == correction.Replacement
+                || correction.Offset > long.MaxValue - correction.OriginalText.Length)
+            || fragmentCorrections.Sum(correction =>
+                (long)correction.OriginalText.Length + correction.Replacement.Length)
+                + manualCorrections.Sum(correction => (long)(correction.Replacement?.Length ?? 0))
+                > MaxTotalReplacementChars)
+        {
+            throw new ArgumentException("Invalid CSV fragment corrections.", nameof(fragmentCorrections));
+        }
+
+        var orderedFragments = fragmentCorrections.OrderBy(correction => correction.Offset).ToArray();
+
+        for (var index = 1; index < orderedFragments.Length; index++)
+        {
+            var previous = orderedFragments[index - 1];
+
+            if (previous.Offset + previous.OriginalText.Length > orderedFragments[index].Offset)
+            {
+                throw new ArgumentException("CSV fragment corrections overlap.", nameof(fragmentCorrections));
+            }
+        }
+
         if (validatedRowCount is not null
-            && (repairOptions.HasEnabledRules || manualCorrections.Count > 0)
+            && (repairOptions.HasEnabledRules || manualCorrections.Count > 0
+                || orderedFragments.Length > 0)
             && repairSummary is null)
         {
             throw new ArgumentException("Validated repair options require a repair summary.", nameof(repairSummary));
@@ -111,6 +150,7 @@ public sealed class CsvImportPlan
             || repairSummary.TrimmedFieldCount < repairSummary.TrimmedRecordCount
             || (repairSummary.PaddedRecordCount == 0 && repairSummary.PaddedFieldCount != 0)
             || (repairSummary.TrimmedRecordCount == 0 && repairSummary.TrimmedFieldCount != 0)
+            || repairSummary.FragmentCorrectionCount != orderedFragments.Length
             || repairSummary.ManuallyReplacedRecordCount != manualCorrections.Count(correction => !correction.Skip)
             || repairSummary.ManuallySkippedRecordCount != manualCorrections.Count(correction => correction.Skip)
             || repairSummary.ManuallyReplacedRecordCount > validatedRowCount.Value
@@ -141,6 +181,7 @@ public sealed class CsvImportPlan
         RepairOptions = repairOptions;
         RepairSummary = repairSummary;
         ValidatedContentSha256 = validatedContentSha256?.ToUpperInvariant();
+        FragmentCorrections = Array.AsReadOnly(orderedFragments);
         ManualCorrections = Array.AsReadOnly(
             manualCorrections.OrderBy(correction => correction.RecordNumber).ToArray()
         );
@@ -159,7 +200,8 @@ public sealed class CsvImportPlan
                 Configuration,
                 Columns,
                 repairOptions: RepairOptions,
-                manualCorrections: ManualCorrections
+                manualCorrections: ManualCorrections,
+                fragmentCorrections: FragmentCorrections
             );
         }
 
@@ -177,7 +219,8 @@ public sealed class CsvImportPlan
             Configuration,
             columns,
             repairOptions: RepairOptions,
-            manualCorrections: ManualCorrections
+            manualCorrections: ManualCorrections,
+            fragmentCorrections: FragmentCorrections
         );
     }
 
@@ -189,7 +232,8 @@ public sealed class CsvImportPlan
             Configuration,
             Columns,
             repairOptions: options,
-            manualCorrections: ManualCorrections
+            manualCorrections: ManualCorrections,
+            fragmentCorrections: FragmentCorrections
         );
     }
 
@@ -201,7 +245,28 @@ public sealed class CsvImportPlan
             Configuration,
             Columns,
             repairOptions: RepairOptions,
-            manualCorrections: corrections
+            manualCorrections: corrections,
+            fragmentCorrections: FragmentCorrections
+        );
+    }
+
+    public CsvImportPlan WithFragmentCorrections(IReadOnlyList<CsvFragmentCorrection> corrections)
+    {
+        ArgumentNullException.ThrowIfNull(corrections);
+
+        if (ContainsNull(corrections))
+        {
+            throw new ArgumentException("Invalid CSV fragment corrections.", nameof(corrections));
+        }
+
+        return new CsvImportPlan(
+            Configuration,
+            Columns,
+            repairOptions: RepairOptions,
+            manualCorrections: FragmentCorrections.SequenceEqual(
+                corrections.OrderBy(correction => correction.Offset)
+            ) ? ManualCorrections : null,
+            fragmentCorrections: corrections
         );
     }
 
@@ -217,7 +282,13 @@ public sealed class CsvImportPlan
             RepairOptions,
             repairSummary,
             validatedContentSha256,
-            ManualCorrections
+            ManualCorrections,
+            FragmentCorrections
         );
+    }
+
+    private static bool ContainsNull<T>(IEnumerable<T?> items) where T : class
+    {
+        return items.Any(item => item is null);
     }
 }

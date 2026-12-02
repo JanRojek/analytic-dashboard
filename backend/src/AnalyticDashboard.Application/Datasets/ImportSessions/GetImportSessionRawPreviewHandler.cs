@@ -47,6 +47,8 @@ public sealed class GetImportSessionRawPreviewHandler
             preview = await _reader.ReadRawAsync(
                 session.SourceStorageKey,
                 query.Encoding ?? session.Configuration?.Encoding,
+                query.Offset,
+                query.SkipLeadingLines,
                 cancellationToken
             );
         }

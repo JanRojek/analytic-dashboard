@@ -14,6 +14,8 @@ public interface ICsvImportPreviewReader
     Task<CsvRawPreview> ReadRawAsync(
         string sourceStorageKey,
         CsvFileEncoding? encoding,
+        long offset,
+        int skipLeadingLines,
         CancellationToken cancellationToken
     );
 }

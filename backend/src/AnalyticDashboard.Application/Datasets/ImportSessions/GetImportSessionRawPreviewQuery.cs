@@ -6,5 +6,7 @@ public sealed record GetImportSessionRawPreviewQuery(
     Guid SessionId,
     Guid ProjectId,
     Guid OwnerId,
-    CsvFileEncoding? Encoding
+    CsvFileEncoding? Encoding,
+    long Offset = 0,
+    int SkipLeadingLines = 0
 );

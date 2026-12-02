@@ -55,11 +55,13 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
     public Task<CsvRawPreview> ReadRawAsync(
         string sourceStorageKey,
         CsvFileEncoding? encoding,
+        long offset,
+        int skipLeadingLines,
         CancellationToken cancellationToken)
     {
         return ExecutePreviewAsync(
             sourceStorageKey,
-            (path, ct) => ReadRawCoreAsync(path, encoding, ct),
+            (path, ct) => ReadRawCoreAsync(path, encoding, offset, skipLeadingLines, ct),
             cancellationToken
         );
     }
@@ -134,6 +136,8 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
     private static async Task<CsvRawPreview> ReadRawCoreAsync(
         string sourcePath,
         CsvFileEncoding? requested,
+        long offset,
+        int skipLeadingLines,
         CancellationToken cancellationToken)
     {
         var encoding = requested ?? await CsvSourceEncoding.DetectAsync(
@@ -147,8 +151,79 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             cancellationToken
         );
 
+        if (offset < 0 || skipLeadingLines is < 0 or > CsvImportConfiguration.MaxSkipLeadingLines)
+        {
+            throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, "Invalid raw preview range.");
+        }
+
+        var linesRemaining = skipLeadingLines;
+        var scanned = 0L;
+
+        while (linesRemaining > 0)
+        {
+            if (scanned++ % (64 * 1024) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var character = reader.Read();
+
+            if (character < 0)
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv,
+                    "No CSV content remains after skipping the selected leading lines."
+                );
+            }
+
+            if (character == '\r' && reader.Peek() == '\n')
+            {
+                reader.Read();
+            }
+
+            if (character is '\r' or '\n')
+            {
+                linesRemaining--;
+            }
+        }
+
+        if (skipLeadingLines > 0 && reader.Peek() < 0)
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "No CSV content remains after skipping the selected leading lines."
+            );
+        }
+
         var buffer = new char[MaxRawPreviewChars + 1];
+        var remaining = offset;
+
+        while (remaining > 0)
+        {
+            var toRead = (int)Math.Min(remaining, buffer.Length);
+            var skipped = await reader.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken);
+
+            if (skipped == 0)
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv,
+                    "The raw preview offset is beyond the end of the source."
+                );
+            }
+
+            remaining -= skipped;
+        }
+
         var count = await reader.ReadBlockAsync(buffer.AsMemory(), cancellationToken);
+
+        if (count > 0 && char.IsLowSurrogate(buffer[0]))
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "The raw preview offset splits a Unicode character."
+            );
+        }
+
         var truncated = count > MaxRawPreviewChars;
         var length = Math.Min(count, MaxRawPreviewChars);
 
@@ -161,7 +236,9 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             encoding,
             new string(buffer, 0, length),
             truncated,
-            requested is null
+            requested is null,
+            offset,
+            skipLeadingLines
         );
     }
 

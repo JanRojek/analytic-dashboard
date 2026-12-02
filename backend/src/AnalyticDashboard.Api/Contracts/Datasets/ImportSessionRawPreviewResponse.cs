@@ -7,5 +7,7 @@ public sealed record ImportSessionRawPreviewResponse(
     CsvFileEncoding Encoding,
     string Text,
     bool IsTruncated,
-    bool EncodingWasInferred
+    bool EncodingWasInferred,
+    long Offset = 0,
+    int SkipLeadingLines = 0
 );

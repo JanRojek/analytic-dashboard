@@ -149,6 +149,7 @@ public sealed class ImportSessionTests
         Assert.Null(legacy.RepairSummary);
         Assert.Null(legacy.ValidatedContentSha256);
         Assert.Empty(legacy.ManualCorrections);
+        Assert.Empty(legacy.FragmentCorrections);
 
         var options = new CsvRepairOptions(SkipRepeatedHeaders: true);
         var summary = new CsvRepairSummary(0, 0, 0, 0, 0, 1);
@@ -202,6 +203,31 @@ public sealed class ImportSessionTests
         Assert.Equal(manualCorrection, Assert.Single(manualRoundTrip.ManualCorrections));
         Assert.Equal(1L, manualRoundTrip.RepairSummary!.ManuallySkippedRecordCount);
         Assert.Empty(manualRoundTrip.WithManualCorrections([]).ManualCorrections);
+
+        var fragment = new CsvFragmentCorrection(10, "\"", "");
+        var withFragment = manualRoundTrip.WithFragmentCorrections([fragment]);
+
+        Assert.Empty(withFragment.ManualCorrections);
+        Assert.Null(withFragment.ValidatedRowCount);
+        Assert.Null(withFragment.ValidatedContentSha256);
+
+        var validatedFragment = withFragment.WithManualCorrections([manualCorrection]).WithValidation(
+            2,
+            new CsvRepairSummary(0, 0, 0, 0, 0, 1, 0, 1, 1),
+            contentSha256
+        );
+
+        var fragmentRoundTrip = JsonSerializer.Deserialize<CsvImportPlan>(
+            JsonSerializer.Serialize(validatedFragment)
+        );
+
+        Assert.NotNull(fragmentRoundTrip);
+        Assert.Equal(fragment, Assert.Single(fragmentRoundTrip.FragmentCorrections));
+        Assert.Equal(1L, fragmentRoundTrip.RepairSummary!.FragmentCorrectionCount);
+        Assert.Equal(manualCorrection,
+            Assert.Single(fragmentRoundTrip.WithFragmentCorrections([fragment]).ManualCorrections));
+        Assert.Empty(fragmentRoundTrip.WithFragmentCorrections([]).ManualCorrections);
+        Assert.Equal(fragment, Assert.Single(fragmentRoundTrip.WithTypes(["VARCHAR"]).FragmentCorrections));
     }
 
     [Fact]

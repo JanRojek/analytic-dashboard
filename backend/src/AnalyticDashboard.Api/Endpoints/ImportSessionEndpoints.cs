@@ -182,6 +182,8 @@ public static class ImportSessionEndpoints
             Guid projectId,
             Guid sessionId,
             CsvFileEncoding? encoding,
+            long? offset,
+            int? skipLeadingLines,
             HttpContext httpContext,
             ClaimsPrincipal user,
             GetImportSessionRawPreviewHandler handler,
@@ -204,11 +206,23 @@ public static class ImportSessionEndpoints
                 );
             }
 
+            if (offset is < 0 || skipLeadingLines is < 0 or > CsvImportConfiguration.MaxSkipLeadingLines)
+            {
+                return Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["Offset"] = ["Invalid raw CSV preview offset or leading line count."]
+                    }
+                );
+            }
+
             var query = new GetImportSessionRawPreviewQuery(
                 sessionId,
                 projectId,
                 ownerId,
-                encoding
+                encoding,
+                offset ?? 0,
+                skipLeadingLines ?? 0
             );
 
             var result = await handler.HandleAsync(query, cancellationToken);
@@ -221,7 +235,9 @@ public static class ImportSessionEndpoints
                         success.Preview.Encoding,
                         success.Preview.Text,
                         success.Preview.IsTruncated,
-                        success.Preview.EncodingWasInferred
+                        success.Preview.EncodingWasInferred,
+                        success.Preview.Offset,
+                        success.Preview.SkipLeadingLines
                     )
                 ),
                 GetImportSessionRawPreviewResult.NotFound => Results.NotFound(),
@@ -391,6 +407,16 @@ public static class ImportSessionEndpoints
                 });
             }
 
+            if (body.FragmentCorrections?.Any(correction => correction is null
+                || correction.Offset is null || correction.OriginalText is null
+                || correction.Replacement is null) == true)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["FragmentCorrections"] = ["Each fragment requires an offset, original text and replacement text."]
+                });
+            }
+
             var result = await handler.HandleAsync(
                 sessionId,
                 projectId,
@@ -399,9 +425,14 @@ public static class ImportSessionEndpoints
                 body.ColumnTypes,
                 body.RepairOptions,
                 body.ManualCorrections?.Select(correction => new CsvManualCorrection(
-                    correction.RecordNumber,
+                    correction!.RecordNumber,
                     correction.Skip,
                     correction.Replacement
+                )).ToArray(),
+                body.FragmentCorrections?.Select(correction => new CsvFragmentCorrection(
+                    correction!.Offset!.Value,
+                    correction.OriginalText!,
+                    correction.Replacement!
                 )).ToArray(),
                 cancellationToken
             );
@@ -433,6 +464,12 @@ public static class ImportSessionEndpoints
                     new Dictionary<string, string[]>
                     {
                         ["ManualCorrections"] = ["Provide unique data record numbers and either a replacement or an explicit skip, within the correction limits."]
+                    }
+                ),
+                ImportSessionValidationResult.InvalidFragmentCorrections => Results.ValidationProblem(
+                    new Dictionary<string, string[]>
+                    {
+                        ["FragmentCorrections"] = ["Provide non-overlapping fragment offsets and text within the correction limits."]
                     }
                 ),
                 ImportSessionValidationResult.StructuralFailure failed => Results.Problem(

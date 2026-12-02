@@ -28,6 +28,13 @@ internal static class CsvRepairProcessor
         CsvImportPlan plan,
         CancellationToken cancellationToken)
     {
+        utf8Path = await CsvFragmentRepairProcessor.ApplyAsync(
+            utf8Path,
+            workspacePath,
+            plan.FragmentCorrections,
+            cancellationToken
+        );
+
         var corrections = plan.ManualCorrections.ToDictionary(correction => correction.RecordNumber);
 
         var strictUtf8 = new UTF8Encoding(false, true);
@@ -102,7 +109,7 @@ internal static class CsvRepairProcessor
             );
         }
 
-        if (!summary.HasChanges)
+        if (summary.RepairedRecordCount == 0 && summary.SkippedRecordCount == 0)
         {
             return new CsvPreparedSource(utf8Path, diagnostics, summary, expectedRows);
         }
@@ -209,13 +216,19 @@ internal static class CsvRepairProcessor
 
             if (terminalIssue is not null)
             {
+                if (unresolved.Count == CsvStructureInspector.MaxReportedIssues)
+                {
+                    unresolved.RemoveAt(unresolved.Count - 1);
+                }
+
                 AddUnresolved(terminalIssue);
             }
         }
 
         diagnostics = diagnostics with
         {
-            UnresolvedIssues = unresolved.AsReadOnly(),
+            Issues = diagnostics.Issues.Select(MapIssue).ToArray(),
+            UnresolvedIssues = unresolved.Select(MapIssue).ToArray(),
             UnresolvedIssueCount = unresolvedCount
         };
 
@@ -224,7 +237,7 @@ internal static class CsvRepairProcessor
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                invalidTarget is long number
+                invalidTarget is { } number
                     ? $"Record {number} is not a structurally damaged data record."
                     : "A manual correction targets a record that does not exist.",
                 diagnostics
@@ -239,8 +252,47 @@ internal static class CsvRepairProcessor
             skippedBlankRecords,
             skippedHeaders,
             manuallyReplaced,
-            manuallySkipped
+            manuallySkipped,
+            plan.FragmentCorrections.Count
         ));
+
+        CsvStructuralIssue MapIssue(CsvStructuralIssue issue)
+        {
+            return issue with
+            {
+                OriginalRawRecordStartOffset = MapToOriginalOffset(issue.RawRecordStartOffset),
+                OriginalErrorOffset = MapToOriginalOffset(issue.ErrorOffset)
+            };
+        }
+
+        long? MapToOriginalOffset(long? workingOffset)
+        {
+            if (workingOffset is not { } offset)
+            {
+                return null;
+            }
+
+            var shift = 0L;
+
+            foreach (var correction in plan.FragmentCorrections)
+            {
+                var replacementStart = correction.Offset + shift;
+
+                if (offset < replacementStart)
+                {
+                    break;
+                }
+
+                if (offset < replacementStart + correction.Replacement.Length)
+                {
+                    return null;
+                }
+
+                shift += correction.Replacement.Length - correction.OriginalText.Length;
+            }
+
+            return offset - shift;
+        }
 
         void AddUnresolved(CsvStructuralIssue issue)
         {
@@ -375,7 +427,7 @@ internal static class CsvRepairProcessor
                 writer.Write(plan.Configuration.Delimiter);
             }
 
-            if (record.Terminator is char terminator)
+            if (record.Terminator is { } terminator)
             {
                 if (source.Read() != terminator)
                 {

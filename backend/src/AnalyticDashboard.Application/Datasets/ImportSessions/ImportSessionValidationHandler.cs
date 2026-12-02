@@ -33,6 +33,7 @@ public sealed class ImportSessionValidationHandler
         IReadOnlyList<string>? columnTypes,
         CsvRepairOptions? repairOptions,
         IReadOnlyList<CsvManualCorrection>? manualCorrections,
+        IReadOnlyList<CsvFragmentCorrection>? fragmentCorrections,
         CancellationToken cancellationToken)
     {
         var session = await _repository.GetByIdAndProjectOwnerAsync(
@@ -74,6 +75,18 @@ public sealed class ImportSessionValidationHandler
         catch (ArgumentException)
         {
             return new ImportSessionValidationResult.InvalidRepairOptions();
+        }
+
+        try
+        {
+            if (fragmentCorrections is not null)
+            {
+                plan = plan.WithFragmentCorrections(fragmentCorrections);
+            }
+        }
+        catch (ArgumentException)
+        {
+            return new ImportSessionValidationResult.InvalidFragmentCorrections();
         }
 
         try

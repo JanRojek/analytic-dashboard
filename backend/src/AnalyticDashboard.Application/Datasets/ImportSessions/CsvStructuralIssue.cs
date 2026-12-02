@@ -6,5 +6,9 @@ public sealed record CsvStructuralIssue(
     bool IsHeader,
     long? ActualFieldCount,
     string? RawRecord = null,
-    bool RawRecordTruncated = false
+    bool RawRecordTruncated = false,
+    long? RawRecordStartOffset = null,
+    long? ErrorOffset = null,
+    long? OriginalRawRecordStartOffset = null,
+    long? OriginalErrorOffset = null
 );

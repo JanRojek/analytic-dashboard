@@ -72,6 +72,9 @@ internal static class CsvStructureInspector
         var headerDetectionLimited = false;
         var matchesHeader = false;
         var contentLength = 0L;
+        var sourceOffset = 0L;
+        var recordStartOffset = 0L;
+        long? openingQuoteOffset = null;
         var lastNonEmptyField = 0L;
 
         var rawRecord = new StringBuilder();
@@ -91,6 +94,7 @@ internal static class CsvStructureInspector
             for (var index = 0; index < read; index++)
             {
                 var character = buffer[index];
+                sourceOffset++;
 
                 if (skipLf)
                 {
@@ -98,6 +102,7 @@ internal static class CsvStructureInspector
 
                     if (character == '\n')
                     {
+                        recordStartOffset = sourceOffset;
                         continue;
                     }
                 }
@@ -181,6 +186,7 @@ internal static class CsvStructureInspector
                 if (character == configuration.Delimiter)
                 {
                     fields++;
+                    openingQuoteOffset = null;
                     hasContent = true;
                     state = FieldState.Start;
 
@@ -204,6 +210,7 @@ internal static class CsvStructureInspector
                     }
 
                     state = FieldState.Quoted;
+                    openingQuoteOffset = sourceOffset - 1;
                 }
                 else
                 {
@@ -313,6 +320,8 @@ internal static class CsvStructureInspector
             ));
 
             records++;
+            recordStartOffset = sourceOffset;
+            openingQuoteOffset = null;
             fields = 1;
             contentLength = 0;
             rawRecord.Clear();
@@ -336,7 +345,8 @@ internal static class CsvStructureInspector
                     isHeader,
                     actualFields,
                     rawRecord.ToString(0, length),
-                    contentLength > length
+                    contentLength > length,
+                    recordStartOffset
                 );
             }
         }
@@ -362,11 +372,24 @@ internal static class CsvStructureInspector
                 issuesTruncated = true;
             }
 
+            var length = rawRecord.Length;
+
+            if (length > 0 && char.IsHighSurrogate(rawRecord[length - 1]))
+            {
+                length--;
+            }
+
             AddIssue(new CsvStructuralIssue(
                 kind,
                 records + 1,
                 configuration.HasHeader && records == 0,
-                null
+                null,
+                rawRecord.ToString(0, length),
+                contentLength > length || kind != CsvStructuralIssueKind.UnclosedQuote,
+                recordStartOffset,
+                kind == CsvStructuralIssueKind.UnclosedQuote
+                    ? openingQuoteOffset ?? sourceOffset
+                    : sourceOffset - 1
             ));
 
             if (configuration.HasHeader && records == 0)
