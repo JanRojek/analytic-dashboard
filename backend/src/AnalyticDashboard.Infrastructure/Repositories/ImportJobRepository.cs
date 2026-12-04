@@ -38,9 +38,8 @@ public sealed class ImportJobRepository : IImportJobRepository
             from runningJob in _dbContext.ImportJobs
             join runningVersion in _dbContext.DatasetVersions on runningJob.DatasetVersionId equals runningVersion.Id
             join runningDataset in _dbContext.Datasets on runningVersion.DatasetId equals runningDataset.Id
-            join runningProject in _dbContext.Projects on runningDataset.ProjectId equals runningProject.Id
             where runningJob.Status == ImportJobStatus.Running
-            select runningProject.OwnerId;
+            select runningDataset.OwnerId;
 
         while (true)
         {
@@ -53,13 +52,12 @@ public sealed class ImportJobRepository : IImportJobRepository
                 from pendingJob in _dbContext.ImportJobs.AsNoTracking()
                 join pendingVersion in _dbContext.DatasetVersions on pendingJob.DatasetVersionId equals pendingVersion.Id
                 join pendingDataset in _dbContext.Datasets on pendingVersion.DatasetId equals pendingDataset.Id
-                join project in _dbContext.Projects on pendingDataset.ProjectId equals project.Id
                 where pendingJob.Status == ImportJobStatus.Pending
                     && pendingJob.AttemptNumber < _options.MaxAttempts
-                    && !skippedOwners.Contains(project.OwnerId)
-                    && !runningOwners.Contains(project.OwnerId)
+                    && !skippedOwners.Contains(pendingDataset.OwnerId)
+                    && !runningOwners.Contains(pendingDataset.OwnerId)
                 orderby pendingJob.CreatedAtUtc, pendingJob.Id
-                select project.OwnerId
+                select pendingDataset.OwnerId
             ).Take(1).ToListAsync(cancellationToken);
 
             if (owners.Count == 0)
@@ -85,15 +83,14 @@ public sealed class ImportJobRepository : IImportJobRepository
                         JOIN projects AS project ON project."Id" = dataset."ProjectId"
                         WHERE pending_job."Status" = {ImportJobStatus.Pending.ToString()}
                           AND pending_job."AttemptNumber" < {_options.MaxAttempts}
-                          AND project."OwnerId" = {ownerId}
+                          AND dataset."OwnerId" = {ownerId}
                           AND NOT EXISTS (
                               SELECT 1
                               FROM import_jobs AS running_job
                               JOIN dataset_versions AS running_version ON running_version."Id" = running_job."DatasetVersionId"
                               JOIN datasets AS running_dataset ON running_dataset."Id" = running_version."DatasetId"
-                              JOIN projects AS running_project ON running_project."Id" = running_dataset."ProjectId"
                               WHERE running_job."Status" = {ImportJobStatus.Running.ToString()}
-                                AND running_project."OwnerId" = {ownerId}
+                                AND running_dataset."OwnerId" = {ownerId}
                           )
                         ORDER BY pending_job."CreatedAtUtc", pending_job."Id"
                         LIMIT 1
@@ -159,7 +156,6 @@ public sealed class ImportJobRepository : IImportJobRepository
                 job,
                 version,
                 dataset,
-                ownerId,
                 job.AttemptNumber
             );
         }
@@ -174,7 +170,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
-            workItem.OwnerId,
+            workItem.Dataset.OwnerId,
             cancellationToken
         );
 
@@ -258,7 +254,12 @@ public sealed class ImportJobRepository : IImportJobRepository
             from job in _dbContext.ImportJobs.AsNoTracking()
             join version in _dbContext.DatasetVersions.AsNoTracking()
                 on job.DatasetVersionId equals version.Id
+            join dataset in _dbContext.Datasets.AsNoTracking()
+                on version.DatasetId equals dataset.Id
             where job.Id == workItem.Job.Id
+                && version.Id == workItem.Version.Id
+                && dataset.Id == workItem.Dataset.Id
+                && dataset.OwnerId == workItem.Dataset.OwnerId
                 && job.AttemptNumber == workItem.AttemptNumber
                 && job.Status == ImportJobStatus.Completed
                 && version.Status == DatasetVersionStatus.Ready
@@ -276,7 +277,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
-            workItem.OwnerId,
+            workItem.Dataset.OwnerId,
             cancellationToken
         );
 
@@ -351,7 +352,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
-            workItem.OwnerId,
+            workItem.Dataset.OwnerId,
             cancellationToken
         );
 
@@ -380,7 +381,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
-            workItem.OwnerId,
+            workItem.Dataset.OwnerId,
             cancellationToken
         );
 
@@ -411,12 +412,11 @@ public sealed class ImportJobRepository : IImportJobRepository
         while (true)
         {
             var owners = await _dbContext.Database.SqlQuery<Guid>($"""
-                SELECT project."OwnerId" AS "Value"
+                SELECT dataset."OwnerId" AS "Value"
                 FROM import_jobs AS job
                 JOIN dataset_versions AS version ON version."Id" = job."DatasetVersionId"
                 JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
-                JOIN projects AS project ON project."Id" = dataset."ProjectId"
-                WHERE NOT (project."OwnerId" = ANY({skippedOwners.ToArray()}))
+                WHERE NOT (dataset."OwnerId" = ANY({skippedOwners.ToArray()}))
                   AND ((job."Status" = {ImportJobStatus.Running.ToString()}
                         AND (job."LeaseExpiresAtUtc" IS NULL OR job."LeaseExpiresAtUtc" <= clock_timestamp()))
                        OR (job."Status" = {ImportJobStatus.Pending.ToString()}
@@ -462,7 +462,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                     JOIN dataset_versions AS version ON version."Id" = expired_job."DatasetVersionId"
                     JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
                     JOIN projects AS project ON project."Id" = dataset."ProjectId"
-                    WHERE project."OwnerId" = {ownerId}
+                    WHERE dataset."OwnerId" = {ownerId}
                       AND ((expired_job."Status" = {ImportJobStatus.Running.ToString()}
                             AND (expired_job."LeaseExpiresAtUtc" IS NULL OR expired_job."LeaseExpiresAtUtc" <= clock_timestamp()))
                            OR (expired_job."Status" = {ImportJobStatus.Pending.ToString()}

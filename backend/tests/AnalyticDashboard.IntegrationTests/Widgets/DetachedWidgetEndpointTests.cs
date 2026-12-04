@@ -73,7 +73,7 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Project with an empty dashboard");
         var otherProject = new Project(ownerId, "Other project");
-        var dashboard = new Dashboard(project.Id, "Empty dashboard");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Empty dashboard");
 
         string connectionString;
         await using (var scope = _fixture.Services.CreateAsyncScope())
@@ -182,8 +182,8 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
     {
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Detached widget project");
-        var dashboard = new Dashboard(project.Id, "Dashboard");
-        var dataset = new Dataset(project.Id, "Source dataset");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Source dataset");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,

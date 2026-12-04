@@ -62,6 +62,7 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Sales"
         );
 
@@ -150,6 +151,7 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Sales"
         );
 
@@ -211,6 +213,7 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Sales"
         );
 

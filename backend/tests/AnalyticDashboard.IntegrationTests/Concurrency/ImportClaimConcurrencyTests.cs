@@ -27,7 +27,7 @@ public sealed class ImportClaimConcurrencyTests : IClassFixture<ApiFixture>
 
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Import concurrency project");
-        var dataset = new Dataset(project.Id, "Import dataset");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Import dataset");
 
         var version = new DatasetVersion(
             dataset.Id,

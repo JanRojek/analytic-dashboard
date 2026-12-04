@@ -90,7 +90,8 @@ public sealed class ImportCsvDatasetHandler
         }
 
         var dataset = new Dataset(
-            command.ProjectId,
+            project.Id,
+            project.OwnerId,
             datasetName
         );
 

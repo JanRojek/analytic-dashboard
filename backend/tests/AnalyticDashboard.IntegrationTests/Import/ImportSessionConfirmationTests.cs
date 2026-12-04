@@ -232,6 +232,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 CancellationToken
             );
             Assert.Equal("Custom name", dataset.Name);
+            Assert.Equal(session.OwnerId, dataset.OwnerId);
             Assert.Equal(result.DatasetVersionId, dataset.CurrentVersionId);
 
             var version = await context.DatasetVersions.SingleAsync(
@@ -1343,6 +1344,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
         var session = new ImportSession(
             project.Id,
+            project.OwnerId,
             "source.csv",
             sourceBytes.LongLength,
             now,

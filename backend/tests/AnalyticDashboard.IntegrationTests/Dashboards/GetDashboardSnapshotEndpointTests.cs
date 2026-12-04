@@ -130,6 +130,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "Dashboard"
         );
 
@@ -175,11 +176,13 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "Dashboard with widgets"
         );
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Dataset"
         );
 
@@ -270,6 +273,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "Existing dashboard"
         );
 
@@ -302,6 +306,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "User2 dashboard"
         );
 
@@ -339,6 +344,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "Dashboard"
         );
 
@@ -385,11 +391,13 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "Revision dashboard"
         );
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Revision dataset"
         );
 
@@ -497,11 +505,13 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "Concurrent dashboard"
         );
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Concurrent dataset"
         );
 

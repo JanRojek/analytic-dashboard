@@ -68,6 +68,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Sales"
         );
 
@@ -304,6 +305,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Broken dataset"
         );
 

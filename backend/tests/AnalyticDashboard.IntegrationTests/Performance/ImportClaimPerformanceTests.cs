@@ -48,9 +48,9 @@ public sealed class ImportClaimPerformanceTests : IClassFixture<ApiFixture>
             SELECT md5('plan-project-' || n)::uuid, md5('plan-owner-' || n)::uuid,
                    'Claim plan project ' || n, timestamptz '2026-01-01'
             FROM generate_series(1, 500) AS n;
-            INSERT INTO datasets ("Id", "ProjectId", "Name", "CreatedAtUtc")
+            INSERT INTO datasets ("Id", "ProjectId", "OwnerId", "Name", "CreatedAtUtc")
             SELECT md5('plan-dataset-' || n)::uuid, md5('plan-project-' || n)::uuid,
-                   'Claim plan dataset', timestamptz '2026-01-01'
+                   md5('plan-owner-' || n)::uuid, 'Claim plan dataset', timestamptz '2026-01-01'
             FROM generate_series(1, 500) AS n;
             INSERT INTO dataset_versions
                 ("Id", "DatasetId", "VersionNumber", "OriginalFileName", "Status", "CreatedAtUtc")

@@ -106,6 +106,7 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
         );
         Assert.Equal(name, dashboard.Name);
         Assert.Equal(project.Id, dashboard.ProjectId);
+        Assert.Equal(project.OwnerId, dashboard.OwnerId);
     }
 
     [Theory]

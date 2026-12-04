@@ -506,7 +506,6 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                 context.ImportJobs.Local.Single(),
                 seed.Version,
                 seed.Dataset,
-                seed.Project.OwnerId,
                 1
             );
 
@@ -839,6 +838,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         );
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Lease dataset"
         );
         var version = new DatasetVersion(
@@ -1185,7 +1185,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
             DbDataReader result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("SELECT project.\"OwnerId\" AS \"Value\"", StringComparison.Ordinal))
+            if (command.CommandText.Contains("SELECT dataset.\"OwnerId\" AS \"Value\"", StringComparison.Ordinal))
             {
                 FirstPass.TrySetResult();
             }

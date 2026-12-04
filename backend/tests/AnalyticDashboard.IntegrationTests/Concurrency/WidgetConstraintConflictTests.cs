@@ -231,7 +231,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         }
         else
         {
-            context.Dashboards.Add(new Dashboard(Guid.NewGuid(), "Missing project"));
+            context.Dashboards.Add(new Dashboard(Guid.NewGuid(), seed.OwnerId, "Missing project"));
         }
 
         var unitOfWork = (IUnitOfWork)context;
@@ -281,11 +281,11 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Target project");
         var otherProject = foreignOwner ? new Project(Guid.NewGuid(), "Private project") : project;
-        var dashboard = new Dashboard(project.Id, "Target dashboard");
-        var otherDashboard = new Dashboard(otherProject.Id, "Private dashboard");
-        var stable = new Dataset(project.Id, "Stable dataset");
-        var referenced = new Dataset(project.Id, "Referenced dataset");
-        var otherDataset = new Dataset(otherProject.Id, "Private dataset");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Target dashboard");
+        var otherDashboard = new Dashboard(otherProject.Id, otherProject.OwnerId, "Private dashboard");
+        var stable = new Dataset(project.Id, project.OwnerId, "Stable dataset");
+        var referenced = new Dataset(project.Id, project.OwnerId, "Referenced dataset");
+        var otherDataset = new Dataset(otherProject.Id, otherProject.OwnerId, "Private dataset");
         var updated = CreateWidget(dashboard.Id, stable.Id, Guid.NewGuid(), "Original update");
         var deleted = CreateWidget(dashboard.Id, stable.Id, Guid.NewGuid(), "Original delete");
         deleted.UpdateLayout(new WidgetLayout(12, 0, 12, 20));

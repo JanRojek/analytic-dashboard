@@ -185,7 +185,6 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
                     running,
                     version,
                     dataset,
-                    seed.Projects[0].OwnerId,
                     running.AttemptNumber
                 ),
                 "Release the owner slot after the first claim.",
@@ -513,7 +512,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
                 projects.Add(project);
             }
 
-            var dataset = new Dataset(project.Id, "Claim dataset");
+            var dataset = new Dataset(project.Id, project.OwnerId, "Claim dataset");
             var version = new DatasetVersion(dataset.Id, 1, "source.csv");
             var job = new ImportJob(
                 version.Id,

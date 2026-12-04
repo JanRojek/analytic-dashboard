@@ -163,6 +163,11 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
             );
 
             Assert.Equal(
+                userId,
+                dataset.OwnerId
+            );
+
+            Assert.Equal(
                 datasetName,
                 dataset.Name
             );

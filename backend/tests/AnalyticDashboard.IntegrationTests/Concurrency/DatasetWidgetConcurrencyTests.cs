@@ -32,8 +32,8 @@ public sealed class DatasetWidgetConcurrencyTests : IClassFixture<ApiFixture>
 
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Concurrency project");
-        var dashboard = new Dashboard(project.Id, "Dashboard");
-        var dataset = new Dataset(project.Id, "Dataset");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
 
         var widget = new Widget(
             dashboard.Id,

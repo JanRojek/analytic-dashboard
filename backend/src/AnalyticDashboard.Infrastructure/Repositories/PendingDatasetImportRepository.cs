@@ -140,6 +140,7 @@ public sealed class PendingDatasetImportRepository : IPendingDatasetImportReposi
                     && storedVersion.Id == version.Id
                     && storedDataset.Id == dataset.Id
                     && storedDataset.ProjectId == dataset.ProjectId
+                    && storedDataset.OwnerId == dataset.OwnerId
                     && job.SourceStorageKey == importJob.SourceStorageKey
                 select job.Id
             ).AnyAsync(timeout.Token);

@@ -46,7 +46,9 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
         var sessions = await _dbContext.ImportSessions.FromSqlInterpolated($"""
             SELECT s.*
             FROM import_sessions AS s
-            WHERE s."Id" = {sessionId} AND s."ProjectId" = {projectId}
+            WHERE s."Id" = {sessionId}
+              AND s."ProjectId" = {projectId}
+              AND s."OwnerId" = {ownerId}
             FOR UPDATE OF s
             """).ToListAsync(cancellationToken);
 
@@ -81,7 +83,12 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
             return new ImportSessionConfirmationResult.Conflict();
         }
 
-        var dataset = new Dataset(session.DatasetId, projectId, datasetName);
+        var dataset = new Dataset(
+            session.DatasetId,
+            session.ProjectId,
+            session.OwnerId,
+            datasetName
+        );
         var version = new DatasetVersion(
             session.DatasetVersionId,
             dataset.Id,

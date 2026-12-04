@@ -504,6 +504,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             );
             var dataset = new Dataset(
                 project.Id,
+                project.OwnerId,
                 "Parallel dataset"
             );
             var version = new DatasetVersion(

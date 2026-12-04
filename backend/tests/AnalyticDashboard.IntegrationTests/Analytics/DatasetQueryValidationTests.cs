@@ -89,8 +89,8 @@ public sealed class DatasetQueryValidationTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
         var project = new Project(userId, "Invalid widget aggregation project");
-        var dashboard = new Dashboard(project.Id, "Dashboard");
-        var dataset = new Dataset(project.Id, "No ready data");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "No ready data");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,

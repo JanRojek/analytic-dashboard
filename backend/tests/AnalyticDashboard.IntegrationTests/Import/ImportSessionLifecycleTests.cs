@@ -77,6 +77,8 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
                 CancellationToken
             );
 
+            Assert.Equal(ownerId, stored.OwnerId);
+
             datasetId = stored.DatasetId;
             storageKey = stored.SourceStorageKey;
 
@@ -180,6 +182,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
 
         var expired = new ImportSession(
             project.Id,
+            project.OwnerId,
             "expired.csv",
             4,
             now.AddHours(-2),
@@ -187,6 +190,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         );
         var active = new ImportSession(
             project.Id,
+            project.OwnerId,
             "active.csv",
             4,
             now,

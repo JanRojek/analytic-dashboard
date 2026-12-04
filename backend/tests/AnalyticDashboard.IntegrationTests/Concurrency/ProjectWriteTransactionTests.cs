@@ -108,8 +108,8 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var cancellationToken = deadline.Token;
         var project = new Project(Guid.NewGuid(), "Concurrent deletion project");
-        var dashboard = new Dashboard(project.Id, "Dashboard");
-        var dataset = new Dataset(project.Id, "Dataset");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,
@@ -178,7 +178,7 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         var cancellationToken = deadline.Token;
         var project = new Project(Guid.NewGuid(), "Concurrent import session project");
         var now = DateTime.UtcNow;
-        var session = new ImportSession(project.Id, "sales.csv", 12, now, TimeSpan.FromHours(1));
+        var session = new ImportSession(project.Id, project.OwnerId, "sales.csv", 12, now, TimeSpan.FromHours(1));
         var configuration = new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
         CsvImportColumn[] columns = [new("Amount", "BIGINT")];
 

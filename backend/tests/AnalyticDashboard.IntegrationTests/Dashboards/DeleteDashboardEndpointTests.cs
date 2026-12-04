@@ -24,7 +24,7 @@ public sealed class DeleteDashboardEndpointTests : IClassFixture<ApiFixture>
     {
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Project for dashboard deletion");
-        var dashboard = new Dashboard(project.Id, "Dashboard to delete");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard to delete");
 
         await using (var scope = _fixture.Services.CreateAsyncScope())
         {

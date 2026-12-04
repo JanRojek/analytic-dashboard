@@ -262,10 +262,11 @@ public sealed class DeleteProjectEndpointTests : IClassFixture<ApiFixture>
         var project = new Project(ownerId, "Project to delete");
         var otherProject = new Project(ownerId, "Unrelated project");
 
-        var firstDataset = new Dataset(project.Id, "First dataset");
-        var secondDataset = new Dataset(project.Id, "Second dataset");
+        var firstDataset = new Dataset(project.Id, project.OwnerId, "First dataset");
+        var secondDataset = new Dataset(project.Id, project.OwnerId, "Second dataset");
         var unrelatedDataset = new Dataset(
             otherProject.Id,
+            otherProject.OwnerId,
             "Unrelated dataset"
         );
 
@@ -351,7 +352,7 @@ public sealed class DeleteProjectEndpointTests : IClassFixture<ApiFixture>
 
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Project with active import");
-        var dataset = new Dataset(project.Id, "Importing dataset");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Importing dataset");
 
         var version = new DatasetVersion(
             dataset.Id,

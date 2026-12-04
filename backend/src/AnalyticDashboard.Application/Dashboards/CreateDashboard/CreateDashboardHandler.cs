@@ -38,7 +38,8 @@ public sealed class CreateDashboardHandler
         try
         {
             dashboard = new Dashboard(
-                command.ProjectId,
+                project.Id,
+                project.OwnerId,
                 command.Name
             );
         }

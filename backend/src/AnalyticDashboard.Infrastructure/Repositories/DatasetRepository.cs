@@ -24,10 +24,7 @@ public sealed class DatasetRepository : IDatasetRepository
             .AsNoTracking()
             .Where(dataset =>
                 dataset.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dataset.ProjectId
-                    && project.OwnerId == ownerId
-                )
+                && dataset.OwnerId == ownerId
             );
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -108,10 +105,7 @@ public sealed class DatasetRepository : IDatasetRepository
             .Where(dataset =>
                 dataset.Id == datasetId
                 && dataset.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dataset.ProjectId
-                    && project.OwnerId == ownerId
-                )
+                && dataset.OwnerId == ownerId
             )
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken);
@@ -127,9 +121,7 @@ public sealed class DatasetRepository : IDatasetRepository
             .Where(dataset =>
                 datasetIds.Contains(dataset.Id)
                 && dataset.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dataset.ProjectId
-                    && project.OwnerId == ownerId))
+                && dataset.OwnerId == ownerId)
             .Select(dataset => dataset.Id)
             .ToListAsync(cancellationToken);
 

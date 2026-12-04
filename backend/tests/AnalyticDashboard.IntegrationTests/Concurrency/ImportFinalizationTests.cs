@@ -898,6 +898,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         );
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Fenced dataset"
         );
         var version = new DatasetVersion(

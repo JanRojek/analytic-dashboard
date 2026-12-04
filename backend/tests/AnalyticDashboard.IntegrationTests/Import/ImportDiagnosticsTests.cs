@@ -51,6 +51,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         );
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Private dataset"
         );
         var version = new DatasetVersion(
@@ -231,6 +232,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         );
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Recovery dataset"
         );
         var version = new DatasetVersion(

@@ -53,14 +53,12 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        var activeCount = await (
-            from session in _dbContext.ImportSessions
-            join project in _dbContext.Projects on session.ProjectId equals project.Id
-            where project.OwnerId == ownerId
+        var activeCount = await _dbContext.ImportSessions.CountAsync(
+            session => session.OwnerId == ownerId
                 && session.Status != ImportSessionStatus.Confirmed
-                && session.ExpiresAtUtc > now
-            select session.Id
-        ).CountAsync(cancellationToken);
+                && session.ExpiresAtUtc > now,
+            cancellationToken
+        );
 
         if (activeCount >= _options.MaxActiveSessionsPerOwner)
         {
@@ -69,6 +67,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
         var newSession = new ImportSession(
             projectId,
+            ownerId,
             originalFileName,
             fileSizeBytes,
             now,
@@ -103,6 +102,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         var session = await GetFreshSessionAsync(
             sessionId,
             projectId,
+            ownerId,
             cancellationToken
         );
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -143,6 +143,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         var session = await GetFreshSessionAsync(
             sessionId,
             projectId,
+            ownerId,
             cancellationToken
         );
 
@@ -166,13 +167,12 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        var candidate = await (
-            from expiredSession in _dbContext.ImportSessions
-            join project in _dbContext.Projects on expiredSession.ProjectId equals project.Id
-            where expiredSession.ExpiresAtUtc <= now
-            orderby expiredSession.ExpiresAtUtc, expiredSession.Id
-            select new { expiredSession.Id, expiredSession.ProjectId, project.OwnerId }
-        ).FirstOrDefaultAsync(cancellationToken);
+        var candidate = await _dbContext.ImportSessions
+            .Where(session => session.ExpiresAtUtc <= now)
+            .OrderBy(session => session.ExpiresAtUtc)
+            .ThenBy(session => session.Id)
+            .Select(session => new { session.Id, session.ProjectId, session.OwnerId })
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (candidate is null)
         {
@@ -193,6 +193,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         var session = await GetFreshSessionAsync(
             candidate.Id,
             candidate.ProjectId,
+            candidate.OwnerId,
             cancellationToken
         );
 
@@ -210,6 +211,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     private Task<ImportSession?> GetFreshSessionAsync(
         Guid sessionId,
         Guid projectId,
+        Guid ownerId,
         CancellationToken cancellationToken)
     {
         var tracked = _dbContext.ImportSessions.Local.SingleOrDefault(
@@ -224,7 +226,9 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         return _dbContext.ImportSessions
             .AsNoTracking()
             .SingleOrDefaultAsync(
-                session => session.Id == sessionId && session.ProjectId == projectId,
+                session => session.Id == sessionId
+                    && session.ProjectId == projectId
+                    && session.OwnerId == ownerId,
                 cancellationToken
             );
     }

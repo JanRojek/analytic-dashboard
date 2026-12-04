@@ -626,6 +626,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
             );
             var dataset = new Dataset(
                 project.Id,
+                project.OwnerId,
                 "Owner dataset"
             );
             var version = new DatasetVersion(
@@ -686,9 +687,8 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
             from job in context.ImportJobs
             join version in context.DatasetVersions on job.DatasetVersionId equals version.Id
             join dataset in context.Datasets on version.DatasetId equals dataset.Id
-            join project in context.Projects on dataset.ProjectId equals project.Id
             where job.Status == ImportJobStatus.Running
-            select project.OwnerId
+            select dataset.OwnerId
         ).ToListAsync(cancellationToken);
         Assert.All(owners.GroupBy(owner => owner), group => Assert.Single(group));
     }

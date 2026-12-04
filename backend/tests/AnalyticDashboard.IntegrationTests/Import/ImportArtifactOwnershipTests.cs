@@ -144,7 +144,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
         bool commitSucceeded)
     {
         var project = new Project(Guid.NewGuid(), "Artifact publication project");
-        var dataset = new Dataset(project.Id, "Dataset");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
         var previous = new DatasetVersion(dataset.Id, 1, "previous.csv");
         var next = new DatasetVersion(dataset.Id, 2, "next.csv");
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{next.Id:N}/source.csv";
@@ -280,8 +280,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
     public async Task DatasetCleanupFailure_ShouldNotDeleteAnotherDatasetsPublishedAttempt()
     {
         var project = new Project(Guid.NewGuid(), "Cleanup ownership project");
-        var publishedDataset = new Dataset(project.Id, "Published dataset");
-        var removedDataset = new Dataset(project.Id, "Removed dataset");
+        var publishedDataset = new Dataset(project.Id, project.OwnerId, "Published dataset");
+        var removedDataset = new Dataset(project.Id, project.OwnerId, "Removed dataset");
         var version = new DatasetVersion(publishedDataset.Id, 1, "source.csv");
         var publishedKey = $"datasets/{publishedDataset.Id:N}/versions/{version.Id:N}/attempts/{Guid.NewGuid():N}.parquet";
         var removedKey = $"datasets/{removedDataset.Id:N}/versions/{Guid.NewGuid():N}/attempts/{Guid.NewGuid():N}.parquet";

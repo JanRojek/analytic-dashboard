@@ -130,15 +130,15 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
         var otherProject = new Project(userId, "Other project");
         var foreignProject = new Project(Guid.NewGuid(), "Foreign project");
 
-        var readyA = new Dataset(project.Id, "Ready A");
-        var readyB = new Dataset(project.Id, "Ready B");
-        var pending = new Dataset(project.Id, "Pending");
-        var failed = new Dataset(project.Id, "Failed");
-        var importingNewVersion = new Dataset(project.Id, "New version");
-        var withoutVersion = new Dataset(project.Id, "No version");
+        var readyA = new Dataset(project.Id, project.OwnerId, "Ready A");
+        var readyB = new Dataset(project.Id, project.OwnerId, "Ready B");
+        var pending = new Dataset(project.Id, project.OwnerId, "Pending");
+        var failed = new Dataset(project.Id, project.OwnerId, "Failed");
+        var importingNewVersion = new Dataset(project.Id, project.OwnerId, "New version");
+        var withoutVersion = new Dataset(project.Id, project.OwnerId, "No version");
 
-        var otherDataset = new Dataset(otherProject.Id, "Other");
-        var foreignDataset = new Dataset(foreignProject.Id, "Foreign");
+        var otherDataset = new Dataset(otherProject.Id, otherProject.OwnerId, "Other");
+        var foreignDataset = new Dataset(foreignProject.Id, foreignProject.OwnerId, "Foreign");
 
         await SeedAsync(
             [project, otherProject, foreignProject],
@@ -221,8 +221,8 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
         var userId = Guid.NewGuid();
         var project = new Project(userId, "Large datasets");
 
-        var first = new Dataset(project.Id, "First");
-        var second = new Dataset(project.Id, "Second");
+        var first = new Dataset(project.Id, project.OwnerId, "First");
+        var second = new Dataset(project.Id, project.OwnerId, "Second");
 
         await SeedAsync([project], [first, second]);
 

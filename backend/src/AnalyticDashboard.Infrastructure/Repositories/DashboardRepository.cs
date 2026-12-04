@@ -86,9 +86,7 @@ public sealed class DashboardRepository : IDashboardRepository
             .Where(dashboard =>
                 dashboard.Id == dashboardId
                 && dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId))
+                && dashboard.OwnerId == ownerId)
             .AsTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -103,9 +101,7 @@ public sealed class DashboardRepository : IDashboardRepository
             .Where(dashboard =>
                 dashboard.Id == dashboardId
                 && dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId))
+                && dashboard.OwnerId == ownerId)
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -120,9 +116,7 @@ public sealed class DashboardRepository : IDashboardRepository
             .Where(dashboard =>
                 dashboard.Id == dashboardId
                 && dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId))
+                && dashboard.OwnerId == ownerId)
             .ExecuteDeleteAsync(cancellationToken);
 
         return affectedRows == 1;
@@ -138,9 +132,7 @@ public sealed class DashboardRepository : IDashboardRepository
             .Where(dashboard =>
                 dashboard.Id == dashboardId
                 && dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId))
+                && dashboard.OwnerId == ownerId)
             .Select(dashboard => (long?)dashboard.Revision)
             .SingleOrDefaultAsync(cancellationToken);
     }
@@ -151,11 +143,9 @@ public sealed class DashboardRepository : IDashboardRepository
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
-            .Where(dashboard => dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId
-                )
+            .Where(dashboard =>
+                dashboard.ProjectId == projectId
+                && dashboard.OwnerId == ownerId
             )
             .CountAsync(cancellationToken);
     }
@@ -168,11 +158,9 @@ public sealed class DashboardRepository : IDashboardRepository
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
-            .Where(dashboard => dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId
-                )
+            .Where(dashboard =>
+                dashboard.ProjectId == projectId
+                && dashboard.OwnerId == ownerId
             )
             .AsNoTracking()
             .OrderByDescending(dashboard => dashboard.CreatedAtUtc)

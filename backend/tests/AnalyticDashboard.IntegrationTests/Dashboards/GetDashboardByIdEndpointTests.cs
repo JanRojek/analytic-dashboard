@@ -63,7 +63,7 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
     {
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Project for dashboard details");
-        var dashboard = new Dashboard(project.Id, "Dashboard details");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard details");
         dashboard.AdvanceRevision();
         await AddProjectAndDashboardAsync(project, dashboard);
 
@@ -90,6 +90,7 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
 
         var dashboard = new Dashboard(
             project.Id,
+            project.OwnerId,
             "User2 dashboard"
         );
 

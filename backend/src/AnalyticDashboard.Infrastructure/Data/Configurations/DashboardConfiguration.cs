@@ -15,6 +15,9 @@ public sealed class DashboardConfiguration : IEntityTypeConfiguration<Dashboard>
         builder.Property(dashboard => dashboard.ProjectId)
             .IsRequired();
 
+        builder.Property(dashboard => dashboard.OwnerId)
+            .IsRequired();
+
         builder.Property(dashboard => dashboard.Name)
             .IsRequired()
             .HasMaxLength(Dashboard.MaxNameLength);
@@ -24,7 +27,9 @@ public sealed class DashboardConfiguration : IEntityTypeConfiguration<Dashboard>
 
         builder.HasOne<Project>()
             .WithMany()
-            .HasForeignKey(dashboard => dashboard.ProjectId)
+            .HasForeignKey(dashboard => new { dashboard.OwnerId, dashboard.ProjectId })
+            .HasPrincipalKey(project => new { project.OwnerId, project.Id })
+            .HasConstraintName("FK_Dashboards_projects_ProjectId")
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasIndex(dashboard => dashboard.ProjectId);

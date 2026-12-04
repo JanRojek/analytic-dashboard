@@ -30,9 +30,7 @@ public sealed class ImportSessionRepository : IImportSessionRepository
             .SingleOrDefaultAsync(session =>
                 session.Id == sessionId
                 && session.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == session.ProjectId
-                    && project.OwnerId == ownerId),
+                && session.OwnerId == ownerId,
                 cancellationToken
             );
     }

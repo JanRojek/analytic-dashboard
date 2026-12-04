@@ -8,17 +8,26 @@ public sealed class Dataset
 
     public Guid ProjectId { get; private set; }
 
+    public Guid OwnerId { get; private set; }
+
     public Guid? CurrentVersionId { get; private set; }
 
     public string Name { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
-    public Dataset(Guid projectId, string name) : this(Guid.NewGuid(), projectId, name) { }
+    public Dataset(
+        Guid projectId,
+        Guid ownerId,
+        string name)
+        : this(Guid.NewGuid(), projectId, ownerId, name)
+    {
+    }
 
     public Dataset(
         Guid id,
         Guid projectId,
+        Guid ownerId,
         string name)
     {
         if (id == Guid.Empty)
@@ -33,6 +42,11 @@ public sealed class Dataset
             );
         }
 
+        if (ownerId == Guid.Empty)
+        {
+            throw new ArgumentException("OwnerId cannot be empty.", nameof(ownerId));
+        }
+
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new ArgumentException(
@@ -42,6 +56,7 @@ public sealed class Dataset
 
         Id = id;
         ProjectId = projectId;
+        OwnerId = ownerId;
         Name = name.Trim();
         CreatedAtUtc = DateTime.UtcNow;
     }

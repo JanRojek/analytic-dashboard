@@ -75,8 +75,9 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             "Delete dataset project"
         );
 
-        var dataset = CreateDataset(
+        var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Dataset to delete"
         );
 
@@ -122,12 +123,13 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             "User2 delete project"
         );
 
-        var dataset = CreateDataset(
+        var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Private dataset"
         );
 
-        var dashboard = new Dashboard(project.Id, "Private dashboard");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Private dashboard");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,
@@ -198,7 +200,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
 
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Import conflict project");
-        var dataset = new Dataset(project.Id, "Import dataset");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Import dataset");
 
         var version = new DatasetVersion(
             dataset.Id,
@@ -294,12 +296,12 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Dataset deletion project");
 
-        var sourceDataset = new Dataset(project.Id, "Source dataset");
-        var otherDataset = new Dataset(project.Id, "Other dataset");
+        var sourceDataset = new Dataset(project.Id, project.OwnerId, "Source dataset");
+        var otherDataset = new Dataset(project.Id, project.OwnerId, "Other dataset");
 
-        var firstDashboard = new Dashboard(project.Id, "First dashboard");
-        var secondDashboard = new Dashboard(project.Id, "Second dashboard");
-        var unaffectedDashboard = new Dashboard(project.Id, "Unaffected dashboard");
+        var firstDashboard = new Dashboard(project.Id, project.OwnerId, "First dashboard");
+        var secondDashboard = new Dashboard(project.Id, project.OwnerId, "Second dashboard");
+        var unaffectedDashboard = new Dashboard(project.Id, project.OwnerId, "Unaffected dashboard");
 
         var firstWidget = new Widget(
             firstDashboard.Id,
@@ -459,15 +461,5 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             .ToListAsync(cancellationToken);
 
         Assert.Single(cleanupJobs);
-    }
-
-    private static Dataset CreateDataset(
-        Guid projectId,
-        string name)
-    {
-        return new Dataset(
-            projectId,
-            name
-        );
     }
 }

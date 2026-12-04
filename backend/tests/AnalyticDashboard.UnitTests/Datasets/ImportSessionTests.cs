@@ -10,7 +10,12 @@ public sealed class ImportSessionTests
     private static readonly DateTime Now = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
 
     private static ImportSession CreateSession() => new(
-        Guid.NewGuid(), "sales.csv", 1024L * 1024 * 1024, Now, TimeSpan.FromHours(24)
+        Guid.NewGuid(),
+        Guid.NewGuid(),
+        "sales.csv",
+        1024L * 1024 * 1024,
+        Now,
+        TimeSpan.FromHours(24)
     );
 
     private static CsvImportConfiguration CreateConfiguration(char delimiter = ',') => new(
@@ -33,7 +38,7 @@ public sealed class ImportSessionTests
         Assert.Null(session.Configuration);
         Assert.Null(session.ConfirmedImportJobId);
 
-        var dataset = new Dataset(session.DatasetId, session.ProjectId, "Sales");
+        var dataset = new Dataset(session.DatasetId, session.ProjectId, session.OwnerId, "Sales");
         var version = new DatasetVersion(session.DatasetVersionId, dataset.Id, 1, session.OriginalFileName);
 
         Assert.Equal(session.DatasetId, dataset.Id);
@@ -86,7 +91,12 @@ public sealed class ImportSessionTests
     public void Constructor_ShouldRejectNonPositiveFileSize(long bytes)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new ImportSession(
-            Guid.NewGuid(), "sales.csv", bytes, Now, TimeSpan.FromHours(24)
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "sales.csv",
+            bytes,
+            Now,
+            TimeSpan.FromHours(24)
         ));
     }
 
@@ -98,7 +108,12 @@ public sealed class ImportSessionTests
     public void Constructor_ShouldRejectInvalidOriginalFileName(string name)
     {
         Assert.Throws<ArgumentException>(() => new ImportSession(
-            Guid.NewGuid(), name, 1L, Now, TimeSpan.FromHours(24)
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            name,
+            1L,
+            Now,
+            TimeSpan.FromHours(24)
         ));
     }
 

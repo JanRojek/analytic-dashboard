@@ -35,6 +35,9 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
         builder.HasKey(session => session.Id);
         builder.Property(session => session.Id).ValueGeneratedNever();
 
+        builder.Property(session => session.OwnerId)
+            .IsRequired();
+
         builder.Property(session => session.OriginalFileName)
             .IsRequired()
             .HasMaxLength(DatasetVersion.MaxOriginalFileNameLength);
@@ -67,12 +70,16 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
 
         builder.HasOne<Project>()
             .WithMany()
-            .HasForeignKey(session => session.ProjectId)
+            .HasForeignKey(session => new { session.OwnerId, session.ProjectId })
+            .HasPrincipalKey(project => new { project.OwnerId, project.Id })
+            .HasConstraintName("FK_import_sessions_projects_ProjectId")
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(session => session.DatasetId).IsUnique();
         builder.HasIndex(session => session.DatasetVersionId).IsUnique();
         builder.HasIndex(session => new { session.Status, session.ExpiresAtUtc });
         builder.HasIndex(session => new { session.ProjectId, session.Status });
+        builder.HasIndex(session => new { session.OwnerId, session.ExpiresAtUtc })
+            .HasFilter("\"Status\" <> 'Confirmed'");
     }
 }

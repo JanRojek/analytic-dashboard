@@ -26,8 +26,8 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
     {
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Deletion test project");
-        var dashboard = new Dashboard(project.Id, "Dashboard");
-        var dataset = new Dataset(project.Id, "Dataset");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
         var version = new DatasetVersion(dataset.Id, 1, "source.csv");
 
         var firstWidget = new Widget(
@@ -131,7 +131,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
     {
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Pending import project");
-        var dataset = new Dataset(project.Id, "Importing dataset");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Importing dataset");
         var version = new DatasetVersion(dataset.Id, 1, "source.csv");
 
         var importJob = new ImportJob(

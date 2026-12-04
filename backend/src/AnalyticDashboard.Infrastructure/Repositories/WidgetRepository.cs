@@ -31,9 +31,7 @@ public sealed class WidgetRepository : IWidgetRepository
             .Where(dashboard =>
                 dashboard.Id == dashboardId
                 && dashboard.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dashboard.ProjectId
-                    && project.OwnerId == ownerId))
+                && dashboard.OwnerId == ownerId)
             .Select(dashboard => _dbContext.Widgets
                 .Where(widget => widget.DashboardId == dashboard.Id)
                 .OrderBy(widget => widget.CreatedAtUtc)
@@ -54,9 +52,7 @@ public sealed class WidgetRepository : IWidgetRepository
                 && _dbContext.Dashboards.Any(dashboard =>
                     dashboard.Id == widget.DashboardId
                     && dashboard.ProjectId == projectId
-                    && _dbContext.Projects.Any(project =>
-                        project.Id == dashboard.ProjectId
-                        && project.OwnerId == ownerId)))
+                    && dashboard.OwnerId == ownerId))
             .IgnoreQueryFilters()
             .OrderBy(widget => widget.CreatedAtUtc)
             .ThenBy(widget => widget.Id)
@@ -77,9 +73,7 @@ public sealed class WidgetRepository : IWidgetRepository
                 && _dbContext.Dashboards.Any(dashboard =>
                     dashboard.Id == widget.DashboardId
                     && dashboard.ProjectId == projectId
-                    && _dbContext.Projects.Any(project =>
-                        project.Id == dashboard.ProjectId
-                        && project.OwnerId == ownerId)))
+                    && dashboard.OwnerId == ownerId))
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }

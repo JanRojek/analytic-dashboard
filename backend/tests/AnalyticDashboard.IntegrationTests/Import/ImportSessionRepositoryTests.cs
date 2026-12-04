@@ -29,6 +29,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
         var now = DateTime.UtcNow;
         var session = new ImportSession(
             project.Id,
+            project.OwnerId,
             "sales.csv",
             100L,
             now,

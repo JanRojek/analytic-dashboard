@@ -41,9 +41,9 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
         var cancellationToken = timeout.Token;
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Handler concurrency project");
-        var dashboard = new Dashboard(project.Id, "Contended dashboard");
-        var otherDashboard = new Dashboard(project.Id, "Unaffected dashboard");
-        var dataset = new Dataset(project.Id, "Dataset");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Contended dashboard");
+        var otherDashboard = new Dashboard(project.Id, project.OwnerId, "Unaffected dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
         var updatedWidget = CreateWidget(dashboard.Id, dataset.Id, "Original update", 0);
         var deletedWidget = CreateWidget(dashboard.Id, dataset.Id, "Original delete", 12);
         var unaffectedWidget = CreateWidget(otherDashboard.Id, dataset.Id, "Unaffected", 0);

@@ -81,7 +81,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         var project = new Project(userId, "Pagination project");
 
         var dashboards = names
-            .Select(name => new Dashboard(project.Id, name))
+            .Select(name => new Dashboard(project.Id, project.OwnerId, name))
             .ToArray();
 
         await AddDataAsync([project], dashboards);
@@ -147,10 +147,10 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         var otherProject = new Project(userId, "Other project");
         var foreignProject = new Project(Guid.NewGuid(), "Foreign project");
 
-        var dashboardA = new Dashboard(requestedProject.Id, "Dashboard A");
-        var dashboardB = new Dashboard(requestedProject.Id, "Dashboard B");
-        var otherDashboard = new Dashboard(otherProject.Id, "Other dashboard");
-        var foreignDashboard = new Dashboard(foreignProject.Id, "Foreign dashboard");
+        var dashboardA = new Dashboard(requestedProject.Id, requestedProject.OwnerId, "Dashboard A");
+        var dashboardB = new Dashboard(requestedProject.Id, requestedProject.OwnerId, "Dashboard B");
+        var otherDashboard = new Dashboard(otherProject.Id, otherProject.OwnerId, "Other dashboard");
+        var foreignDashboard = new Dashboard(foreignProject.Id, foreignProject.OwnerId, "Foreign dashboard");
 
         await AddDataAsync(
             [requestedProject, otherProject, foreignProject],

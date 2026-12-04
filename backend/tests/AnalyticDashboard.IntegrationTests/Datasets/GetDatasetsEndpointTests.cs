@@ -131,7 +131,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var datasets = names
-            .Select(name => new Dataset(project.Id, name))
+            .Select(name => new Dataset(project.Id, project.OwnerId, name))
             .ToArray();
 
         await AddDataAsync(
@@ -223,21 +223,25 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 
         var datasetA = new Dataset(
             requestedProject.Id,
+            requestedProject.OwnerId,
             "Dataset A"
         );
 
         var datasetB = new Dataset(
             requestedProject.Id,
+            requestedProject.OwnerId,
             "Dataset B"
         );
 
         var otherDataset = new Dataset(
             otherProject.Id,
+            otherProject.OwnerId,
             "Other dataset"
         );
 
         var foreignDataset = new Dataset(
             foreignProject.Id,
+            foreignProject.OwnerId,
             "Foreign dataset"
         );
 

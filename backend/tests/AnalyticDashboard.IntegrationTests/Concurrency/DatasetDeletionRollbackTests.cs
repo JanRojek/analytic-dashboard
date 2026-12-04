@@ -30,10 +30,10 @@ public sealed class DatasetDeletionRollbackTests : IClassFixture<ApiFixture>
 
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Rollback test project");
-        var dataset = new Dataset(project.Id, "Rollback test dataset");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Rollback test dataset");
 
-        var firstDashboard = new Dashboard(project.Id, "First dashboard");
-        var secondDashboard = new Dashboard(project.Id, "Second dashboard");
+        var firstDashboard = new Dashboard(project.Id, project.OwnerId, "First dashboard");
+        var secondDashboard = new Dashboard(project.Id, project.OwnerId, "Second dashboard");
 
         var firstWidget = new Widget(
             firstDashboard.Id,

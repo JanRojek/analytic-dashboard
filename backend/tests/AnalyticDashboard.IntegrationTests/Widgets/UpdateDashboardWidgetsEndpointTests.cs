@@ -136,12 +136,14 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
             .SingleAsync(CancellationToken);
     }
 
-    private async Task<SeededDashboard> SeedDashboardAsync(Guid ownerId)
+    private async Task<SeededDashboard> SeedDashboardAsync(
+        Guid ownerId,
+        string projectName = "Widget update test project")
     {
-        var project = new Project(ownerId, "Widget update test project");
-        var dashboard = new Dashboard(project.Id, "Widget update test dashboard");
-        var dataset = new Dataset(project.Id, "Original dataset");
-        var alternateDataset = new Dataset(project.Id, "Alternate dataset");
+        var project = new Project(ownerId, projectName);
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Widget update test dashboard");
+        var dataset = new Dataset(project.Id, project.OwnerId, "Original dataset");
+        var alternateDataset = new Dataset(project.Id, project.OwnerId, "Alternate dataset");
 
         var originalType = Enum.GetValues<WidgetType>()[0];
         var originalAggregation = Enum.GetValues<AggregationType>()[0];
@@ -1116,7 +1118,7 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
     {
         var userId = Guid.NewGuid();
         var project = new Project(userId, "Empty dashboard project");
-        var dashboard = new Dashboard(project.Id, "Empty dashboard");
+        var dashboard = new Dashboard(project.Id, project.OwnerId, "Empty dashboard");
 
         await using (var scope = _fixture.Services.CreateAsyncScope())
         {
@@ -1305,17 +1307,22 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData("missing")]
+    [InlineData("foreign")]
+    [InlineData("other-project")]
     public async Task UpdateDashboardWidgets_ShouldRejectWholeMixedRequest_WhenNewWidgetHasUnavailableDataset(
-        bool foreignDataset)
+        string scenario)
     {
         var userId = Guid.NewGuid();
         var dashboard = await SeedDashboardAsync(userId);
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
-        var unavailableDatasetId = foreignDataset
-            ? (await SeedDashboardAsync(Guid.NewGuid())).DatasetId
-            : Guid.NewGuid();
+        var unavailableDatasetId = scenario switch
+        {
+            "foreign" => (await SeedDashboardAsync(Guid.NewGuid())).DatasetId,
+            "other-project" => (await SeedDashboardAsync(userId, "Other widget project")).DatasetId,
+            "missing" => Guid.NewGuid(),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
         var newWidgetId = Guid.NewGuid();
 
         var requestBody = new UpdateDashboardWidgetsRequest(

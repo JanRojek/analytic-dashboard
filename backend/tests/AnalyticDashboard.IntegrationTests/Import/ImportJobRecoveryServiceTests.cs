@@ -32,6 +32,7 @@ public sealed class ImportJobRecoveryServiceTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Sales"
         );
 

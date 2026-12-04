@@ -45,6 +45,7 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
             .Where(dataset =>
                 dataset.Id == datasetId
                 && dataset.ProjectId == projectId
+                && dataset.OwnerId == ownerId
             )
             .SingleOrDefaultAsync(cancellationToken);
 

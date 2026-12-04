@@ -89,6 +89,7 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Sales"
         );
 
@@ -185,6 +186,7 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             project.Id,
+            project.OwnerId,
             "Private dataset"
         );
 
@@ -227,6 +229,7 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
 
         var dataset = new Dataset(
             actualProject.Id,
+            actualProject.OwnerId,
             "Dataset"
         );
 

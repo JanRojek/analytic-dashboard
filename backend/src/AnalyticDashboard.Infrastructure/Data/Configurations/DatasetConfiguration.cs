@@ -17,6 +17,9 @@ public sealed class DatasetConfiguration
         builder.Property(dataset => dataset.ProjectId)
             .IsRequired();
 
+        builder.Property(dataset => dataset.OwnerId)
+            .IsRequired();
+
         builder.Property(dataset => dataset.CurrentVersionId);
 
         builder.Property(dataset => dataset.Name)
@@ -29,7 +32,9 @@ public sealed class DatasetConfiguration
         builder
             .HasOne<Project>()
             .WithMany()
-            .HasForeignKey(dataset => dataset.ProjectId)
+            .HasForeignKey(dataset => new { dataset.OwnerId, dataset.ProjectId })
+            .HasPrincipalKey(project => new { project.OwnerId, project.Id })
+            .HasConstraintName("FK_datasets_projects_ProjectId")
             .OnDelete(DeleteBehavior.Cascade);
 
         builder
