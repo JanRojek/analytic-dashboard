@@ -35,7 +35,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task UploadAndCancel_ShouldPreserveSourceAndOnlyAllowOwnerToCancel()
+    public async Task UploadAndCancel_ShouldPreserveSourceAndOnlyAllowOwnerToReadOrCancel()
     {
         var ownerId = Guid.NewGuid();
         var project = new Project(ownerId, "Import session lifecycle");
@@ -101,10 +101,23 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
+        var foreignOwnerId = Guid.NewGuid();
+        using var foreignGet = CreateRequest(
+            HttpMethod.Get,
+            $"{url}/{session.Id}",
+            foreignOwnerId
+        );
+        using var foreignGetResponse = await _fixture.Client.SendAsync(
+            foreignGet,
+            CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.NotFound, foreignGetResponse.StatusCode);
+
         using var foreignDelete = CreateRequest(
             HttpMethod.Delete,
             $"{url}/{session.Id}",
-            Guid.NewGuid()
+            foreignOwnerId
         );
         using var foreignResponse = await _fixture.Client.SendAsync(
             foreignDelete,
@@ -112,6 +125,25 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(HttpStatusCode.NotFound, foreignResponse.StatusCode);
+
+        await using (var scope = _fixture.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+
+            var stored = await context.ImportSessions.SingleAsync(
+                item => item.Id == session.Id,
+                CancellationToken
+            );
+
+            Assert.Equal(session.Status, stored.Status);
+            Assert.Equal(session.Revision, stored.Revision);
+            Assert.True(await storage.ExistsAsync(storageKey, CancellationToken));
+            Assert.False(await context.StorageCleanupJobs.AnyAsync(
+                item => item.DatasetId == datasetId,
+                CancellationToken
+            ));
+        }
 
         using var delete = CreateRequest(HttpMethod.Delete, $"{url}/{session.Id}", ownerId);
         using var deleteResponse = await _fixture.Client.SendAsync(delete, CancellationToken);

@@ -232,6 +232,40 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
                 3,
                 profile.PreviewRows.Count
             );
+
+            var foreignOwnerId = Guid.NewGuid();
+
+            using var foreignProfile = CreateProfileRequest(
+                project.Id,
+                importResult.DatasetId,
+                foreignOwnerId
+            );
+            using var foreignProfileResponse = await _fixture.Client.SendAsync(
+                foreignProfile,
+                CancellationToken
+            );
+            Assert.Equal(HttpStatusCode.NotFound, foreignProfileResponse.StatusCode);
+
+            var datasetUrl = $"/projects/{project.Id}/datasets/{importResult.DatasetId}";
+            using var foreignRows = new HttpRequestMessage(HttpMethod.Get, $"{datasetUrl}/rows");
+            foreignRows.Headers.Add(TestAuthHandler.UserIdHeader, foreignOwnerId.ToString());
+
+            using var foreignRowsResponse = await _fixture.Client.SendAsync(
+                foreignRows,
+                CancellationToken
+            );
+            Assert.Equal(HttpStatusCode.NotFound, foreignRowsResponse.StatusCode);
+
+            using var foreignQuery = new HttpRequestMessage(HttpMethod.Post, $"{datasetUrl}/query");
+            foreignQuery.Content = JsonContent.Create(new QueryDatasetRequest("Country", "Amount", "Sum"));
+            foreignQuery.Headers.Add(TestAuthHandler.UserIdHeader, foreignOwnerId.ToString());
+            foreignQuery.Headers.Add("X-Aperture-Request", "fetch");
+
+            using var foreignQueryResponse = await _fixture.Client.SendAsync(
+                foreignQuery,
+                CancellationToken
+            );
+            Assert.Equal(HttpStatusCode.NotFound, foreignQueryResponse.StatusCode);
         }
         finally
         {

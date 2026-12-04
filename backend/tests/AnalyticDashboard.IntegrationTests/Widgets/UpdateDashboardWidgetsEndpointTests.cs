@@ -1304,12 +1304,18 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         Assert.False((await ReadSnapshotsAsync(dashboard.DashboardId)).ContainsKey(newWidgetId));
     }
 
-    [Fact]
-    public async Task UpdateDashboardWidgets_ShouldRejectWholeMixedRequest_WhenNewWidgetHasUnknownDataset()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateDashboardWidgets_ShouldRejectWholeMixedRequest_WhenNewWidgetHasUnavailableDataset(
+        bool foreignDataset)
     {
         var userId = Guid.NewGuid();
         var dashboard = await SeedDashboardAsync(userId);
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
+        var unavailableDatasetId = foreignDataset
+            ? (await SeedDashboardAsync(Guid.NewGuid())).DatasetId
+            : Guid.NewGuid();
         var newWidgetId = Guid.NewGuid();
 
         var requestBody = new UpdateDashboardWidgetsRequest(
@@ -1322,7 +1328,7 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
                 ),
                 CreateUpdate(
                     newWidgetId,
-                    Guid.NewGuid(),
+                    unavailableDatasetId,
                     "Should not be created",
                     new WidgetLayoutRequest(12, 30, 12, 20)
                 )

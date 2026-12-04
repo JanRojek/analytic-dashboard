@@ -111,11 +111,19 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
             Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
 
-            using var validation = await PostAsync(
-                project.OwnerId,
-                url + "/validate",
-                new ImportSessionValidationRequest(preview.Revision, ["VARCHAR", "VARCHAR", "BIGINT"])
+            var foreignOwnerId = Guid.NewGuid();
+            var validationRequest = new ImportSessionValidationRequest(
+                preview.Revision,
+                ["VARCHAR", "VARCHAR", "BIGINT"]
             );
+            using var foreignValidation = await PostAsync(
+                foreignOwnerId,
+                url + "/validate",
+                validationRequest
+            );
+            Assert.Equal(HttpStatusCode.NotFound, foreignValidation.StatusCode);
+
+            using var validation = await PostAsync(project.OwnerId, url + "/validate", validationRequest);
             Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
 
             var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
@@ -167,7 +175,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             confirmation = confirmation with { ExpectedRevision = revalidated.Revision };
 
-            using var foreign = await PostAsync(Guid.NewGuid(), url + "/confirm", confirmation);
+            using var foreign = await PostAsync(foreignOwnerId, url + "/confirm", confirmation);
             Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
 
             var requests = await Task.WhenAll(

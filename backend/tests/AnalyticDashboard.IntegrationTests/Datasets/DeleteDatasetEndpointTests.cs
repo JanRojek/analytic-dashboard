@@ -127,10 +127,28 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             "Private dataset"
         );
 
-        await AddDatasetAsync(
-            project,
-            dataset
+        var dashboard = new Dashboard(project.Id, "Private dashboard");
+        var widget = new Widget(
+            dashboard.Id,
+            dataset.Id,
+            WidgetType.BarChart,
+            "Private widget",
+            "Country",
+            "Amount",
+            AggregationType.Sum,
+            new WidgetLayout(0, 0, 12, 20)
         );
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        dbContext.AddRange(
+            project,
+            dataset,
+            dashboard,
+            widget
+        );
+        await dbContext.SaveChangesAsync(CancellationToken);
 
         using var request = CreateDeleteRequest(
             project.Id,
@@ -148,17 +166,26 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             response.StatusCode
         );
 
-        await using var scope = _fixture.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        var exists = await dbContext.Datasets.AnyAsync(
+        Assert.True(await dbContext.Datasets.AnyAsync(
             entity => entity.Id == dataset.Id,
+            CancellationToken
+        ));
+
+        var savedWidget = await dbContext.Widgets.AsNoTracking().SingleAsync(
+            entity => entity.Id == widget.Id,
+            CancellationToken
+        );
+        var savedDashboard = await dbContext.Dashboards.AsNoTracking().SingleAsync(
+            entity => entity.Id == dashboard.Id,
             CancellationToken
         );
 
-        Assert.True(exists);
+        Assert.Equal(dataset.Id, savedWidget.DatasetId);
+        Assert.Equal(dashboard.Revision, savedDashboard.Revision);
+        Assert.False(await dbContext.StorageCleanupJobs.AnyAsync(
+            job => job.DatasetId == dataset.Id,
+            CancellationToken
+        ));
     }
 
     [Theory]
