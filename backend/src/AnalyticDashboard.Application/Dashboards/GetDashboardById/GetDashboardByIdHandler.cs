@@ -15,9 +15,8 @@ public class GetDashboardByIdHandler
         GetDashboardByIdQuery query,
         CancellationToken cancellationToken)
     {
-        var dashboard = await _dashboardRepository.GetByIdAndProjectOwnerAsync(
+        var dashboard = await _dashboardRepository.GetByIdAndOwnerAsync(
             query.Id,
-            query.ProjectId,
             query.OwnerId,
             cancellationToken
         );
@@ -29,7 +28,6 @@ public class GetDashboardByIdHandler
 
         return new GetDashboardByIdResult.Found(
             dashboard.Id,
-            dashboard.ProjectId,
             dashboard.Name,
             dashboard.Revision,
             dashboard.CreatedAtUtc

@@ -2,7 +2,6 @@ using System.Runtime.ExceptionServices;
 
 using AnalyticDashboard.Application.Common.Exceptions;
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 
@@ -10,16 +9,13 @@ namespace AnalyticDashboard.Application.Datasets.ImportCsvDataset;
 
 public sealed class ImportCsvDatasetHandler
 {
-    private readonly IProjectRepository _projectRepository;
     private readonly IPendingDatasetImportRepository _pendingImportRepository;
     private readonly IFileStorage _fileStorage;
 
     public ImportCsvDatasetHandler(
-        IProjectRepository projectRepository,
         IPendingDatasetImportRepository pendingImportRepository,
         IFileStorage fileStorage)
     {
-        _projectRepository = projectRepository;
         _pendingImportRepository = pendingImportRepository;
         _fileStorage = fileStorage;
     }
@@ -28,17 +24,6 @@ public sealed class ImportCsvDatasetHandler
         ImportCsvDatasetCommand command,
         CancellationToken cancellationToken)
     {
-        var project = await _projectRepository.GetByIdAndOwnerAsync(
-            command.ProjectId,
-            command.OwnerId,
-            cancellationToken
-        );
-
-        if (project is null)
-        {
-            return new ImportCsvDatasetResult.ProjectNotFound();
-        }
-
         var originalFileName = Path.GetFileName(
             command.FileName
         );
@@ -90,8 +75,7 @@ public sealed class ImportCsvDatasetHandler
         }
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            command.OwnerId,
             datasetName
         );
 

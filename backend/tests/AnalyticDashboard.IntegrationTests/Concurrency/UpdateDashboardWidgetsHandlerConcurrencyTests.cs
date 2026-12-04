@@ -40,19 +40,17 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
 
         var cancellationToken = timeout.Token;
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Handler concurrency project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Contended dashboard");
-        var otherDashboard = new Dashboard(project.Id, project.OwnerId, "Unaffected dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Contended dashboard");
+        var otherDashboard = new Dashboard(resourceOwnerId, "Unaffected dashboard");
+        var dataset = new Dataset(resourceOwnerId, "Dataset");
         var updatedWidget = CreateWidget(dashboard.Id, dataset.Id, "Original update", 0);
         var deletedWidget = CreateWidget(dashboard.Id, dataset.Id, "Original delete", 12);
         var unaffectedWidget = CreateWidget(otherDashboard.Id, dataset.Id, "Unaffected", 0);
 
         await using var seedScope = _fixture.Services.CreateAsyncScope();
         var seedContext = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        seedContext.AddRange(
-            project,
-            dashboard,
+        seedContext.AddRange(dashboard,
             otherDashboard,
             dataset,
             updatedWidget,
@@ -110,7 +108,7 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
 
         using var request = new HttpRequestMessage(
             HttpMethod.Put,
-            $"/projects/{project.Id}/dashboards/{dashboard.Id}/widgets"
+            $"/dashboards/{dashboard.Id}/widgets"
         );
         request.Content = JsonContent.Create(new UpdateDashboardWidgetsRequest(updates, 0));
         request.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
@@ -144,7 +142,7 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             );
             Assert.Equal(checkpoint.LoadedRevision, competingDashboard.Revision);
 
-            // This writer deliberately bypasses the project lock to exercise the optimistic-concurrency fallback.
+            // This writer bypasses the owner lock to exercise the optimistic-concurrency fallback.
             if (deleteDashboard)
             {
                 competingContext.Dashboards.Remove(competingDashboard);
@@ -166,7 +164,7 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
 
             expectedWidgets = await ReadWidgetsAsync(
                 competingContext,
-                project.Id,
+                ownerId,
                 cancellationToken
             );
         }
@@ -222,7 +220,7 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
         var verificationContext = verificationScope.ServiceProvider.GetRequiredService<AppDbContext>();
         var actualWidgets = await ReadWidgetsAsync(
             verificationContext,
-            project.Id,
+            ownerId,
             cancellationToken
         );
 
@@ -279,13 +277,13 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
 
     private static async Task<Dictionary<Guid, WidgetSnapshot>> ReadWidgetsAsync(
         AppDbContext context,
-        Guid projectId,
+        Guid ownerId,
         CancellationToken cancellationToken)
     {
         var widgets = await context.Widgets
             .AsNoTracking()
             .Where(widget => context.Dashboards.Any(dashboard =>
-                dashboard.Id == widget.DashboardId && dashboard.ProjectId == projectId
+                dashboard.Id == widget.DashboardId && dashboard.OwnerId == ownerId
             ))
             .ToListAsync(cancellationToken);
 
@@ -423,24 +421,20 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             CancellationToken cancellationToken) =>
             _inner.AddAsync(dashboard, cancellationToken);
 
-        public Task<int> CountByProjectAndOwnerAsync(
-            Guid projectId,
+        public Task<int> CountByOwnerAsync(
             Guid ownerId,
             CancellationToken cancellationToken) =>
-            _inner.CountByProjectAndOwnerAsync(
-                projectId,
+            _inner.CountByOwnerAsync(
                 ownerId,
                 cancellationToken
             );
 
-        public Task<IReadOnlyList<Dashboard>> GetPageByProjectAndOwnerAsync(
-            Guid projectId,
+        public Task<IReadOnlyList<Dashboard>> GetPageByOwnerAsync(
             Guid ownerId,
             int skip,
             int take,
             CancellationToken cancellationToken) =>
-            _inner.GetPageByProjectAndOwnerAsync(
-                projectId,
+            _inner.GetPageByOwnerAsync(
                 ownerId,
                 skip,
                 take,
@@ -449,25 +443,21 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
 
         public Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
             Guid dashboardId,
-            Guid projectId,
             Guid ownerId,
             CancellationToken cancellationToken) =>
             _inner.GetEditorSnapshotAsync(
                 dashboardId,
-                projectId,
                 ownerId,
                 cancellationToken
             );
 
-        public async Task<Dashboard?> GetForUpdateByIdAndProjectOwnerAsync(
+        public async Task<Dashboard?> GetForUpdateByIdAndOwnerAsync(
             Guid dashboardId,
-            Guid projectId,
             Guid ownerId,
             CancellationToken cancellationToken)
         {
-            var dashboard = await _inner.GetForUpdateByIdAndProjectOwnerAsync(
+            var dashboard = await _inner.GetForUpdateByIdAndOwnerAsync(
                 dashboardId,
-                projectId,
                 ownerId,
                 cancellationToken
             );
@@ -477,30 +467,26 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             return dashboard;
         }
 
-        public Task<Dashboard?> GetByIdAndProjectOwnerAsync(
+        public Task<Dashboard?> GetByIdAndOwnerAsync(
             Guid dashboardId,
-            Guid projectId,
             Guid ownerId,
             CancellationToken cancellationToken) =>
-            _inner.GetByIdAndProjectOwnerAsync(dashboardId, projectId, ownerId, cancellationToken);
+            _inner.GetByIdAndOwnerAsync(dashboardId, ownerId, cancellationToken);
 
-        public Task<bool> DeleteByIdAndProjectOwnerAsync(
+        public Task<bool> DeleteByIdAndOwnerAsync(
             Guid dashboardId,
-            Guid projectId,
             Guid ownerId,
             CancellationToken cancellationToken) =>
-            _inner.DeleteByIdAndProjectOwnerAsync(dashboardId, projectId, ownerId, cancellationToken);
+            _inner.DeleteByIdAndOwnerAsync(dashboardId, ownerId, cancellationToken);
 
         public async Task<long?> GetDashboardCurrentRevisionAsync(
             Guid dashboardId,
-            Guid projectId,
             Guid ownerId,
             CancellationToken cancellationToken)
         {
             _checkpoint.Calls.Add("revision-requery");
             var revision = await _inner.GetDashboardCurrentRevisionAsync(
                 dashboardId,
-                projectId,
                 ownerId,
                 cancellationToken
             );

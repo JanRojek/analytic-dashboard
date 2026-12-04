@@ -8,9 +8,6 @@ public abstract record ImportCsvDatasetResult
         Guid ImportJobId
     ) : ImportCsvDatasetResult;
 
-    public sealed record ProjectNotFound
-        : ImportCsvDatasetResult;
-
     public sealed record InvalidFile(
         string Message
     ) : ImportCsvDatasetResult;

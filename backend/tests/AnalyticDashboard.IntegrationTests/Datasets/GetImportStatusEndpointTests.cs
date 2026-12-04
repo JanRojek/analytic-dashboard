@@ -32,13 +32,12 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         };
 
     private static HttpRequestMessage CreateGetRequest(
-        Guid projectId,
         Guid datasetId,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{projectId}/datasets/{datasetId}/import-status"
+            $"/datasets/{datasetId}/import-status"
         );
 
         if (userId.HasValue)
@@ -55,14 +54,10 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task GetImportStatus_ShouldReturnPendingForOwnedDataset()
     {
-        var project = new Project(
-            TestAuthHandler.User1Id,
-            "Import worker project 1"
-        );
+        var resourceOwnerId = TestAuthHandler.User1Id;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Sales"
         );
 
@@ -85,7 +80,6 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
             var dbContext = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            dbContext.Projects.Add(project);
             dbContext.Datasets.Add(dataset);
             dbContext.DatasetVersions.Add(version);
             dbContext.ImportJobs.Add(importJob);
@@ -96,7 +90,6 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         }
 
         using var request = CreateGetRequest(
-            project.Id,
             dataset.Id,
             TestAuthHandler.User1Id
         );
@@ -144,14 +137,10 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task GetImportStatus_ShouldReturnNotFoundForDifferentOwner()
     {
-        var project = new Project(
-            TestAuthHandler.User1Id,
-            "Import worker project 2"
-        );
+        var resourceOwnerId = TestAuthHandler.User1Id;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Sales"
         );
 
@@ -174,7 +163,6 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
             var dbContext = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            dbContext.Projects.Add(project);
             dbContext.Datasets.Add(dataset);
             dbContext.DatasetVersions.Add(version);
             dbContext.ImportJobs.Add(importJob);
@@ -185,7 +173,6 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         }
 
         using var request = CreateGetRequest(
-            project.Id,
             dataset.Id,
             TestAuthHandler.User2Id
         );
@@ -206,14 +193,10 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Import worker project 2"
-        );
+        var resourceOwnerId = userId;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Sales"
         );
 
@@ -238,7 +221,6 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
             var dbContext = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            dbContext.Projects.Add(project);
             dbContext.Datasets.Add(dataset);
             dbContext.DatasetVersions.Add(version);
             dbContext.ImportJobs.Add(importJob);
@@ -254,7 +236,6 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         }
 
         using var request = CreateGetRequest(
-            project.Id,
             dataset.Id,
             userId
         );

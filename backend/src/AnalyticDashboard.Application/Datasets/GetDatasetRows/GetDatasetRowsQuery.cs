@@ -2,7 +2,6 @@
 
 public sealed record GetDatasetRowsQuery(
     Guid DatasetId,
-    Guid ProjectId,
     Guid OwnerId,
     int Page,
     int PageSize

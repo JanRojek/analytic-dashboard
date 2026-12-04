@@ -23,17 +23,17 @@ public sealed class DeleteDashboardEndpointTests : IClassFixture<ApiFixture>
     public async Task DeleteDashboard_ShouldAllowOnlyTheOwner_AndReturnNotFoundAfterDeletion()
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Project for dashboard deletion");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard to delete");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Dashboard to delete");
 
         await using (var scope = _fixture.Services.CreateAsyncScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            context.AddRange(project, dashboard);
+            context.AddRange(dashboard);
             await context.SaveChangesAsync(CancellationToken);
         }
 
-        var url = $"/projects/{project.Id}/dashboards/{dashboard.Id}";
+        var url = $"/dashboards/{dashboard.Id}";
 
         using var foreignRequest = CreateDeleteRequest(url, Guid.NewGuid());
         using var foreignResponse = await _fixture.Client.SendAsync(

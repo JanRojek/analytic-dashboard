@@ -29,11 +29,11 @@ public sealed class DatasetDeletionRollbackTests : IClassFixture<ApiFixture>
         var cancellationToken = CancellationToken;
 
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Rollback test project");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Rollback test dataset");
+        var resourceOwnerId = ownerId;
+        var dataset = new Dataset(resourceOwnerId, "Rollback test dataset");
 
-        var firstDashboard = new Dashboard(project.Id, project.OwnerId, "First dashboard");
-        var secondDashboard = new Dashboard(project.Id, project.OwnerId, "Second dashboard");
+        var firstDashboard = new Dashboard(resourceOwnerId, "First dashboard");
+        var secondDashboard = new Dashboard(resourceOwnerId, "Second dashboard");
 
         var firstWidget = new Widget(
             firstDashboard.Id,
@@ -62,9 +62,7 @@ public sealed class DatasetDeletionRollbackTests : IClassFixture<ApiFixture>
             var context = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            context.AddRange(
-                project,
-                dataset,
+            context.AddRange(dataset,
                 firstDashboard,
                 secondDashboard,
                 firstWidget,
@@ -95,7 +93,7 @@ public sealed class DatasetDeletionRollbackTests : IClassFixture<ApiFixture>
 
             beforeRevisions = await context.Dashboards
                 .AsNoTracking()
-                .Where(dashboard => dashboard.ProjectId == project.Id)
+                .Where(dashboard => dashboard.OwnerId == resourceOwnerId)
                 .ToDictionaryAsync(
                     dashboard => dashboard.Id,
                     dashboard => dashboard.Revision,
@@ -127,7 +125,6 @@ public sealed class DatasetDeletionRollbackTests : IClassFixture<ApiFixture>
                 var exception = await Record.ExceptionAsync(
                     () => deletionStore.DeleteAsync(
                         dataset.Id,
-                        project.Id,
                         ownerId,
                         cancellationToken
                     )
@@ -189,7 +186,7 @@ public sealed class DatasetDeletionRollbackTests : IClassFixture<ApiFixture>
 
             var afterRevisions = await verificationContext.Dashboards
                 .AsNoTracking()
-                .Where(dashboard => dashboard.ProjectId == project.Id)
+                .Where(dashboard => dashboard.OwnerId == resourceOwnerId)
                 .ToDictionaryAsync(
                     dashboard => dashboard.Id,
                     dashboard => dashboard.Revision,

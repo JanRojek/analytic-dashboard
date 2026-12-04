@@ -12,7 +12,6 @@ namespace AnalyticDashboard.Infrastructure.Data;
 
 public class AppDbContext : IdentityUserContext<ApplicationUser, Guid>, IUnitOfWork
 {
-    public DbSet<Project> Projects => Set<Project>();
     public DbSet<Dataset> Datasets => Set<Dataset>();
     public DbSet<DatasetVersion> DatasetVersions => Set<DatasetVersion>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
@@ -43,7 +42,6 @@ public class AppDbContext : IdentityUserContext<ApplicationUser, Guid>, IUnitOfW
         modelBuilder.Entity<Widget>()
             .HasQueryFilter(widget => !widget.IsDeleted);
 
-        modelBuilder.HasPostgresExtension("citext");
     }
 
     async Task<int> IUnitOfWork.SaveChangesAsync(

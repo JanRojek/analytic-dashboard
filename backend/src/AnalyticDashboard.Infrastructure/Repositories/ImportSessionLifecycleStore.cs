@@ -14,14 +14,14 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 {
     private readonly AppDbContext _dbContext;
-    private readonly IProjectWriteTransactionFactory _transactionFactory;
+    private readonly IOwnerWriteTransactionFactory _transactionFactory;
     private readonly IStorageCleanupQueue _cleanupQueue;
     private readonly TimeProvider _timeProvider;
     private readonly ImportSessionOptions _options;
 
     public ImportSessionLifecycleStore(
         AppDbContext dbContext,
-        IProjectWriteTransactionFactory transactionFactory,
+        IOwnerWriteTransactionFactory transactionFactory,
         IStorageCleanupQueue cleanupQueue,
         TimeProvider timeProvider,
         IOptions<ImportSessionOptions> options)
@@ -34,22 +34,15 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     }
 
     public async Task<CreateImportSessionResult> CreateAsync(
-        Guid projectId,
         Guid ownerId,
         string originalFileName,
         long fileSizeBytes,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            projectId,
             ownerId,
             cancellationToken
         );
-
-        if (transaction is null)
-        {
-            return new CreateImportSessionResult.ProjectNotFound();
-        }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
@@ -66,7 +59,6 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         }
 
         var newSession = new ImportSession(
-            projectId,
             ownerId,
             originalFileName,
             fileSizeBytes,
@@ -84,24 +76,16 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
     public async Task<ImportSession?> MarkReadyAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            projectId,
             ownerId,
             cancellationToken
         );
 
-        if (transaction is null)
-        {
-            return null;
-        }
-
         var session = await GetFreshSessionAsync(
             sessionId,
-            projectId,
             ownerId,
             cancellationToken
         );
@@ -125,24 +109,16 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
     public async Task<CancelImportSessionResult> CancelAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            projectId,
             ownerId,
             cancellationToken
         );
 
-        if (transaction is null)
-        {
-            return new CancelImportSessionResult.NotFound();
-        }
-
         var session = await GetFreshSessionAsync(
             sessionId,
-            projectId,
             ownerId,
             cancellationToken
         );
@@ -171,7 +147,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
             .Where(session => session.ExpiresAtUtc <= now)
             .OrderBy(session => session.ExpiresAtUtc)
             .ThenBy(session => session.Id)
-            .Select(session => new { session.Id, session.ProjectId, session.OwnerId })
+            .Select(session => new { session.Id, session.OwnerId })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (candidate is null)
@@ -180,19 +156,12 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         }
 
         await using var transaction = await _transactionFactory.BeginAsync(
-            candidate.ProjectId,
             candidate.OwnerId,
             cancellationToken
         );
 
-        if (transaction is null)
-        {
-            return true;
-        }
-
         var session = await GetFreshSessionAsync(
             candidate.Id,
-            candidate.ProjectId,
             candidate.OwnerId,
             cancellationToken
         );
@@ -210,7 +179,6 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
     private Task<ImportSession?> GetFreshSessionAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
@@ -227,7 +195,6 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
             .AsNoTracking()
             .SingleOrDefaultAsync(
                 session => session.Id == sessionId
-                    && session.ProjectId == projectId
                     && session.OwnerId == ownerId,
                 cancellationToken
             );

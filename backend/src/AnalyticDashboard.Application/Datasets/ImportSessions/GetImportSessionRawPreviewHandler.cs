@@ -23,9 +23,8 @@ public sealed class GetImportSessionRawPreviewHandler
         GetImportSessionRawPreviewQuery query,
         CancellationToken cancellationToken)
     {
-        var session = await _repository.GetByIdAndProjectOwnerAsync(
+        var session = await _repository.GetByIdAndOwnerAsync(
             query.SessionId,
-            query.ProjectId,
             query.OwnerId,
             cancellationToken
         );

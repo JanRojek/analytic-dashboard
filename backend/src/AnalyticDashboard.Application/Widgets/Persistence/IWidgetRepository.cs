@@ -6,24 +6,21 @@ public interface IWidgetRepository
 {
     void StageAdd(Widget widget);
 
-    Task<IReadOnlyList<Widget>?> GetAllByDashboardProjectOwnerAsync(
+    Task<IReadOnlyList<Widget>?> GetAllByDashboardAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
     Task<IReadOnlyList<Widget>> GetAllForUpdateAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<Widget?> GetByIdAndDashboardProjectOwnerAsync(
+    Task<Widget?> GetByIdAndDashboardAndOwnerAsync(
         Guid widgetId,
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );

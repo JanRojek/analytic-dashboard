@@ -45,10 +45,9 @@ public sealed class ImportFileNameValidationTests : IClassFixture<ApiFixture>
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Invalid import name");
+        var resourceOwnerId = ownerId;
         await using var scope = _fixture.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        dbContext.Projects.Add(project);
         await dbContext.SaveChangesAsync(CancellationToken);
         await using var baseFactory = new CustomWebApplicationFactory(dbContext.Database.GetConnectionString()!);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -59,7 +58,7 @@ public sealed class ImportFileNameValidationTests : IClassFixture<ApiFixture>
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{project.Id}/datasets/import/csv"
+            $"/datasets/import/csv"
         );
         using var multipart = new MultipartFormDataContent();
         using var file = new ByteArrayContent(Encoding.UTF8.GetBytes("Name,Amount\nA,1\n"));

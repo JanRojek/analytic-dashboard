@@ -21,7 +21,6 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                 .HasAnnotation("ProductVersion", "10.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
-            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Dashboard", b =>
@@ -41,20 +40,19 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ProjectId")
-                        .HasColumnType("uuid");
-
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProjectId");
+                    b.HasIndex("OwnerId", "CreatedAtUtc", "Id")
+                        .IsDescending(false, true, false);
 
-                    b.HasIndex("OwnerId", "ProjectId");
-
-                    b.ToTable("Dashboards", (string)null);
+                    b.ToTable("Dashboards", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Dashboards_OwnerId_NotEmpty", "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                        });
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Dataset", b =>
@@ -77,19 +75,17 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ProjectId")
-                        .HasColumnType("uuid");
-
                     b.HasKey("Id");
 
                     b.HasIndex("CurrentVersionId");
 
-                    b.HasIndex("OwnerId", "ProjectId");
-
-                    b.HasIndex("ProjectId", "CreatedAtUtc", "Id")
+                    b.HasIndex("OwnerId", "CreatedAtUtc", "Id")
                         .IsDescending(false, true, false);
 
-                    b.ToTable("datasets", (string)null);
+                    b.ToTable("datasets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_datasets_OwnerId_NotEmpty", "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                        });
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.DatasetVersion", b =>
@@ -236,9 +232,6 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<string>("Plan")
                         .HasColumnType("jsonb");
 
-                    b.Property<Guid>("ProjectId")
-                        .HasColumnType("uuid");
-
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
@@ -264,10 +257,6 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.HasIndex("OwnerId", "ExpiresAtUtc")
                         .HasFilter("\"Status\" <> 'Confirmed'");
 
-                    b.HasIndex("OwnerId", "ProjectId");
-
-                    b.HasIndex("ProjectId", "Status");
-
                     b.HasIndex("Status", "ExpiresAtUtc");
 
                     b.ToTable("import_sessions", null, t =>
@@ -278,46 +267,9 @@ namespace AnalyticDashboard.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_import_sessions_FileSizeBytes_Positive", "\"FileSizeBytes\" > 0");
 
+                            t.HasCheckConstraint("CK_import_sessions_OwnerId_NotEmpty", "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
                             t.HasCheckConstraint("CK_import_sessions_Revision_NonNegative", "\"Revision\" >= 0");
-                        });
-                });
-
-            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Project", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("citext");
-
-                    b.Property<Guid>("OwnerId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OwnerId", "Name")
-                        .IsUnique()
-                        .HasDatabaseName("IX_projects_OwnerId_Name");
-
-                    b.HasIndex("OwnerId", "CreatedAtUtc", "Id")
-                        .IsDescending(false, true, false)
-                        .HasDatabaseName("IX_projects_OwnerId_CreatedAtUtc_Id");
-
-                    b.ToTable("projects", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_projects_Name_MaxLength", "char_length(\"Name\"::text) <= 100");
-
-                            t.HasCheckConstraint("CK_projects_Name_NotBlank", "btrim(\"Name\"::text, E' \\u0009\\u000A\\u000B\\u000C\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000\\u2001\\u2002\\u2003\\u2004\\u2005\\u2006\\u2007\\u2008\\u2009\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000') <> ''");
-
-                            t.HasCheckConstraint("CK_projects_Name_Trimmed", "\"Name\"::text = btrim(\"Name\"::text, E' \\u0009\\u000A\\u000B\\u000C\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000\\u2001\\u2002\\u2003\\u2004\\u2005\\u2006\\u2007\\u2008\\u2009\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000')");
-
-                            t.HasCheckConstraint("CK_projects_OwnerId_NotEmpty", "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                         });
                 });
 
@@ -558,31 +510,12 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
-            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Dashboard", b =>
-                {
-                    b.HasOne("AnalyticDashboard.Domain.Entities.Project", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerId", "ProjectId")
-                        .HasPrincipalKey("OwnerId", "Id")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("FK_Dashboards_projects_ProjectId");
-                });
-
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Dataset", b =>
                 {
                     b.HasOne("AnalyticDashboard.Domain.Entities.DatasetVersion", null)
                         .WithMany()
                         .HasForeignKey("CurrentVersionId")
                         .OnDelete(DeleteBehavior.NoAction);
-
-                    b.HasOne("AnalyticDashboard.Domain.Entities.Project", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerId", "ProjectId")
-                        .HasPrincipalKey("OwnerId", "Id")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("FK_datasets_projects_ProjectId");
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.DatasetVersion", b =>
@@ -601,17 +534,6 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .HasForeignKey("DatasetVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ImportSession", b =>
-                {
-                    b.HasOne("AnalyticDashboard.Domain.Entities.Project", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerId", "ProjectId")
-                        .HasPrincipalKey("OwnerId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("FK_import_sessions_projects_ProjectId");
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Widget", b =>

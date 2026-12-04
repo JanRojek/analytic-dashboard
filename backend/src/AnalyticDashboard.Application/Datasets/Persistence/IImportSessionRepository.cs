@@ -6,9 +6,8 @@ public interface IImportSessionRepository
 {
     void Add(ImportSession session);
 
-    Task<ImportSession?> GetByIdAndProjectOwnerAsync(
+    Task<ImportSession?> GetByIdAndOwnerAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );

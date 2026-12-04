@@ -1,9 +1,8 @@
 ﻿namespace AnalyticDashboard.Application.Common.Persistence;
 
-public interface IProjectWriteTransactionFactory
+public interface IOwnerWriteTransactionFactory
 {
-    Task<IProjectWriteTransaction?> BeginAsync(
-        Guid projectId,
+    Task<IOwnerWriteTransaction> BeginAsync(
         Guid ownerId,
         CancellationToken cancellationToken
     );

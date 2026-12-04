@@ -8,12 +8,12 @@ public sealed class DashboardConfiguration : IEntityTypeConfiguration<Dashboard>
 {
     public void Configure(EntityTypeBuilder<Dashboard> builder)
     {
-        builder.ToTable("Dashboards");
+        builder.ToTable("Dashboards", table => table.HasCheckConstraint(
+            "CK_Dashboards_OwnerId_NotEmpty",
+            "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid"
+        ));
 
         builder.HasKey(dashboard => dashboard.Id);
-
-        builder.Property(dashboard => dashboard.ProjectId)
-            .IsRequired();
 
         builder.Property(dashboard => dashboard.OwnerId)
             .IsRequired();
@@ -25,14 +25,13 @@ public sealed class DashboardConfiguration : IEntityTypeConfiguration<Dashboard>
         builder.Property(dashboard => dashboard.CreatedAtUtc)
             .IsRequired();
 
-        builder.HasOne<Project>()
-            .WithMany()
-            .HasForeignKey(dashboard => new { dashboard.OwnerId, dashboard.ProjectId })
-            .HasPrincipalKey(project => new { project.OwnerId, project.Id })
-            .HasConstraintName("FK_Dashboards_projects_ProjectId")
-            .OnDelete(DeleteBehavior.Cascade);
-
-        builder.HasIndex(dashboard => dashboard.ProjectId);
+        builder.HasIndex(dashboard => new
+            {
+                dashboard.OwnerId,
+                dashboard.CreatedAtUtc,
+                dashboard.Id
+            })
+            .IsDescending(false, true, false);
 
         builder.Property(dashboard => dashboard.Revision)
             .IsRequired()

@@ -24,14 +24,13 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateImportRequest(
-        Guid projectId,
         string fileName,
         string content,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{projectId}/datasets/import/csv"
+            $"/datasets/import/csv"
         );
 
         request.Headers.Add("X-Aperture-Request", "fetch");
@@ -64,29 +63,13 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
         return request;
     }
 
-    private async Task AddProjectAsync(
-        Project project)
-    {
-        await using var scope =
-            _fixture.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        dbContext.Projects.Add(project);
-
-        await dbContext.SaveChangesAsync(
-            CancellationToken
-        );
-    }
-
     [Theory]
     [InlineData("sales", 1, 0)]
     [InlineData("a", 200, 0)]
     [InlineData("🚀", 200, 0)]
     [InlineData("a", 200, 51)]
     [InlineData("🚀", 200, 51)]
-    public async Task ImportCsvDataset_ShouldCreatePendingImportForOwnedProject(
+    public async Task ImportCsvDataset_ShouldCreatePendingImportForOwner(
         string text,
         int repeatCount,
         int padding)
@@ -95,19 +78,14 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
         var datasetName = string.Concat(Enumerable.Repeat(text, repeatCount));
         var fileName = datasetName + new string(' ', padding) + ".csv";
 
-        var project = new Project(
-            userId,
-            "Import dataset project"
-        );
+        var resourceOwnerId = userId;
 
-        await AddProjectAsync(project);
 
         string? sourceStorageKey = null;
 
         try
         {
             using var request = CreateImportRequest(
-                project.Id,
                 fileName,
                 "Name,Amount\nA,10\nB,20\n",
                 userId
@@ -156,11 +134,6 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
                     entity => entity.Id == result.ImportJobId,
                     CancellationToken
                 );
-
-            Assert.Equal(
-                project.Id,
-                dataset.ProjectId
-            );
 
             Assert.Equal(
                 userId,
@@ -267,46 +240,4 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
         }
     }
 
-    [Fact]
-    public async Task ImportCsvDataset_ShouldReturnNotFoundBeforeProcessingFile_WhenProjectBelongsToDifferentUser()
-    {
-        var project = new Project(
-            TestAuthHandler.User2Id,
-            "User2 import project"
-        );
-
-        await AddProjectAsync(project);
-
-        using var request = CreateImportRequest(
-            project.Id,
-            "definitely-not-csv.txt",
-            "This file should never be processed.",
-            TestAuthHandler.User1Id
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            response.StatusCode
-        );
-
-        await using var scope =
-            _fixture.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        var datasetExists = await dbContext.Datasets.AnyAsync(
-            dataset => dataset.ProjectId == project.Id,
-            CancellationToken
-        );
-
-        Assert.False(
-            datasetExists
-        );
-    }
 }

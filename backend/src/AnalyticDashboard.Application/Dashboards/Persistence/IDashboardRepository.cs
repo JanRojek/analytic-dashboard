@@ -11,47 +11,40 @@ public interface IDashboardRepository
 
     Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<Dashboard?> GetForUpdateByIdAndProjectOwnerAsync(
+    Task<Dashboard?> GetForUpdateByIdAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<Dashboard?> GetByIdAndProjectOwnerAsync(
+    Task<Dashboard?> GetByIdAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<bool> DeleteByIdAndProjectOwnerAsync(
+    Task<bool> DeleteByIdAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
     Task<long?> GetDashboardCurrentRevisionAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<int> CountByProjectAndOwnerAsync(
-        Guid projectId,
+    Task<int> CountByOwnerAsync(
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<IReadOnlyList<Dashboard>> GetPageByProjectAndOwnerAsync(
-        Guid projectId,
+    Task<IReadOnlyList<Dashboard>> GetPageByOwnerAsync(
         Guid ownerId,
         int skip,
         int take,

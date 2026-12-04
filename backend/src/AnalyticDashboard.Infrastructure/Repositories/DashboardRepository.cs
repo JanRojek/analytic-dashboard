@@ -1,9 +1,7 @@
-using AnalyticDashboard.Application.Common.Exceptions;
 using AnalyticDashboard.Application.Dashboards.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using System.Data;
 
 namespace AnalyticDashboard.Infrastructure.Repositories;
@@ -26,24 +24,11 @@ public sealed class DashboardRepository : IDashboardRepository
             cancellationToken
         );
 
-        try
-        {
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-               {
-                   SqlState: PostgresErrorCodes.ForeignKeyViolation,
-                   TableName: "Dashboards",
-                   ConstraintName: "FK_Dashboards_projects_ProjectId"
-               })
-        {
-            throw new MissingReferenceException(nameof(Project), exception);
-        }
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
@@ -52,9 +37,8 @@ public sealed class DashboardRepository : IDashboardRepository
             cancellationToken
         );
 
-        var dashboard = await GetByIdAndProjectOwnerAsync(
+        var dashboard = await GetByIdAndOwnerAsync(
             dashboardId,
-            projectId,
             ownerId,
             cancellationToken
         );
@@ -76,46 +60,40 @@ public sealed class DashboardRepository : IDashboardRepository
         return new DashboardEditorSnapshot(dashboard, widgets);
     }
 
-    public async Task<Dashboard?> GetForUpdateByIdAndProjectOwnerAsync(
+    public async Task<Dashboard?> GetForUpdateByIdAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
             .Where(dashboard =>
                 dashboard.Id == dashboardId
-                && dashboard.ProjectId == projectId
                 && dashboard.OwnerId == ownerId)
             .AsTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<Dashboard?> GetByIdAndProjectOwnerAsync(
+    public async Task<Dashboard?> GetByIdAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
             .Where(dashboard =>
                 dashboard.Id == dashboardId
-                && dashboard.ProjectId == projectId
                 && dashboard.OwnerId == ownerId)
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<bool> DeleteByIdAndProjectOwnerAsync(
+    public async Task<bool> DeleteByIdAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         var affectedRows = await _dbContext.Dashboards
             .Where(dashboard =>
                 dashboard.Id == dashboardId
-                && dashboard.ProjectId == projectId
                 && dashboard.OwnerId == ownerId)
             .ExecuteDeleteAsync(cancellationToken);
 
@@ -124,44 +102,34 @@ public sealed class DashboardRepository : IDashboardRepository
 
     public async Task<long?> GetDashboardCurrentRevisionAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
             .Where(dashboard =>
                 dashboard.Id == dashboardId
-                && dashboard.ProjectId == projectId
                 && dashboard.OwnerId == ownerId)
             .Select(dashboard => (long?)dashboard.Revision)
             .SingleOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<int> CountByProjectAndOwnerAsync(
-        Guid projectId,
+    public async Task<int> CountByOwnerAsync(
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
-            .Where(dashboard =>
-                dashboard.ProjectId == projectId
-                && dashboard.OwnerId == ownerId
-            )
+            .Where(dashboard => dashboard.OwnerId == ownerId)
             .CountAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Dashboard>> GetPageByProjectAndOwnerAsync(
-        Guid projectId,
+    public async Task<IReadOnlyList<Dashboard>> GetPageByOwnerAsync(
         Guid ownerId,
         int skip,
         int take,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
-            .Where(dashboard =>
-                dashboard.ProjectId == projectId
-                && dashboard.OwnerId == ownerId
-            )
+            .Where(dashboard => dashboard.OwnerId == ownerId)
             .AsNoTracking()
             .OrderByDescending(dashboard => dashboard.CreatedAtUtc)
             .ThenBy(dashboard => dashboard.Id)

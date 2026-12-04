@@ -21,7 +21,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateGetRequest(
-        Guid projectId,
         Guid? userId = null,
         int? page = null,
         int? pageSize = null,
@@ -50,7 +49,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             queryParameters.Add($"readyOnly={readyOnly.Value.ToString().ToLowerInvariant()}");
         }
 
-        var url = $"/projects/{projectId}/datasets";
+        var url = "/datasets";
 
         if (queryParameters.Count > 0)
         {
@@ -74,17 +73,12 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task AddDataAsync(
-        IReadOnlyCollection<Project> projects,
         IReadOnlyCollection<Dataset> datasets)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
 
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
-
-        dbContext.Projects.AddRange(projects);
-
-        await dbContext.SaveChangesAsync(CancellationToken);
 
         dbContext.Datasets.AddRange(datasets);
 
@@ -121,25 +115,20 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         }
     }
 
-    private async Task<(Project Project, Dataset[] Datasets)> SeedDatasetsAsync(
+    private async Task<Dataset[]> SeedDatasetsAsync(
         Guid userId,
         params string[] names)
     {
-        var project = new Project(
-            userId,
-            "Pagination project"
-        );
 
         var datasets = names
-            .Select(name => new Dataset(project.Id, project.OwnerId, name))
+            .Select(name => new Dataset(userId, name))
             .ToArray();
 
         await AddDataAsync(
-            [project],
             datasets
         );
 
-        return (project, datasets);
+        return datasets;
     }
 
     private async Task SetCreatedAtUtcAsync(
@@ -167,7 +156,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task<GetDatasetsResponse> GetSuccessfulResponseAsync(
-        Guid projectId,
         Guid userId,
         int? page = null,
         int? pageSize = null,
@@ -175,7 +163,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         bool? readyOnly = null)
     {
         using var request = CreateGetRequest(
-            projectId,
             userId,
             page,
             pageSize,
@@ -202,66 +189,49 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDatasets_ShouldReturnOnlyDatasetsFromRequestedOwnedProject()
+    public async Task GetDatasets_ShouldReturnOnlyDatasetsOwnedByCurrentUser()
     {
         var userId = Guid.NewGuid();
 
-        var requestedProject = new Project(
-            userId,
-            "Requested project"
-        );
 
-        var otherProject = new Project(
-            userId,
-            "Other project"
-        );
 
-        var foreignProject = new Project(
-            Guid.NewGuid(),
-            "Foreign project"
-        );
+        var foreignOwnerId = Guid.NewGuid();
 
         var datasetA = new Dataset(
-            requestedProject.Id,
-            requestedProject.OwnerId,
+            userId,
             "Dataset A"
         );
 
         var datasetB = new Dataset(
-            requestedProject.Id,
-            requestedProject.OwnerId,
+            userId,
             "Dataset B"
         );
 
         var otherDataset = new Dataset(
-            otherProject.Id,
-            otherProject.OwnerId,
+            userId,
             "Other dataset"
         );
 
         var foreignDataset = new Dataset(
-            foreignProject.Id,
-            foreignProject.OwnerId,
+            foreignOwnerId,
             "Foreign dataset"
         );
 
         await AddDataAsync(
-            [requestedProject, otherProject, foreignProject],
             [datasetA, datasetB, otherDataset, foreignDataset]
         );
 
         var result = await GetSuccessfulResponseAsync(
-            requestedProject.Id,
             userId
         );
 
         Assert.Equal(1, result.Page);
         Assert.Equal(24, result.PageSize);
-        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(3, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
 
         Assert.Equivalent(
-            expected: new[] { datasetA.Id, datasetB.Id },
+            expected: new[] { datasetA.Id, datasetB.Id, otherDataset.Id },
             actual: result.Items.Select(item => item.Id),
             strict: true
         );
@@ -282,14 +252,12 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDatasets_ShouldReturnEmptyPage_WhenProjectHasNoDatasets()
+    public async Task GetDatasets_ShouldReturnEmptyPage_WhenOwnerHasNoDatasets()
     {
         var userId = Guid.NewGuid();
 
-        var (project, _) = await SeedDatasetsAsync(userId);
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId
         );
 
@@ -301,59 +269,9 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDatasets_ShouldReturnNotFound_WhenProjectDoesNotExist()
-    {
-        using var request = CreateGetRequest(
-            Guid.NewGuid(),
-            Guid.NewGuid()
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            response.StatusCode
-        );
-    }
-
-    [Fact]
-    public async Task GetDatasets_ShouldReturnNotFound_WhenProjectBelongsToDifferentUser()
-    {
-        var project = new Project(
-            TestAuthHandler.User2Id,
-            "Foreign dataset project"
-        );
-
-        await AddDataAsync(
-            [project],
-            []
-        );
-
-        using var request = CreateGetRequest(
-            project.Id,
-            TestAuthHandler.User1Id
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            response.StatusCode
-        );
-    }
-
-    [Fact]
     public async Task GetDatasets_ShouldReturnUnauthorized_WhenUserIsNotAuthenticated()
     {
-        using var request = CreateGetRequest(
-            Guid.NewGuid()
-        );
+        using var request = CreateGetRequest();
 
         using var response = await _fixture.Client.SendAsync(
             request,
@@ -369,10 +287,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task GetDatasets_ShouldReturnUnauthorized_WhenUserIdIsEmpty()
     {
-        using var request = CreateGetRequest(
-            Guid.NewGuid(),
-            Guid.Empty
-        );
+        using var request = CreateGetRequest(Guid.Empty);
 
         using var response = await _fixture.Client.SendAsync(
             request,
@@ -390,7 +305,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Dataset A",
             "Dataset B",
@@ -408,7 +323,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId
         );
 
@@ -428,7 +342,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Tie breaker A",
             "Tie breaker B"
@@ -444,7 +358,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId
         );
 
@@ -464,7 +377,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Pagination A",
             "Pagination B",
@@ -486,7 +399,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             page: 2,
             pageSize: 2
@@ -517,7 +429,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Page A",
             "Page B",
@@ -535,7 +447,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             page: page,
             pageSize: 2
@@ -561,7 +472,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Large page A",
             "Large page B",
@@ -569,7 +480,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             pageSize: 50
         );
@@ -595,18 +505,16 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             .Select(number => $"Dataset {number}")
             .ToArray();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             names
         );
 
         var firstPage = await GetSuccessfulResponseAsync(
-            project.Id,
             userId
         );
 
         var secondPage = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             page: 2
         );
@@ -649,13 +557,12 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Page size normalization"
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             pageSize: pageSize
         );
@@ -675,13 +582,12 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Maximum page size"
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             pageSize: 96
         );
@@ -700,7 +606,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDatasets_ShouldSearchNamesIgnoringCaseAndOuterWhitespace()
     {
         var userId = Guid.NewGuid();
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Monthly Sales",
             "SALES 2026",
@@ -708,7 +614,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             search: "  sAlEs  "
         );
@@ -727,7 +632,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDatasets_ShouldTreatPercentAndUnderscoreAsLiteralSearchCharacters()
     {
         var userId = Guid.NewGuid();
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "100% Growth",
             "100X Growth",
@@ -736,13 +641,11 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var percentResult = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             search: "%"
         );
 
         var underscoreResult = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             search: "_"
         );
@@ -758,7 +661,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDatasets_ShouldReturnOnlyDatasetsWithReadyCurrentVersion_WhenReadyOnlyIsTrue()
     {
         var userId = Guid.NewGuid();
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Ready dataset",
             "Pending dataset",
@@ -788,7 +691,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             readyOnly: true
         );
@@ -797,7 +699,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(1, result.TotalPages);
 
         var allDatasets = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             readyOnly: false
         );
@@ -815,7 +716,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDatasets_ShouldApplySearchAndReadyOnlyTogether()
     {
         var userId = Guid.NewGuid();
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Sales Ready",
             "Sales Pending",
@@ -836,7 +737,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             search: "sales",
             readyOnly: true
@@ -851,7 +751,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDatasets_ShouldFilterBeforePagination()
     {
         var userId = Guid.NewGuid();
-        var (project, datasets) = await SeedDatasetsAsync(
+        var datasets = await SeedDatasetsAsync(
             userId,
             "Sales oldest",
             "Costs middle",
@@ -873,7 +773,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             page: 2,
             pageSize: 2,
@@ -891,14 +790,13 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDatasets_ShouldReturnEmptyPage_WhenNoDatasetsMatchSearch()
     {
         var userId = Guid.NewGuid();
-        var (project, _) = await SeedDatasetsAsync(
+        var _ = await SeedDatasetsAsync(
             userId,
             "Sales",
             "Inventory"
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             search: "missing"
         );

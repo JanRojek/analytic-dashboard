@@ -32,11 +32,8 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
     public async Task CreateDashboard_ShouldRejectInvalidName_WithoutSaving(string scenario)
     {
         var userId = Guid.NewGuid();
-        var project = new Project(userId, "Dashboard validation project");
         await using var scope = _fixture.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        dbContext.Projects.Add(project);
-        await dbContext.SaveChangesAsync(CancellationToken);
 
         var name = scenario switch
         {
@@ -50,7 +47,7 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
 
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{project.Id}/dashboards");
+            "/dashboards");
 
         request.Content = JsonContent.Create(new CreateDashboardRequest(name!));
         request.Headers.Add(TestAuthHandler.UserIdHeader, userId.ToString());
@@ -69,7 +66,7 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
             Assert.Single(problem.Errors["Name"])
         );
         Assert.False(await dbContext.Dashboards.AnyAsync(
-            dashboard => dashboard.ProjectId == project.Id,
+            dashboard => dashboard.OwnerId == userId,
             CancellationToken
         ));
     }
@@ -80,16 +77,13 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
     public async Task CreateDashboard_ShouldTrimAndAcceptNameAtRuneLimit(bool useUnicode)
     {
         var userId = Guid.NewGuid();
-        var project = new Project(userId, "Dashboard valid name project");
         await using var scope = _fixture.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        dbContext.Projects.Add(project);
-        await dbContext.SaveChangesAsync(CancellationToken);
         var name = string.Concat(Enumerable.Repeat(useUnicode ? "🚀" : "a", Dashboard.MaxNameLength));
 
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{project.Id}/dashboards");
+            "/dashboards");
 
         request.Content = JsonContent.Create(new CreateDashboardRequest($" \u2003{name}\t "));
         request.Headers.Add(TestAuthHandler.UserIdHeader, userId.ToString());
@@ -99,43 +93,13 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<CreateDashboardResponse>(CancellationToken);
         Assert.NotNull(result);
-        Assert.Equal($"/projects/{project.Id}/dashboards/{result.Id}", response.Headers.Location?.ToString());
+        Assert.Equal($"/dashboards/{result.Id}", response.Headers.Location?.ToString());
         var dashboard = await dbContext.Dashboards.SingleAsync(
             dashboard => dashboard.Id == result.Id,
             CancellationToken
         );
         Assert.Equal(name, dashboard.Name);
-        Assert.Equal(project.Id, dashboard.ProjectId);
-        Assert.Equal(project.OwnerId, dashboard.OwnerId);
+        Assert.Equal(userId, dashboard.OwnerId);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CreateDashboard_ShouldPreserveNotFound_ForMissingOrForeignProject(bool foreignProject)
-    {
-        var project = new Project(Guid.NewGuid(), "Another owner's project");
-        await using var scope = _fixture.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        if (foreignProject)
-        {
-            dbContext.Projects.Add(project);
-            await dbContext.SaveChangesAsync(CancellationToken);
-        }
-
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post,
-            $"/projects/{project.Id}/dashboards");
-
-        request.Content = JsonContent.Create(new CreateDashboardRequest(""));
-        request.Headers.Add(TestAuthHandler.UserIdHeader, Guid.NewGuid().ToString());
-
-        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.False(await dbContext.Dashboards.AnyAsync(
-            dashboard => dashboard.ProjectId == project.Id,
-            CancellationToken
-        ));
-    }
 }

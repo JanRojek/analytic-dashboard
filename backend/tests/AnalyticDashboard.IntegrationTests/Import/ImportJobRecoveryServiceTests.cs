@@ -25,14 +25,10 @@ public sealed class ImportJobRecoveryServiceTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Import worker project"
-        );
+        var resourceOwnerId = userId;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Sales"
         );
 
@@ -56,7 +52,6 @@ public sealed class ImportJobRecoveryServiceTests : IClassFixture<ApiFixture>
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            dbContext.Projects.Add(project);
             dbContext.Datasets.Add(dataset);
             dbContext.DatasetVersions.Add(version);
             dbContext.ImportJobs.Add(importJob);

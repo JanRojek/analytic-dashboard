@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using AnalyticDashboard.Api.Contracts.Datasets;
-using AnalyticDashboard.Application.Projects.Persistence;
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
@@ -35,22 +35,21 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task Preview_ShouldDetectDialectAndPreserveMultilineValues()
     {
-        var project = new Project(Guid.NewGuid(), "CSV preview");
+        var resourceOwnerId = Guid.NewGuid();
 
         var bytes = Encoding.UTF8.GetBytes(
             "Name;Amount;Note\r\nAlice;10;\"hello;world\"\r\nBob;20;\"line1\nline2\"\r\n"
         );
 
-        await AddProjectAsync(project);
 
         try
         {
-            var session = await UploadAsync(project, bytes);
-            var url = PreviewUrl(project, session);
+            var session = await UploadAsync(resourceOwnerId, bytes);
+            var url = PreviewUrl(session);
 
             var body = new ImportSessionPreviewRequest(session.Revision, null);
 
-            using var response = await PreviewAsync(project.OwnerId, url, body);
+            using var response = await PreviewAsync(resourceOwnerId, url, body);
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -81,24 +80,23 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionsAsync(resourceOwnerId);
         }
     }
 
     [Fact]
     public async Task Preview_ShouldReconfigureEncodingWithoutChangingSourceOrAcceptingStaleRevision()
     {
-        var project = new Project(Guid.NewGuid(), "CSV preview Windows-1250");
+        var resourceOwnerId = Guid.NewGuid();
 
         var encoding = CodePagesEncodingProvider.Instance.GetEncoding(1250)!;
         var bytes = encoding.GetBytes("Code;City;Value\n001;Łódź;\"\"\n002;Żary;\n");
 
-        await AddProjectAsync(project);
 
         try
         {
-            var session = await UploadAsync(project, bytes);
-            var url = PreviewUrl(project, session);
+            var session = await UploadAsync(resourceOwnerId, bytes);
+            var url = PreviewUrl(session);
 
             var configuration = new CsvPreviewConfigurationRequest(
                 ';',
@@ -110,7 +108,7 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             );
 
             using var response = await PreviewAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url,
                 new ImportSessionPreviewRequest(session.Revision, configuration)
             );
@@ -131,7 +129,7 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             Assert.All(preview.Columns, column => Assert.Equal("VARCHAR", column.ImportType));
 
             using var staleResponse = await PreviewAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url,
                 new ImportSessionPreviewRequest(session.Revision, null)
             );
@@ -139,7 +137,7 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.Conflict, staleResponse.StatusCode);
 
             using var reconfiguredResponse = await PreviewAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url,
                 new ImportSessionPreviewRequest(
                     preview.Revision,
@@ -186,26 +184,25 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionsAsync(resourceOwnerId);
         }
     }
 
     [Fact]
     public async Task RawPreviewAndManualSchema_ShouldAllowDiagnosisWithoutAcceptingInvalidCsv()
     {
-        var project = new Project(Guid.NewGuid(), "Malformed CSV preview");
+        var resourceOwnerId = Guid.NewGuid();
         const string text = "Id,Name,City\r\n1,Anna,Legnica,extra\r\n";
 
-        await AddProjectAsync(project);
 
         try
         {
-            var session = await UploadAsync(project, Encoding.UTF8.GetBytes(text));
-            var url = PreviewUrl(project, session);
-            var sessionUrl = $"/projects/{project.Id}/datasets/import-sessions/{session.Id}";
+            var session = await UploadAsync(resourceOwnerId, Encoding.UTF8.GetBytes(text));
+            var url = PreviewUrl(session);
+            var sessionUrl = $"/datasets/import-sessions/{session.Id}";
 
             using var rawRequest = new HttpRequestMessage(HttpMethod.Get, sessionUrl + "/raw-preview");
-            rawRequest.Headers.Add(TestAuthHandler.UserIdHeader, project.OwnerId.ToString());
+            rawRequest.Headers.Add(TestAuthHandler.UserIdHeader, resourceOwnerId.ToString());
 
             using var rawResponse = await _fixture.Client.SendAsync(rawRequest, CancellationToken);
             Assert.Equal(HttpStatusCode.OK, rawResponse.StatusCode);
@@ -237,14 +234,14 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             );
 
             using var invalidSchema = await PreviewAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url,
                 new ImportSessionPreviewRequest(session.Revision, null, ["Id"])
             );
             Assert.Equal(HttpStatusCode.BadRequest, invalidSchema.StatusCode);
 
             using var previewResponse = await PreviewAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url,
                 new ImportSessionPreviewRequest(session.Revision, configuration, ["Id", "Id", null])
             );
@@ -262,7 +259,7 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             Assert.Equal(new[] { "Id", "Id_2", "Column_3" }, preview.Columns.Select(column => column.Name));
             Assert.All(preview.Columns, column => Assert.Equal("VARCHAR", column.ImportType));
 
-            using var validation = CreateRequest(project.OwnerId, sessionUrl + "/validate");
+            using var validation = CreateRequest(resourceOwnerId, sessionUrl + "/validate");
             validation.Content = JsonContent.Create(
                 new ImportSessionValidationRequest(preview.Revision, null),
                 options: JsonOptions
@@ -274,7 +271,7 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             using var problem = JsonDocument.Parse(await validationResponse.Content.ReadAsStringAsync(CancellationToken));
             Assert.Equal("csv_structural_issues", problem.RootElement.GetProperty("code").GetString());
 
-            using var confirm = CreateRequest(project.OwnerId, sessionUrl + "/confirm");
+            using var confirm = CreateRequest(resourceOwnerId, sessionUrl + "/confirm");
             confirm.Content = JsonContent.Create(
                 new ConfirmImportSessionRequest(preview.Revision, "Invalid dataset"),
                 options: JsonOptions
@@ -285,26 +282,25 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionsAsync(resourceOwnerId);
         }
     }
 
     [Fact]
     public async Task RawPreview_ShouldBoundTextAndRespectExplicitWindows1252Encoding()
     {
-        var project = new Project(Guid.NewGuid(), "Bounded raw CSV preview");
+        var resourceOwnerId = Guid.NewGuid();
         var text = "Price,Name\n20,€" + new string('x', 40_000);
         var bytes = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetBytes(text);
 
-        await AddProjectAsync(project);
 
         try
         {
-            var session = await UploadAsync(project, bytes);
-            var url = $"/projects/{project.Id}/datasets/import-sessions/{session.Id}/raw-preview?encoding=Windows1252";
+            var session = await UploadAsync(resourceOwnerId, bytes);
+            var url = $"/datasets/import-sessions/{session.Id}/raw-preview?encoding=Windows1252";
 
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add(TestAuthHandler.UserIdHeader, project.OwnerId.ToString());
+            request.Headers.Add(TestAuthHandler.UserIdHeader, resourceOwnerId.ToString());
 
             using var response = await _fixture.Client.SendAsync(request, CancellationToken);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -323,25 +319,24 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionsAsync(resourceOwnerId);
         }
     }
 
-    private async Task AddProjectAsync(Project project)
+    private async Task CleanupSessionsAsync(Guid resourceOwnerId)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var sessions = scope.ServiceProvider.GetRequiredService<IImportSessionLifecycleStore>();
+        var sessionIds = await context.ImportSessions
+            .Where(session => session.OwnerId == resourceOwnerId)
+            .Select(session => session.Id)
+            .ToListAsync(CancellationToken);
 
-        context.Projects.Add(project);
-        await context.SaveChangesAsync(CancellationToken);
-    }
-
-    private async Task DeleteProjectAsync(Project project)
-    {
-        await using var scope = _fixture.Services.CreateAsyncScope();
-        var deletionStore = scope.ServiceProvider.GetRequiredService<IProjectDeletionStore>();
-
-        await deletionStore.DeleteAsync(project.Id, project.OwnerId, CancellationToken);
+        foreach (var sessionId in sessionIds)
+        {
+            await sessions.CancelAsync(sessionId, resourceOwnerId, CancellationToken);
+        }
 
         var processor = scope.ServiceProvider.GetRequiredService<StorageCleanupProcessor>();
 
@@ -354,11 +349,11 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
     }
 
-    private async Task<ImportSessionResponse> UploadAsync(Project project, byte[] bytes)
+    private async Task<ImportSessionResponse> UploadAsync(Guid resourceOwnerId, byte[] bytes)
     {
         using var request = CreateRequest(
-            project.OwnerId,
-            $"/projects/{project.Id}/datasets/import-sessions/csv"
+            resourceOwnerId,
+            $"/datasets/import-sessions/csv"
         );
 
         var multipart = new MultipartFormDataContent();
@@ -396,8 +391,8 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         return request;
     }
 
-    private static string PreviewUrl(Project project, ImportSessionResponse session)
+    private static string PreviewUrl(ImportSessionResponse session)
     {
-        return $"/projects/{project.Id}/datasets/import-sessions/{session.Id}/preview";
+        return $"/datasets/import-sessions/{session.Id}/preview";
     }
 }

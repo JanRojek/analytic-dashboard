@@ -19,9 +19,8 @@ public sealed class WidgetRepository : IWidgetRepository
         _dbContext.Widgets.Add(widget);
     }
 
-    public async Task<IReadOnlyList<Widget>?> GetAllByDashboardProjectOwnerAsync(
+    public async Task<IReadOnlyList<Widget>?> GetAllByDashboardAndOwnerAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
@@ -30,7 +29,6 @@ public sealed class WidgetRepository : IWidgetRepository
             .AsSingleQuery()
             .Where(dashboard =>
                 dashboard.Id == dashboardId
-                && dashboard.ProjectId == projectId
                 && dashboard.OwnerId == ownerId)
             .Select(dashboard => _dbContext.Widgets
                 .Where(widget => widget.DashboardId == dashboard.Id)
@@ -42,7 +40,6 @@ public sealed class WidgetRepository : IWidgetRepository
 
     public async Task<IReadOnlyList<Widget>> GetAllForUpdateAsync(
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
@@ -51,7 +48,6 @@ public sealed class WidgetRepository : IWidgetRepository
                 widget.DashboardId == dashboardId
                 && _dbContext.Dashboards.Any(dashboard =>
                     dashboard.Id == widget.DashboardId
-                    && dashboard.ProjectId == projectId
                     && dashboard.OwnerId == ownerId))
             .IgnoreQueryFilters()
             .OrderBy(widget => widget.CreatedAtUtc)
@@ -59,10 +55,9 @@ public sealed class WidgetRepository : IWidgetRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<Widget?> GetByIdAndDashboardProjectOwnerAsync(
+    public async Task<Widget?> GetByIdAndDashboardAndOwnerAsync(
         Guid widgetId,
         Guid dashboardId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
@@ -72,7 +67,6 @@ public sealed class WidgetRepository : IWidgetRepository
                 && widget.DashboardId == dashboardId
                 && _dbContext.Dashboards.Any(dashboard =>
                     dashboard.Id == widget.DashboardId
-                    && dashboard.ProjectId == projectId
                     && dashboard.OwnerId == ownerId))
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);

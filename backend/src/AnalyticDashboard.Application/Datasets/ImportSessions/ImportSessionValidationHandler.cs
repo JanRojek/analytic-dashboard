@@ -27,7 +27,6 @@ public sealed class ImportSessionValidationHandler
 
     public async Task<ImportSessionValidationResult> HandleAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         long expectedRevision,
         IReadOnlyList<string>? columnTypes,
@@ -36,9 +35,8 @@ public sealed class ImportSessionValidationHandler
         IReadOnlyList<CsvFragmentCorrection>? fragmentCorrections,
         CancellationToken cancellationToken)
     {
-        var session = await _repository.GetByIdAndProjectOwnerAsync(
+        var session = await _repository.GetByIdAndOwnerAsync(
             sessionId,
-            projectId,
             ownerId,
             cancellationToken
         );

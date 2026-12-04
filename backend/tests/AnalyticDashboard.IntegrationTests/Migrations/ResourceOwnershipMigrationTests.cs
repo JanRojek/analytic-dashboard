@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Npgsql;
 
-namespace AnalyticDashboard.IntegrationTests.Projects;
+namespace AnalyticDashboard.IntegrationTests.Migrations;
 
 public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixture>
 {
@@ -19,7 +19,7 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
     }
 
     [Fact]
-    public async Task Migration_ShouldBackfillResourceOwners_AndRejectMismatchedProjectOwnership()
+    public async Task Migration_ShouldPreserveResourcesAndOwners_WhenRemovingProjects()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = new CustomWebApplicationFactory(_fixture.ConnectionString);
@@ -61,7 +61,7 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
             );
             """, cancellationToken);
 
-        await context.Database.MigrateAsync(cancellationToken);
+        await migrator.MigrateAsync("20261204191702_AddDirectResourceOwnership", cancellationToken);
 
         Assert.Equal(otherOwnerId, (await context.Datasets.SingleAsync(
             dataset => dataset.Id == datasetId,
@@ -100,5 +100,26 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
             Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, exception.SqlState);
             Assert.Equal(constraint, exception.ConstraintName);
         }
+
+        await context.Database.MigrateAsync(cancellationToken);
+        context.ChangeTracker.Clear();
+
+        var dataset = await context.Datasets.SingleAsync(item => item.Id == datasetId, cancellationToken);
+        var dashboard = await context.Dashboards.SingleAsync(item => item.Id == dashboardId, cancellationToken);
+        var session = await context.ImportSessions.SingleAsync(item => item.Id == sessionId, cancellationToken);
+
+        Assert.Equal(otherOwnerId, dataset.OwnerId);
+        Assert.Equal(ownerId, dashboard.OwnerId);
+        Assert.Equal(ownerId, session.OwnerId);
+        Assert.Equal("Existing dataset", dataset.Name);
+        Assert.Equal("Existing dashboard", dashboard.Name);
+        Assert.Equal(reservedDatasetId, session.DatasetId);
+        Assert.Equal(reservedVersionId, session.DatasetVersionId);
+        Assert.Equal(sourceKey, session.SourceStorageKey);
+
+        var projectTableRemoved = await context.Database.SqlQuery<bool>($"""
+            SELECT to_regclass('projects') IS NULL AS "Value"
+            """).ToListAsync(cancellationToken);
+        Assert.True(Assert.Single(projectTableRemoved));
     }
 }

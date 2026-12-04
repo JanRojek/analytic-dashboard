@@ -11,12 +11,12 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationStore
 {
     private readonly AppDbContext _dbContext;
-    private readonly IProjectWriteTransactionFactory _transactionFactory;
+    private readonly IOwnerWriteTransactionFactory _transactionFactory;
     private readonly TimeProvider _timeProvider;
 
     public ImportSessionConfirmationStore(
         AppDbContext dbContext,
-        IProjectWriteTransactionFactory transactionFactory,
+        IOwnerWriteTransactionFactory transactionFactory,
         TimeProvider timeProvider)
     {
         _dbContext = dbContext;
@@ -26,28 +26,20 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
 
     public async Task<ImportSessionConfirmationResult> ConfirmAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         long expectedRevision,
         string datasetName,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            projectId,
             ownerId,
             cancellationToken
         );
-
-        if (transaction is null)
-        {
-            return new ImportSessionConfirmationResult.NotFound();
-        }
 
         var sessions = await _dbContext.ImportSessions.FromSqlInterpolated($"""
             SELECT s.*
             FROM import_sessions AS s
             WHERE s."Id" = {sessionId}
-              AND s."ProjectId" = {projectId}
               AND s."OwnerId" = {ownerId}
             FOR UPDATE OF s
             """).ToListAsync(cancellationToken);
@@ -85,7 +77,6 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
 
         var dataset = new Dataset(
             session.DatasetId,
-            session.ProjectId,
             session.OwnerId,
             datasetName
         );

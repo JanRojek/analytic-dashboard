@@ -27,16 +27,14 @@ public sealed class ImportSessionPreviewHandler
 
     public async Task<ImportSessionPreviewResult> HandleAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         long expectedRevision,
         CsvImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken)
     {
-        var session = await _repository.GetByIdAndProjectOwnerAsync(
+        var session = await _repository.GetByIdAndOwnerAsync(
             sessionId,
-            projectId,
             ownerId,
             cancellationToken
         );

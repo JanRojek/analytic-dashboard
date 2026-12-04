@@ -12,12 +12,12 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
 {
     private readonly AppDbContext _dbContext;
     private readonly IStorageCleanupQueue _cleanupQueue;
-    private readonly IProjectWriteTransactionFactory _transactionFactory;
+    private readonly IOwnerWriteTransactionFactory _transactionFactory;
 
     public DatasetDeletionStore(
         AppDbContext dbContext,
         IStorageCleanupQueue cleanupQueue,
-        IProjectWriteTransactionFactory transactionFactory)
+        IOwnerWriteTransactionFactory transactionFactory)
     {
         _dbContext = dbContext;
         _cleanupQueue = cleanupQueue;
@@ -26,25 +26,17 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
 
     public async Task<DatasetDeletionOutcome> DeleteAsync(
         Guid datasetId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            projectId,
             ownerId,
             cancellationToken
         );
 
-        if (transaction is null)
-        {
-            return DatasetDeletionOutcome.NotFound;
-        }
-
         var dataset = await _dbContext.Datasets
             .Where(dataset =>
                 dataset.Id == datasetId
-                && dataset.ProjectId == projectId
                 && dataset.OwnerId == ownerId
             )
             .SingleOrDefaultAsync(cancellationToken);

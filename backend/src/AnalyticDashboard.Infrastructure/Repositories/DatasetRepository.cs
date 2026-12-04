@@ -15,17 +15,13 @@ public sealed class DatasetRepository : IDatasetRepository
     }
 
     private IQueryable<Dataset> BuildListQuery(
-        Guid projectId,
         Guid ownerId,
         string? search,
         bool readyOnly)
     {
         var query = _dbContext.Datasets
             .AsNoTracking()
-            .Where(dataset =>
-                dataset.ProjectId == projectId
-                && dataset.OwnerId == ownerId
-            );
+            .Where(dataset => dataset.OwnerId == ownerId);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -58,23 +54,20 @@ public sealed class DatasetRepository : IDatasetRepository
         return query;
     }
 
-    public async Task<int> CountByProjectAndOwnerAsync(
-        Guid projectId,
+    public async Task<int> CountByOwnerAsync(
         Guid ownerId,
         string? search,
         bool readyOnly,
         CancellationToken cancellationToken)
     {
         return await BuildListQuery(
-            projectId,
             ownerId,
             search,
             readyOnly
         ).CountAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Dataset>> GetPageByProjectAndOwnerAsync(
-        Guid projectId,
+    public async Task<IReadOnlyList<Dataset>> GetPageByOwnerAsync(
         Guid ownerId,
         string? search,
         bool readyOnly,
@@ -83,7 +76,6 @@ public sealed class DatasetRepository : IDatasetRepository
         CancellationToken cancellationToken)
     {
         return await BuildListQuery(
-            projectId,
             ownerId,
             search,
             readyOnly
@@ -95,16 +87,14 @@ public sealed class DatasetRepository : IDatasetRepository
         .ToListAsync(cancellationToken);
     }
 
-    public async Task<Dataset?> GetByIdAndProjectOwnerAsync(
+    public async Task<Dataset?> GetByIdAndOwnerAsync(
         Guid datasetId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Datasets
             .Where(dataset =>
                 dataset.Id == datasetId
-                && dataset.ProjectId == projectId
                 && dataset.OwnerId == ownerId
             )
             .AsNoTracking()
@@ -113,14 +103,12 @@ public sealed class DatasetRepository : IDatasetRepository
 
     public async Task<HashSet<Guid>> GetExistingDatasetIdsAsync(
         IReadOnlyCollection<Guid> datasetIds,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         var ids = await _dbContext.Datasets
             .Where(dataset =>
                 datasetIds.Contains(dataset.Id)
-                && dataset.ProjectId == projectId
                 && dataset.OwnerId == ownerId)
             .Select(dataset => dataset.Id)
             .ToListAsync(cancellationToken);
@@ -128,14 +116,12 @@ public sealed class DatasetRepository : IDatasetRepository
         return ids.ToHashSet();
     }
 
-    public async Task<DatasetSummary> GetSummaryByProjectAndOwnerAsync(
-        Guid projectId,
+    public async Task<DatasetSummary> GetSummaryByOwnerAsync(
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         var summary = await (
             from dataset in BuildListQuery(
-                projectId,
                 ownerId,
                 search: null,
                 readyOnly: false

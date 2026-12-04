@@ -19,9 +19,8 @@ public sealed class GetImportStatusHandler
         GetImportStatusQuery query,
         CancellationToken cancellationToken)
     {
-        var dataset = await _datasetRepository.GetByIdAndProjectOwnerAsync(
+        var dataset = await _datasetRepository.GetByIdAndOwnerAsync(
             query.DatasetId,
-            query.ProjectId,
             query.OwnerId,
             cancellationToken
         );

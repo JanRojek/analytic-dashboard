@@ -1,6 +1,5 @@
 ﻿using System.Data.Common;
 
-using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Dashboards.DeleteDashboard;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
@@ -21,82 +20,16 @@ using Npgsql;
 
 namespace AnalyticDashboard.IntegrationTests.Concurrency;
 
-public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
+public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
 {
     private readonly ApiFixture _fixture;
 
     private static CancellationToken CancellationToken =>
         TestContext.Current.CancellationToken;
 
-    public ProjectWriteTransactionTests(ApiFixture fixture)
+    public OwnerWriteTransactionTests(ApiFixture fixture)
     {
         _fixture = fixture;
-    }
-
-    [Fact]
-    public async Task BeginAsync_ShouldBlockConcurrentProjectWrites_UntilTransactionEnds()
-    {
-        var project = new Project(Guid.NewGuid(), "Concurrency test");
-
-        await using (var seedScope = _fixture.Services.CreateAsyncScope())
-        {
-            var context = seedScope.ServiceProvider
-                .GetRequiredService<AppDbContext>();
-
-            context.Projects.Add(project);
-            await context.SaveChangesAsync(CancellationToken);
-        }
-
-        await using var firstScope = _fixture.Services.CreateAsyncScope();
-        await using var secondScope = _fixture.Services.CreateAsyncScope();
-
-        var transactionFactory = firstScope.ServiceProvider
-            .GetRequiredService<IProjectWriteTransactionFactory>();
-
-        var secondContext = secondScope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        await using (var transaction = await transactionFactory.BeginAsync(
-            project.Id,
-            project.OwnerId,
-            CancellationToken
-        ))
-        {
-            Assert.NotNull(transaction);
-
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => secondContext.Projects
-                    .FromSqlInterpolated($"""
-                        SELECT *
-                        FROM projects
-                        WHERE "Id" = {project.Id}
-                        FOR NO KEY UPDATE NOWAIT
-                        """)
-                    .AsNoTracking()
-                    .ToListAsync(CancellationToken)
-            );
-
-            var postgresException = Assert.IsType<PostgresException>(
-                exception.InnerException
-            );
-
-            Assert.Equal(
-                PostgresErrorCodes.LockNotAvailable,
-                postgresException.SqlState
-            );
-        }
-
-        var projects = await secondContext.Projects
-            .FromSqlInterpolated($"""
-                SELECT *
-                FROM projects
-                WHERE "Id" = {project.Id}
-                FOR NO KEY UPDATE NOWAIT
-                """)
-            .AsNoTracking()
-            .ToListAsync(CancellationToken);
-
-        Assert.Single(projects);
     }
 
     [Theory]
@@ -107,9 +40,9 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var cancellationToken = deadline.Token;
-        var project = new Project(Guid.NewGuid(), "Concurrent deletion project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
+        var resourceOwnerId = Guid.NewGuid();
+        var dashboard = new Dashboard(resourceOwnerId, "Dashboard");
+        var dataset = new Dataset(resourceOwnerId, "Dataset");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,
@@ -123,17 +56,17 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
 
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        context.AddRange(project, dashboard, dataset, widget);
+        context.AddRange(dashboard, dataset, widget);
         await context.SaveChangesAsync(cancellationToken);
 
         async Task DeleteDashboardAsync(AppDbContext writer)
         {
             var handler = new DeleteDashboardHandler(
                 new DashboardRepository(writer),
-                new ProjectWriteTransactionFactory(writer)
+                new OwnerWriteTransactionFactory(writer)
             );
             var result = await handler.HandleAsync(
-                new DeleteDashboardCommand(dashboard.Id, project.Id, project.OwnerId),
+                new DeleteDashboardCommand(dashboard.Id, resourceOwnerId),
                 cancellationToken
             );
 
@@ -145,9 +78,9 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
             var store = new DatasetDeletionStore(
                 writer,
                 new StorageCleanupQueue(writer),
-                new ProjectWriteTransactionFactory(writer)
+                new OwnerWriteTransactionFactory(writer)
             );
-            var result = await store.DeleteAsync(dataset.Id, project.Id, project.OwnerId, cancellationToken);
+            var result = await store.DeleteAsync(dataset.Id, resourceOwnerId, cancellationToken);
 
             Assert.Equal(DatasetDeletionOutcome.Deleted, result);
         }
@@ -176,9 +109,9 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         var cancellationToken = deadline.Token;
-        var project = new Project(Guid.NewGuid(), "Concurrent import session project");
+        var resourceOwnerId = Guid.NewGuid();
         var now = DateTime.UtcNow;
-        var session = new ImportSession(project.Id, project.OwnerId, "sales.csv", 12, now, TimeSpan.FromHours(1));
+        var session = new ImportSession(resourceOwnerId, "sales.csv", 12, now, TimeSpan.FromHours(1));
         var configuration = new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
         CsvImportColumn[] columns = [new("Amount", "BIGINT")];
 
@@ -188,20 +121,19 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
 
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        context.AddRange(project, session);
+        context.AddRange(session);
         await context.SaveChangesAsync(cancellationToken);
 
         async Task ConfirmAsync(AppDbContext writer)
         {
             var store = new ImportSessionConfirmationStore(
                 writer,
-                new ProjectWriteTransactionFactory(writer),
+                new OwnerWriteTransactionFactory(writer),
                 TimeProvider.System
             );
             var result = await store.ConfirmAsync(
                 session.Id,
-                project.Id,
-                project.OwnerId,
+                resourceOwnerId,
                 session.Revision,
                 "Sales",
                 cancellationToken
@@ -219,12 +151,12 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         {
             var store = new ImportSessionLifecycleStore(
                 writer,
-                new ProjectWriteTransactionFactory(writer),
+                new OwnerWriteTransactionFactory(writer),
                 new StorageCleanupQueue(writer),
                 TimeProvider.System,
                 Options.Create(new ImportSessionOptions())
             );
-            var result = await store.CancelAsync(session.Id, project.Id, project.OwnerId, cancellationToken);
+            var result = await store.CancelAsync(session.Id, resourceOwnerId, cancellationToken);
 
             Assert.IsType(
                 confirmFirst
@@ -279,7 +211,7 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(observer.Database.GetConnectionString())
             .Options;
-        var gate = new ProjectLockGate();
+        var gate = new OwnerLockGate();
         await using var firstContext = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(gate).Options
         );
@@ -306,18 +238,18 @@ public sealed class ProjectWriteTransactionTests : IClassFixture<ApiFixture>
         }
     }
 
-    private sealed class ProjectLockGate : DbCommandInterceptor
+    private sealed class OwnerLockGate : DbCommandInterceptor
     {
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        public override async ValueTask<int> NonQueryExecutedAsync(
             DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
+            CommandExecutedEventData eventData,
+            int result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("FOR NO KEY UPDATE OF project", StringComparison.Ordinal))
+            if (command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal))
             {
                 Reached.TrySetResult();
                 await Release.Task.WaitAsync(cancellationToken);

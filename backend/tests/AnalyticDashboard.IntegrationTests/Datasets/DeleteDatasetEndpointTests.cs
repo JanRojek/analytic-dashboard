@@ -23,13 +23,12 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateDeleteRequest(
-        Guid projectId,
         Guid datasetId,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Delete,
-            $"/projects/{projectId}/datasets/{datasetId}"
+            $"/datasets/{datasetId}"
         );
 
         if (userId.HasValue)
@@ -44,7 +43,6 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task AddDatasetAsync(
-        Project project,
         Dataset dataset)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
@@ -52,7 +50,6 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
 
-        dbContext.Projects.Add(project);
 
         await dbContext.SaveChangesAsync(
             CancellationToken
@@ -70,24 +67,18 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Delete dataset project"
-        );
+        var resourceOwnerId = userId;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Dataset to delete"
         );
 
         await AddDatasetAsync(
-            project,
             dataset
         );
 
         using var request = CreateDeleteRequest(
-            project.Id,
             dataset.Id,
             userId
         );
@@ -118,18 +109,14 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task DeleteDataset_ShouldReturnNotFound_WhenDatasetBelongsToDifferentUser()
     {
-        var project = new Project(
-            TestAuthHandler.User2Id,
-            "User2 delete project"
-        );
+        var resourceOwnerId = TestAuthHandler.User2Id;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Private dataset"
         );
 
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Private dashboard");
+        var dashboard = new Dashboard(resourceOwnerId, "Private dashboard");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,
@@ -144,16 +131,13 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         await using var scope = _fixture.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        dbContext.AddRange(
-            project,
-            dataset,
+        dbContext.AddRange(dataset,
             dashboard,
             widget
         );
         await dbContext.SaveChangesAsync(CancellationToken);
 
         using var request = CreateDeleteRequest(
-            project.Id,
             dataset.Id,
             TestAuthHandler.User1Id
         );
@@ -199,8 +183,8 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Import conflict project");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Import dataset");
+        var resourceOwnerId = ownerId;
+        var dataset = new Dataset(resourceOwnerId, "Import dataset");
 
         var version = new DatasetVersion(
             dataset.Id,
@@ -219,7 +203,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             var context = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            context.AddRange(project, dataset, version, job);
+            context.AddRange(dataset, version, job);
 
             if (running)
             {
@@ -233,7 +217,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
 
         using var request = new HttpRequestMessage(
             HttpMethod.Delete,
-            $"/projects/{project.Id}/datasets/{dataset.Id}"
+            $"/datasets/{dataset.Id}"
         );
 
         request.Headers.Add(
@@ -294,14 +278,14 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Dataset deletion project");
+        var resourceOwnerId = ownerId;
 
-        var sourceDataset = new Dataset(project.Id, project.OwnerId, "Source dataset");
-        var otherDataset = new Dataset(project.Id, project.OwnerId, "Other dataset");
+        var sourceDataset = new Dataset(resourceOwnerId, "Source dataset");
+        var otherDataset = new Dataset(resourceOwnerId, "Other dataset");
 
-        var firstDashboard = new Dashboard(project.Id, project.OwnerId, "First dashboard");
-        var secondDashboard = new Dashboard(project.Id, project.OwnerId, "Second dashboard");
-        var unaffectedDashboard = new Dashboard(project.Id, project.OwnerId, "Unaffected dashboard");
+        var firstDashboard = new Dashboard(resourceOwnerId, "First dashboard");
+        var secondDashboard = new Dashboard(resourceOwnerId, "Second dashboard");
+        var unaffectedDashboard = new Dashboard(resourceOwnerId, "Unaffected dashboard");
 
         var firstWidget = new Widget(
             firstDashboard.Id,
@@ -352,9 +336,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
             var context = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            context.AddRange(
-                project,
-                sourceDataset,
+            context.AddRange(sourceDataset,
                 otherDataset,
                 firstDashboard,
                 secondDashboard,
@@ -370,7 +352,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
 
         using var request = new HttpRequestMessage(
             HttpMethod.Delete,
-            $"/projects/{project.Id}/datasets/{sourceDataset.Id}"
+            $"/datasets/{sourceDataset.Id}"
         );
 
         request.Headers.Add(
@@ -393,7 +375,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
 
         var datasets = await verificationContext.Datasets
             .AsNoTracking()
-            .Where(dataset => dataset.ProjectId == project.Id)
+            .Where(dataset => dataset.OwnerId == resourceOwnerId)
             .Select(dataset => dataset.Id)
             .ToListAsync(cancellationToken);
 
@@ -444,7 +426,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
 
         var revisions = await verificationContext.Dashboards
             .AsNoTracking()
-            .Where(dashboard => dashboard.ProjectId == project.Id)
+            .Where(dashboard => dashboard.OwnerId == resourceOwnerId)
             .ToDictionaryAsync(
                 dashboard => dashboard.Id,
                 dashboard => dashboard.Revision,

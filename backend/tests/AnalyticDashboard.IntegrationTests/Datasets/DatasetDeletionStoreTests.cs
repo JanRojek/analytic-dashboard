@@ -25,9 +25,9 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
     public async Task DeleteAsync_ShouldDetachWidgetsAndEnqueueCleanup_WhenDatasetCanBeDeleted()
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Deletion test project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Dashboard");
+        var dataset = new Dataset(resourceOwnerId, "Dataset");
         var version = new DatasetVersion(dataset.Id, 1, "source.csv");
 
         var firstWidget = new Widget(
@@ -56,9 +56,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            context.AddRange(
-                project,
-                dashboard,
+            context.AddRange(dashboard,
                 dataset,
                 version,
                 firstWidget,
@@ -77,7 +75,6 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
 
             result = await deletionStore.DeleteAsync(
                 dataset.Id,
-                project.Id,
                 ownerId,
                 CancellationToken
             );
@@ -130,8 +127,8 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
     public async Task DeleteAsync_ShouldRejectDataset_WhenImportIsPending()
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Pending import project");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Importing dataset");
+        var resourceOwnerId = ownerId;
+        var dataset = new Dataset(resourceOwnerId, "Importing dataset");
         var version = new DatasetVersion(dataset.Id, 1, "source.csv");
 
         var importJob = new ImportJob(
@@ -144,7 +141,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            context.AddRange(project, dataset, version, importJob);
+            context.AddRange(dataset, version, importJob);
             await context.SaveChangesAsync(CancellationToken);
         }
 
@@ -157,7 +154,6 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
 
             result = await deletionStore.DeleteAsync(
                 dataset.Id,
-                project.Id,
                 ownerId,
                 CancellationToken
             );

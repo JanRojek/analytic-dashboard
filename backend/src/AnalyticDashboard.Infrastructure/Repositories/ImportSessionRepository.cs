@@ -20,16 +20,14 @@ public sealed class ImportSessionRepository : IImportSessionRepository
         _dbContext.ImportSessions.Add(session);
     }
 
-    public Task<ImportSession?> GetByIdAndProjectOwnerAsync(
+    public Task<ImportSession?> GetByIdAndOwnerAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return _dbContext.ImportSessions
             .SingleOrDefaultAsync(session =>
                 session.Id == sessionId
-                && session.ProjectId == projectId
                 && session.OwnerId == ownerId,
                 cancellationToken
             );

@@ -16,13 +16,12 @@ public static class ImportSessionEndpoints
     public static IEndpointRouteBuilder MapImportSessionEndpoints(this IEndpointRouteBuilder app)
     {
         var sessions = app
-            .MapGroup("/projects/{projectId:guid}/datasets/import-sessions")
+            .MapGroup("/datasets/import-sessions")
             .WithTags("Import sessions")
             .RequireAuthorization()
             .ProducesProblem(StatusCodes.Status500InternalServerError);
 
         sessions.MapPost("/csv", async (
-            Guid projectId,
             IFormFile file,
             HttpRequest request,
             ClaimsPrincipal user,
@@ -51,7 +50,6 @@ public static class ImportSessionEndpoints
             await using var stream = file.OpenReadStream();
 
             var result = await service.UploadAsync(
-                projectId,
                 ownerId,
                 stream,
                 file.FileName,
@@ -62,10 +60,9 @@ public static class ImportSessionEndpoints
             return result switch
             {
                 CreateImportSessionResult.Created created => Results.Created(
-                    $"/projects/{projectId}/datasets/import-sessions/{created.Session.Id}",
+                    $"/datasets/import-sessions/{created.Session.Id}",
                     ImportSessionResponse.FromSession(created.Session)
                 ),
-                CreateImportSessionResult.ProjectNotFound => Results.NotFound(),
                 CreateImportSessionResult.InvalidFile invalid => Results.ValidationProblem(
                     new Dictionary<string, string[]> { ["File"] = [invalid.Message] }
                 ),
@@ -97,12 +94,10 @@ public static class ImportSessionEndpoints
         .ProducesValidationProblem()
         .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status403Forbidden)
-        .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
 
         sessions.MapGet("/{sessionId:guid}", async (
-            Guid projectId,
             Guid sessionId,
             ClaimsPrincipal user,
             ImportSessionService service,
@@ -115,7 +110,6 @@ public static class ImportSessionEndpoints
 
             var result = await service.GetAsync(
                 sessionId,
-                projectId,
                 ownerId,
                 cancellationToken
             );
@@ -136,7 +130,6 @@ public static class ImportSessionEndpoints
         .Produces(StatusCodes.Status404NotFound);
 
         sessions.MapDelete("/{sessionId:guid}", async (
-            Guid projectId,
             Guid sessionId,
             HttpRequest request,
             ClaimsPrincipal user,
@@ -155,7 +148,6 @@ public static class ImportSessionEndpoints
 
             var result = await service.CancelAsync(
                 sessionId,
-                projectId,
                 ownerId,
                 cancellationToken
             );
@@ -179,7 +171,6 @@ public static class ImportSessionEndpoints
         .ProducesProblem(StatusCodes.Status409Conflict);
 
         sessions.MapGet("/{sessionId:guid}/raw-preview", async (
-            Guid projectId,
             Guid sessionId,
             CsvFileEncoding? encoding,
             long? offset,
@@ -218,7 +209,6 @@ public static class ImportSessionEndpoints
 
             var query = new GetImportSessionRawPreviewQuery(
                 sessionId,
-                projectId,
                 ownerId,
                 encoding,
                 offset ?? 0,
@@ -261,7 +251,6 @@ public static class ImportSessionEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         sessions.MapPost("/{sessionId:guid}/preview", async (
-            Guid projectId,
             Guid sessionId,
             ImportSessionPreviewRequest body,
             HttpRequest request,
@@ -320,7 +309,6 @@ public static class ImportSessionEndpoints
 
             var result = await handler.HandleAsync(
                 sessionId,
-                projectId,
                 ownerId,
                 body.ExpectedRevision.Value,
                 configuration,
@@ -373,7 +361,6 @@ public static class ImportSessionEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         sessions.MapPost("/{sessionId:guid}/validate", async (
-            Guid projectId,
             Guid sessionId,
             ImportSessionValidationRequest body,
             HttpRequest request,
@@ -419,7 +406,6 @@ public static class ImportSessionEndpoints
 
             var result = await handler.HandleAsync(
                 sessionId,
-                projectId,
                 ownerId,
                 body.ExpectedRevision.Value,
                 body.ColumnTypes,
@@ -505,7 +491,6 @@ public static class ImportSessionEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         sessions.MapPost("/{sessionId:guid}/confirm", async (
-            Guid projectId,
             Guid sessionId,
             ConfirmImportSessionRequest body,
             HttpRequest request,
@@ -544,7 +529,6 @@ public static class ImportSessionEndpoints
 
             var result = await store.ConfirmAsync(
                 sessionId,
-                projectId,
                 ownerId,
                 body.ExpectedRevision.Value,
                 name,

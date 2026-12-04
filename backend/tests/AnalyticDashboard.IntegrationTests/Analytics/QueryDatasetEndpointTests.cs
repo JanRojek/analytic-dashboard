@@ -40,14 +40,8 @@ public sealed class QueryDatasetEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Analytics project"
-        );
+        var resourceOwnerId = userId;
 
-        await AddProjectAsync(
-            project
-        );
 
         string? sourceStorageKey = null;
         string? resultStorageKey = null;
@@ -55,7 +49,6 @@ public sealed class QueryDatasetEndpointTests : IClassFixture<ApiFixture>
         try
         {
             using var importRequest = CreateImportRequest(
-                project.Id,
                 "sales.csv",
                 """
                 Name,Amount,Country
@@ -149,7 +142,6 @@ public sealed class QueryDatasetEndpointTests : IClassFixture<ApiFixture>
             }
 
             using var queryRequest = CreateQueryRequest(
-                project.Id,
                 importResult.DatasetId,
                 userId,
                 aggregation
@@ -225,14 +217,13 @@ public sealed class QueryDatasetEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateImportRequest(
-        Guid projectId,
         string fileName,
         string content,
         Guid userId)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{projectId}/datasets/import/csv"
+            $"/datasets/import/csv"
         );
 
         request.Headers.Add(
@@ -265,14 +256,13 @@ public sealed class QueryDatasetEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateQueryRequest(
-        Guid projectId,
         Guid datasetId,
         Guid userId,
         string aggregation)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{projectId}/datasets/{datasetId}/query"
+            $"/datasets/{datasetId}/query"
         );
 
         request.Headers.Add(
@@ -291,21 +281,4 @@ public sealed class QueryDatasetEndpointTests : IClassFixture<ApiFixture>
         return request;
     }
 
-    private async Task AddProjectAsync(
-        Project project)
-    {
-        await using var scope =
-            _fixture.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        dbContext.Projects.Add(
-            project
-        );
-
-        await dbContext.SaveChangesAsync(
-            CancellationToken
-        );
-    }
 }

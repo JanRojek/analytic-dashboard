@@ -18,7 +18,7 @@ public static class DashboardEndpoints
         this IEndpointRouteBuilder app)
     {
         var dashboards = app
-            .MapGroup("/projects/{projectId:guid}/dashboards")
+            .MapGroup("/dashboards")
             .WithTags("Dashboards")
             .RequireAuthorization()
             .ProducesProblem(
@@ -29,7 +29,6 @@ public static class DashboardEndpoints
             );
 
         dashboards.MapPost("", async (
-            Guid projectId,
             CreateDashboardRequest request,
             CreateDashboardHandler handler,
             ClaimsPrincipal user,
@@ -45,7 +44,6 @@ public static class DashboardEndpoints
             }
 
             var command = new CreateDashboardCommand(
-                projectId,
                 ownerId,
                 request.Name
             );
@@ -59,15 +57,8 @@ public static class DashboardEndpoints
             {
                 CreateDashboardResult.Success success =>
                     Results.Created(
-                        $"/projects/{projectId}/dashboards/{success.Id}",
+                        $"/dashboards/{success.Id}",
                         new CreateDashboardResponse(success.Id)
-                    ),
-
-                CreateDashboardResult.ProjectNotFound =>
-                    Results.Problem(
-                        statusCode: StatusCodes.Status404NotFound,
-                        title: "Project not found",
-                        detail: "The project does not exist or is not accessible by the current user."
                     ),
 
                 CreateDashboardResult.InvalidName invalidName =>
@@ -85,14 +76,9 @@ public static class DashboardEndpoints
         .Produces<CreateDashboardResponse>(
             StatusCodes.Status201Created
         )
-        .ProducesValidationProblem()
-        .ProducesProblem(
-            StatusCodes.Status404NotFound
-        );
-
+        .ProducesValidationProblem();
 
         dashboards.MapGet("", async (
-            Guid projectId,
             GetDashboardsHandler handler,
             ClaimsPrincipal user,
             CancellationToken cancellationToken,
@@ -109,7 +95,6 @@ public static class DashboardEndpoints
             }
 
             var query = new GetDashboardsQuery(
-                projectId,
                 ownerId,
                 new PaginationRequest(page, pageSize)
             );
@@ -127,7 +112,6 @@ public static class DashboardEndpoints
                             success.Data.Items
                                 .Select(item => new GetDashboardsResponseItem(
                                     item.Id,
-                                    item.ProjectId,
                                     item.Name,
                                     item.CreatedAtUtc
                                 ))
@@ -139,22 +123,13 @@ public static class DashboardEndpoints
                         )
                     ),
 
-                GetDashboardsResult.NotFound =>
-                    Results.Problem(
-                        statusCode: StatusCodes.Status404NotFound,
-                        title: "Project not found",
-                        detail: "The project does not exist or is not accessible by the current user."
-                    ),
-
                 _ => throw new UnreachableException()
             };
         })
         .WithName("GetDashboards")
-        .Produces<GetDashboardsResponse>()
-        .ProducesProblem(StatusCodes.Status404NotFound);
+        .Produces<GetDashboardsResponse>();
 
         dashboards.MapGet("/{dashboardId:guid}", async (
-            Guid projectId,
             Guid dashboardId,
             GetDashboardByIdHandler handler,
             ClaimsPrincipal user,
@@ -171,7 +146,6 @@ public static class DashboardEndpoints
 
             var query = new GetDashboardByIdQuery(
                 dashboardId,
-                projectId,
                 ownerId
             );
 
@@ -185,7 +159,6 @@ public static class DashboardEndpoints
                 GetDashboardByIdResult.Found found =>
                     Results.Ok(new GetDashboardByIdResponse(
                         found.Id,
-                        found.ProjectId,
                         found.Name,
                         found.Revision,
                         found.CreatedAtUtc
@@ -206,7 +179,6 @@ public static class DashboardEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound);
 
         dashboards.MapGet("/{dashboardId:guid}/editor-state", async (
-            Guid projectId,
             Guid dashboardId,
             GetDashboardSnapshotHandler handler,
             ClaimsPrincipal user,
@@ -223,7 +195,6 @@ public static class DashboardEndpoints
 
             var query = new GetDashboardSnapshotQuery(
                 dashboardId,
-                projectId,
                 ownerId
             );
 
@@ -274,7 +245,6 @@ public static class DashboardEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound);
 
         dashboards.MapDelete("/{dashboardId:guid}", async (
-            Guid projectId,
             Guid dashboardId,
             DeleteDashboardHandler handler,
             ClaimsPrincipal user,
@@ -291,7 +261,6 @@ public static class DashboardEndpoints
 
             var command = new DeleteDashboardCommand(
                 dashboardId,
-                projectId,
                 ownerId
             );
 

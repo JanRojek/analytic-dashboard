@@ -29,14 +29,8 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Profile project"
-        );
+        var resourceOwnerId = userId;
 
-        await AddProjectAsync(
-            project
-        );
 
         string? sourceStorageKey = null;
         string? resultStorageKey = null;
@@ -44,7 +38,6 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
         try
         {
             using var importRequest = CreateImportRequest(
-                project.Id,
                 "sales.csv",
                 """
                 Name,Amount,Country
@@ -139,7 +132,6 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
 
             using var profileRequest =
                 CreateProfileRequest(
-                    project.Id,
                     importResult.DatasetId,
                     userId
                 );
@@ -236,7 +228,6 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
             var foreignOwnerId = Guid.NewGuid();
 
             using var foreignProfile = CreateProfileRequest(
-                project.Id,
                 importResult.DatasetId,
                 foreignOwnerId
             );
@@ -246,7 +237,7 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
             );
             Assert.Equal(HttpStatusCode.NotFound, foreignProfileResponse.StatusCode);
 
-            var datasetUrl = $"/projects/{project.Id}/datasets/{importResult.DatasetId}";
+            var datasetUrl = $"/datasets/{importResult.DatasetId}";
             using var foreignRows = new HttpRequestMessage(HttpMethod.Get, $"{datasetUrl}/rows");
             foreignRows.Headers.Add(TestAuthHandler.UserIdHeader, foreignOwnerId.ToString());
 
@@ -294,14 +285,13 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateImportRequest(
-        Guid projectId,
         string fileName,
         string content,
         Guid userId)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{projectId}/datasets/import/csv"
+            $"/datasets/import/csv"
         );
 
         request.Headers.Add(
@@ -333,13 +323,12 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateProfileRequest(
-        Guid projectId,
         Guid datasetId,
         Guid userId)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{projectId}/datasets/{datasetId}/profile"
+            $"/datasets/{datasetId}/profile"
         );
 
         request.Headers.Add(
@@ -350,21 +339,4 @@ public sealed class GetDatasetProfileEndpointTests : IClassFixture<ApiFixture>
         return request;
     }
 
-    private async Task AddProjectAsync(
-        Project project)
-    {
-        await using var scope =
-            _fixture.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        dbContext.Projects.Add(
-            project
-        );
-
-        await dbContext.SaveChangesAsync(
-            CancellationToken
-        );
-    }
 }

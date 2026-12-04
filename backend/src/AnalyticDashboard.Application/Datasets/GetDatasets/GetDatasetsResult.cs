@@ -7,6 +7,4 @@ public abstract record GetDatasetsResult
     public sealed record Success(
         PagedResult<GetDatasetsItem> Data
     ) : GetDatasetsResult;
-
-    public sealed record NotFound : GetDatasetsResult;
 }

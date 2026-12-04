@@ -29,7 +29,6 @@ public sealed class ImportSessionService
     }
 
     public async Task<CreateImportSessionResult> UploadAsync(
-        Guid projectId,
         Guid ownerId,
         Stream fileStream,
         string fileName,
@@ -60,7 +59,6 @@ public sealed class ImportSessionService
         }
 
         var result = await _lifecycleStore.CreateAsync(
-            projectId,
             ownerId,
             originalFileName,
             fileSizeBytes,
@@ -84,7 +82,6 @@ public sealed class ImportSessionService
 
             var ready = await _lifecycleStore.MarkReadyAsync(
                 session.Id,
-                projectId,
                 ownerId,
                 cancellationToken
             );
@@ -107,13 +104,11 @@ public sealed class ImportSessionService
 
     public async Task<GetImportSessionResult> GetAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
-        var session = await _repository.GetByIdAndProjectOwnerAsync(
+        var session = await _repository.GetByIdAndOwnerAsync(
             sessionId,
-            projectId,
             ownerId,
             cancellationToken
         );
@@ -127,13 +122,11 @@ public sealed class ImportSessionService
 
     public Task<CancelImportSessionResult> CancelAsync(
         Guid sessionId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return _lifecycleStore.CancelAsync(
             sessionId,
-            projectId,
             ownerId,
             cancellationToken
         );
@@ -147,7 +140,6 @@ public sealed class ImportSessionService
         {
             await _lifecycleStore.CancelAsync(
                 session.Id,
-                session.ProjectId,
                 ownerId,
                 timeout.Token
             );

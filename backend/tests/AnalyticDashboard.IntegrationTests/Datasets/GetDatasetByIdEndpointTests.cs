@@ -20,13 +20,12 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateGetRequest(
-        Guid projectId,
         Guid datasetId,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{projectId}/datasets/{datasetId}"
+            $"/datasets/{datasetId}"
         );
 
         if (userId.HasValue)
@@ -41,7 +40,6 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task AddDatasetAsync(
-        Project project,
         Dataset dataset,
         DatasetVersion? version = null)
     {
@@ -50,7 +48,6 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
 
-        dbContext.Projects.Add(project);
         dbContext.Datasets.Add(dataset);
 
         await dbContext.SaveChangesAsync(
@@ -78,18 +75,14 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDatasetById_ShouldReturnOk_WhenDatasetBelongsToRequestedOwnedProject()
+    public async Task GetDatasetById_ShouldReturnOk_WhenDatasetBelongsToOwner()
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Dataset project"
-        );
+        var resourceOwnerId = userId;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Sales"
         );
 
@@ -108,13 +101,11 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
         );
 
         await AddDatasetAsync(
-            project,
             dataset,
             version
         );
 
         using var request = CreateGetRequest(
-            project.Id,
             dataset.Id,
             userId
         );
@@ -179,24 +170,18 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task GetDatasetById_ShouldReturnNotFound_WhenDatasetBelongsToDifferentUser()
     {
-        var project = new Project(
-            TestAuthHandler.User2Id,
-            "User2 dataset project"
-        );
+        var resourceOwnerId = TestAuthHandler.User2Id;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Private dataset"
         );
 
         await AddDatasetAsync(
-            project,
             dataset
         );
 
         using var request = CreateGetRequest(
-            project.Id,
             dataset.Id,
             TestAuthHandler.User1Id
         );
@@ -212,62 +197,4 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
         );
     }
 
-    [Fact]
-    public async Task GetDatasetById_ShouldReturnNotFound_WhenDatasetBelongsToDifferentProject()
-    {
-        var userId = Guid.NewGuid();
-
-        var actualProject = new Project(
-            userId,
-            "Actual project"
-        );
-
-        var requestedProject = new Project(
-            userId,
-            "Requested project"
-        );
-
-        var dataset = new Dataset(
-            actualProject.Id,
-            actualProject.OwnerId,
-            "Dataset"
-        );
-
-        await using (var scope = _fixture.Services.CreateAsyncScope())
-        {
-            var dbContext = scope.ServiceProvider
-                .GetRequiredService<AppDbContext>();
-
-            dbContext.Projects.AddRange(
-                actualProject,
-                requestedProject
-            );
-
-            await dbContext.SaveChangesAsync(
-                CancellationToken
-            );
-
-            dbContext.Datasets.Add(dataset);
-
-            await dbContext.SaveChangesAsync(
-                CancellationToken
-            );
-        }
-
-        using var request = CreateGetRequest(
-            requestedProject.Id,
-            dataset.Id,
-            userId
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            response.StatusCode
-        );
-    }
 }

@@ -31,9 +31,8 @@ public sealed class GetDatasetRowsHandler
         }
 
         var dataset =
-            await _datasetRepository.GetByIdAndProjectOwnerAsync(
+            await _datasetRepository.GetByIdAndOwnerAsync(
                 query.DatasetId,
-                query.ProjectId,
                 query.OwnerId,
                 cancellationToken
             );

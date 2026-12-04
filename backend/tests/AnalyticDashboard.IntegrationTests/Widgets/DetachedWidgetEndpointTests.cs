@@ -31,10 +31,10 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task GetWidgets_ShouldReturnCompleteDetachedWidget()
     {
-        var (ownerId, projectId, widget) = await SeedDetachedWidgetAsync();
+        var (ownerId, widget) = await SeedDetachedWidgetAsync();
 
         using var request = CreateRequest(
-            $"/projects/{projectId}/dashboards/{widget.DashboardId}/widgets",
+            $"/dashboards/{widget.DashboardId}/widgets",
             ownerId
         );
         using var response = await _fixture.Client.SendAsync(request, CancellationToken);
@@ -65,22 +65,20 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
     [InlineData("empty", HttpStatusCode.OK)]
     [InlineData("missing", HttpStatusCode.NotFound)]
     [InlineData("foreign", HttpStatusCode.NotFound)]
-    [InlineData("wrong-project", HttpStatusCode.NotFound)]
     public async Task GetWidgets_ShouldDistinguishEmptyFromUnavailable_InOneQuery(
         string scenario,
         HttpStatusCode expectedStatus)
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Project with an empty dashboard");
-        var otherProject = new Project(ownerId, "Other project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Empty dashboard");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Empty dashboard");
 
         string connectionString;
         await using (var scope = _fixture.Services.CreateAsyncScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             connectionString = context.Database.GetDbConnection().ConnectionString;
-            context.AddRange(project, otherProject, dashboard);
+            context.Dashboards.Add(dashboard);
             await context.SaveChangesAsync(CancellationToken);
         }
 
@@ -94,18 +92,17 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
                 )
             );
 
-        var (projectId, dashboardId, userId) = scenario switch
+        var (dashboardId, userId) = scenario switch
         {
-            "empty" => (project.Id, dashboard.Id, ownerId),
-            "missing" => (project.Id, Guid.NewGuid(), ownerId),
-            "foreign" => (project.Id, dashboard.Id, Guid.NewGuid()),
-            "wrong-project" => (otherProject.Id, dashboard.Id, ownerId),
+            "empty" => (dashboard.Id, ownerId),
+            "missing" => (Guid.NewGuid(), ownerId),
+            "foreign" => (dashboard.Id, Guid.NewGuid()),
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
 
         using var client = factory.CreateClient();
         using var request = CreateRequest(
-            $"/projects/{projectId}/dashboards/{dashboardId}/widgets",
+            $"/dashboards/{dashboardId}/widgets",
             userId
         );
         using var response = await client.SendAsync(request, CancellationToken);
@@ -135,7 +132,7 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
     [InlineData(true)]
     public async Task GetWidgetData_ShouldRespectOwnershipBeforeReturningSourceRemoved(bool foreignOwner)
     {
-        var (ownerId, projectId, widget) = await SeedDetachedWidgetAsync();
+        var (ownerId, widget) = await SeedDetachedWidgetAsync();
 
         string connectionString;
         await using (var scope = _fixture.Services.CreateAsyncScope())
@@ -155,7 +152,7 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
 
         using var client = factory.CreateClient();
         using var request = CreateRequest(
-            $"/projects/{projectId}/dashboards/{widget.DashboardId}/widgets/{widget.Id}/data",
+            $"/dashboards/{widget.DashboardId}/widgets/{widget.Id}/data",
             foreignOwner ? Guid.NewGuid() : ownerId
         );
         using var response = await client.SendAsync(request, CancellationToken);
@@ -178,12 +175,12 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
         }
     }
 
-    private async Task<(Guid OwnerId, Guid ProjectId, Widget Widget)> SeedDetachedWidgetAsync()
+    private async Task<(Guid OwnerId, Widget Widget)> SeedDetachedWidgetAsync()
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Detached widget project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Source dataset");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Dashboard");
+        var dataset = new Dataset(resourceOwnerId, "Source dataset");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,
@@ -197,14 +194,14 @@ public sealed class DetachedWidgetEndpointTests : IClassFixture<ApiFixture>
 
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        context.AddRange(project, dashboard, dataset, widget);
+        context.AddRange(dashboard, dataset, widget);
         await context.SaveChangesAsync(CancellationToken);
 
         widget.DetachDataset();
         await context.SaveChangesAsync(CancellationToken);
         await context.Entry(widget).ReloadAsync(CancellationToken);
 
-        return (ownerId, project.Id, widget);
+        return (ownerId, widget);
     }
 
     private static HttpRequestMessage CreateRequest(string url, Guid ownerId)

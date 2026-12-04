@@ -6,8 +6,6 @@ public sealed class ImportSession
 {
     public Guid Id { get; private set; }
 
-    public Guid ProjectId { get; private set; }
-
     public Guid OwnerId { get; private set; }
 
     public Guid DatasetId { get; private set; }
@@ -37,18 +35,12 @@ public sealed class ImportSession
     private ImportSession() {}
 
     public ImportSession(
-        Guid projectId,
         Guid ownerId,
         string originalFileName,
         long fileSizeBytes,
         DateTime nowUtc,
         TimeSpan lifetime)
     {
-        if (projectId == Guid.Empty)
-        {
-            throw new ArgumentException("ProjectId cannot be empty.", nameof(projectId));
-        }
-
         if (ownerId == Guid.Empty)
         {
             throw new ArgumentException("OwnerId cannot be empty.", nameof(ownerId));
@@ -75,7 +67,6 @@ public sealed class ImportSession
         }
 
         Id = Guid.NewGuid();
-        ProjectId = projectId;
         OwnerId = ownerId;
         DatasetId = Guid.NewGuid();
         DatasetVersionId = Guid.NewGuid();

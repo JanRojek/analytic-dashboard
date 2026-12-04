@@ -22,10 +22,9 @@ public sealed class GetWidgetDataHandler
     {
         var widget =
             await _widgetRepository
-                .GetByIdAndDashboardProjectOwnerAsync(
+                .GetByIdAndDashboardAndOwnerAsync(
                     query.WidgetId,
                     query.DashboardId,
-                    query.ProjectId,
                     query.OwnerId,
                     cancellationToken
                 );
@@ -42,7 +41,6 @@ public sealed class GetWidgetDataHandler
 
         var queryResult = await _queryExecutor.ExecuteAsync(
             datasetId,
-            query.ProjectId,
             query.OwnerId,
             widget.GroupByColumn,
             widget.MeasureColumn,

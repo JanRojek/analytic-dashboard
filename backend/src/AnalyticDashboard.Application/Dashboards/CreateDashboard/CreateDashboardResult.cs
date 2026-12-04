@@ -6,9 +6,6 @@ public abstract record CreateDashboardResult
         Guid Id
     ) : CreateDashboardResult;
 
-    public sealed record ProjectNotFound
-        : CreateDashboardResult;
-
     public sealed record InvalidName(
         string Message
     ) : CreateDashboardResult;

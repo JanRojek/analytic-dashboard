@@ -36,13 +36,12 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         };
 
     private static HttpRequestMessage CreateGetRequest(
-        Guid projectId,
         Guid datasetId,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{projectId}/datasets/{datasetId}/import-status"
+            $"/datasets/{datasetId}/import-status"
         );
 
         if (userId.HasValue)
@@ -61,14 +60,10 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Import worker project"
-        );
+        var resourceOwnerId = userId;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Sales"
         );
 
@@ -94,7 +89,6 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             var dbContext = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            dbContext.Projects.Add(project);
             dbContext.Datasets.Add(dataset);
             dbContext.DatasetVersions.Add(version);
             dbContext.ImportJobs.Add(importJob);
@@ -229,7 +223,6 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             );
 
             using var request = CreateGetRequest(
-                project.Id,
                 dataset.Id,
                 userId
             );
@@ -298,14 +291,10 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Failed import project"
-        );
+        var resourceOwnerId = userId;
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Broken dataset"
         );
 
@@ -331,7 +320,6 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             var dbContext = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            dbContext.Projects.Add(project);
             dbContext.Datasets.Add(dataset);
             dbContext.DatasetVersions.Add(version);
             dbContext.ImportJobs.Add(importJob);

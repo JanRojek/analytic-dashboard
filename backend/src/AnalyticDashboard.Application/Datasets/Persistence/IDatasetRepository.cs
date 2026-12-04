@@ -4,16 +4,14 @@ namespace AnalyticDashboard.Application.Datasets.Persistence;
 
 public interface IDatasetRepository
 {
-    Task<int> CountByProjectAndOwnerAsync(
-        Guid projectId,
+    Task<int> CountByOwnerAsync(
         Guid ownerId,
         string? search,
         bool readyOnly,
         CancellationToken cancellationToken
     );
 
-    Task<IReadOnlyList<Dataset>> GetPageByProjectAndOwnerAsync(
-        Guid projectId,
+    Task<IReadOnlyList<Dataset>> GetPageByOwnerAsync(
         Guid ownerId,
         string? search,
         bool readyOnly,
@@ -22,22 +20,19 @@ public interface IDatasetRepository
         CancellationToken cancellationToken
     );
 
-    Task<Dataset?> GetByIdAndProjectOwnerAsync(
+    Task<Dataset?> GetByIdAndOwnerAsync(
         Guid datasetId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
     Task<HashSet<Guid>> GetExistingDatasetIdsAsync(
         IReadOnlyCollection<Guid> datasetIds,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );
 
-    Task<DatasetSummary> GetSummaryByProjectAndOwnerAsync(
-        Guid projectId,
+    Task<DatasetSummary> GetSummaryByOwnerAsync(
         Guid ownerId,
         CancellationToken cancellationToken
     );

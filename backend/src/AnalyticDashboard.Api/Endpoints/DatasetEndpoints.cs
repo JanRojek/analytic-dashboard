@@ -31,7 +31,7 @@ public static class DatasetEndpoints
         this IEndpointRouteBuilder app)
     {
         var datasets = app
-            .MapGroup("/projects/{projectId:guid}/datasets")
+            .MapGroup("/datasets")
             .WithTags("Datasets")
             .RequireAuthorization()
             .ProducesProblem(
@@ -39,7 +39,6 @@ public static class DatasetEndpoints
             );
 
         datasets.MapPost("/import/csv", async (
-            Guid projectId,
             IFormFile file,
             HttpRequest request,
             ImportCsvDatasetHandler handler,
@@ -83,7 +82,6 @@ public static class DatasetEndpoints
             await using var stream = file.OpenReadStream();
 
             var command = new ImportCsvDatasetCommand(
-                projectId,
                 ownerId,
                 stream,
                 file.FileName
@@ -105,9 +103,6 @@ public static class DatasetEndpoints
                         )
                     ),
 
-                ImportCsvDatasetResult.ProjectNotFound =>
-                    Results.NotFound(),
-
                 ImportCsvDatasetResult.InvalidFile invalid =>
                     Results.ValidationProblem(
                         new Dictionary<string, string[]>
@@ -128,12 +123,10 @@ public static class DatasetEndpoints
         .Produces<ImportCsvDatasetResponse>(StatusCodes.Status202Accepted)
         .ProducesValidationProblem()
         .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
 
         datasets.MapGet("", async (
-            Guid projectId,
             GetDatasetsHandler handler,
             ClaimsPrincipal user,
             CancellationToken cancellationToken,
@@ -148,7 +141,6 @@ public static class DatasetEndpoints
             }
 
             var query = new GetDatasetsQuery(
-                projectId,
                 ownerId,
                 new PaginationRequest(page, pageSize),
                 search,
@@ -190,19 +182,14 @@ public static class DatasetEndpoints
                         )
                     ),
 
-                GetDatasetsResult.NotFound =>
-                    Results.NotFound(),
-
                 _ => throw new UnreachableException()
             };
         })
         .WithName("GetDatasets")
         .Produces<GetDatasetsResponse>()
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status404NotFound);
+        .Produces(StatusCodes.Status401Unauthorized);
 
         datasets.MapGet("/{datasetId:guid}", async (
-            Guid projectId,
             Guid datasetId,
             GetDatasetByIdHandler handler,
             ClaimsPrincipal user,
@@ -215,7 +202,6 @@ public static class DatasetEndpoints
 
             var query = new GetDatasetByIdQuery(
                 datasetId,
-                projectId,
                 ownerId
             );
 
@@ -260,7 +246,6 @@ public static class DatasetEndpoints
         );
 
         datasets.MapDelete("/{datasetId:guid}", async (
-            Guid projectId,
             Guid datasetId,
             DeleteDatasetHandler handler,
             ClaimsPrincipal user,
@@ -273,7 +258,6 @@ public static class DatasetEndpoints
 
             var command = new DeleteDatasetCommand(
                 datasetId,
-                projectId,
                 ownerId
             );
 
@@ -311,7 +295,6 @@ public static class DatasetEndpoints
         .ProducesProblem(StatusCodes.Status409Conflict);
 
         datasets.MapGet("/{datasetId:guid}/import-status", async (
-            Guid projectId,
             Guid datasetId,
             GetImportStatusHandler handler,
             ClaimsPrincipal user,
@@ -324,7 +307,6 @@ public static class DatasetEndpoints
 
             var query = new GetImportStatusQuery(
                 datasetId,
-                projectId,
                 ownerId
             );
 
@@ -366,7 +348,6 @@ public static class DatasetEndpoints
         );
 
         datasets.MapGet("/{datasetId:guid}/profile", async (
-            Guid projectId,
             Guid datasetId,
             GetDatasetProfileHandler handler,
             ClaimsPrincipal user,
@@ -379,7 +360,6 @@ public static class DatasetEndpoints
 
             var query = new GetDatasetProfileQuery(
                 datasetId,
-                projectId,
                 ownerId
             );
 
@@ -430,7 +410,6 @@ public static class DatasetEndpoints
         );
 
         datasets.MapGet("/{datasetId:guid}/rows", async (
-            Guid projectId,
             Guid datasetId,
             GetDatasetRowsHandler handler,
             ClaimsPrincipal user,
@@ -445,7 +424,6 @@ public static class DatasetEndpoints
 
             var query = new GetDatasetRowsQuery(
                 datasetId,
-                projectId,
                 ownerId,
                 page,
                 pageSize
@@ -494,7 +472,6 @@ public static class DatasetEndpoints
         );
 
         datasets.MapPost("/{datasetId:guid}/query", async (
-            Guid projectId,
             Guid datasetId,
             QueryDatasetRequest request,
             QueryDatasetHandler handler,
@@ -525,7 +502,6 @@ public static class DatasetEndpoints
 
             var query = new QueryDatasetQuery(
                 datasetId,
-                projectId,
                 ownerId,
                 request.GroupByColumn,
                 request.MeasureColumn,
@@ -578,7 +554,6 @@ public static class DatasetEndpoints
         );
 
         datasets.MapGet("/summary", async (
-            Guid projectId,
             GetDatasetsSummaryHandler handler,
             ClaimsPrincipal user,
             CancellationToken cancellationToken) =>
@@ -589,7 +564,6 @@ public static class DatasetEndpoints
             }
 
             var query = new GetDatasetsSummaryQuery(
-                projectId,
                 ownerId
             );
 
@@ -607,16 +581,12 @@ public static class DatasetEndpoints
                         success.TotalRows
                     )),
 
-                GetDatasetsSummaryResult.NotFound =>
-                    Results.NotFound(),
-
                 _ => Results.Problem()
             };
         })
         .WithName("GetDatasetsSummary")
         .Produces<GetDatasetsSummaryResponse>()
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status404NotFound);
+        .Produces(StatusCodes.Status401Unauthorized);
 
         return app;
     }

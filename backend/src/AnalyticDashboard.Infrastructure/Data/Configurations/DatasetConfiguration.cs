@@ -10,12 +10,12 @@ public sealed class DatasetConfiguration
     public void Configure(
         EntityTypeBuilder<Dataset> builder)
     {
-        builder.ToTable("datasets");
+        builder.ToTable("datasets", table => table.HasCheckConstraint(
+            "CK_datasets_OwnerId_NotEmpty",
+            "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid"
+        ));
 
         builder.HasKey(dataset => dataset.Id);
-
-        builder.Property(dataset => dataset.ProjectId)
-            .IsRequired();
 
         builder.Property(dataset => dataset.OwnerId)
             .IsRequired();
@@ -30,14 +30,6 @@ public sealed class DatasetConfiguration
             .IsRequired();
 
         builder
-            .HasOne<Project>()
-            .WithMany()
-            .HasForeignKey(dataset => new { dataset.OwnerId, dataset.ProjectId })
-            .HasPrincipalKey(project => new { project.OwnerId, project.Id })
-            .HasConstraintName("FK_datasets_projects_ProjectId")
-            .OnDelete(DeleteBehavior.Cascade);
-
-        builder
             .HasOne<DatasetVersion>()
             .WithMany()
             .HasForeignKey(dataset => dataset.CurrentVersionId)
@@ -46,7 +38,7 @@ public sealed class DatasetConfiguration
         builder
             .HasIndex(dataset => new
             {
-                dataset.ProjectId,
+                dataset.OwnerId,
                 dataset.CreatedAtUtc,
                 dataset.Id
             })

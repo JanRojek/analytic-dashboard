@@ -24,7 +24,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         TestContext.Current.CancellationToken;
 
     private sealed record SeededDashboard(
-        Guid ProjectId,
         Guid DashboardId,
         Guid DatasetId,
         Guid AlternateDatasetId,
@@ -54,14 +53,13 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
     }
 
     private static HttpRequestMessage CreatePutRequest<T>(
-        Guid projectId,
         Guid dashboardId,
         T body,
         Guid userId)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Put,
-            $"/projects/{projectId}/dashboards/{dashboardId}/widgets"
+            $"/dashboards/{dashboardId}/widgets"
         )
         {
             Content = JsonContent.Create(body)
@@ -137,13 +135,12 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
     }
 
     private async Task<SeededDashboard> SeedDashboardAsync(
-        Guid ownerId,
-        string projectName = "Widget update test project")
+        Guid ownerId)
     {
-        var project = new Project(ownerId, projectName);
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Widget update test dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Original dataset");
-        var alternateDataset = new Dataset(project.Id, project.OwnerId, "Alternate dataset");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Widget update test dashboard");
+        var dataset = new Dataset(resourceOwnerId, "Original dataset");
+        var alternateDataset = new Dataset(resourceOwnerId, "Alternate dataset");
 
         var originalType = Enum.GetValues<WidgetType>()[0];
         var originalAggregation = Enum.GetValues<AggregationType>()[0];
@@ -173,9 +170,7 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         await using var scope = _fixture.Services.CreateAsyncScope();
 
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        dbContext.AddRange(
-            project,
-            dashboard,
+        dbContext.AddRange(dashboard,
             dataset,
             alternateDataset,
             firstWidget,
@@ -185,7 +180,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         await dbContext.SaveChangesAsync(CancellationToken);
 
         return new SeededDashboard(
-            project.Id,
             dashboard.Id,
             dataset.Id,
             alternateDataset.Id,
@@ -277,7 +271,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -347,7 +340,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -388,7 +380,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -470,7 +461,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             body,
             userId
@@ -492,7 +482,7 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
         using var getRequest = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{dashboard.ProjectId}/dashboards/{dashboard.DashboardId}/widgets"
+            $"/dashboards/{dashboard.DashboardId}/widgets"
         );
         getRequest.Headers.Add(TestAuthHandler.UserIdHeader, userId.ToString());
         using var getResponse = await _fixture.Client.SendAsync(getRequest, CancellationToken);
@@ -521,7 +511,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         }
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new
             {
@@ -589,7 +578,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         }
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             json,
             userId
@@ -622,7 +610,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             body,
             userId
@@ -691,7 +678,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         };
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(updates, 0),
             userId
@@ -751,7 +737,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -775,7 +760,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             ValidUpdateRequest(dashboard),
             anotherUserId
@@ -816,7 +800,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -838,7 +821,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
 
         using var request = CreatePutRequest(
             Guid.NewGuid(),
-            Guid.NewGuid(),
             new UpdateDashboardWidgetsRequest([], 0),
             userId
         );
@@ -859,7 +841,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(null, 0),
             userId
@@ -882,7 +863,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(
                 [
@@ -925,7 +905,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(
                 [
@@ -964,7 +943,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(
                 [
@@ -1011,7 +989,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
             .ToArray();
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(widgets, 0),
             userId
@@ -1037,7 +1014,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var dashboard = await SeedDashboardAsync(userId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(
                 [
@@ -1076,7 +1052,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             new UpdateDashboardWidgetsRequest(
                 [
@@ -1117,18 +1092,17 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
     public async Task UpdateDashboardWidgets_ShouldReturnOk_WhenDashboardIsEmptyAndUpdateIsEmpty()
     {
         var userId = Guid.NewGuid();
-        var project = new Project(userId, "Empty dashboard project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Empty dashboard");
+        var resourceOwnerId = userId;
+        var dashboard = new Dashboard(resourceOwnerId, "Empty dashboard");
 
         await using (var scope = _fixture.Services.CreateAsyncScope())
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            dbContext.AddRange(project, dashboard);
+            dbContext.AddRange(dashboard);
             await dbContext.SaveChangesAsync(CancellationToken);
         }
 
         using var request = CreatePutRequest(
-            project.Id,
             dashboard.Id,
             new UpdateDashboardWidgetsRequest([], 0),
             userId
@@ -1191,7 +1165,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -1255,7 +1228,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var dashboard = await SeedDashboardAsync(userId);
 
         using (var firstRequest = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             ValidUpdateRequest(dashboard),
             userId))
@@ -1288,7 +1260,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var staleRequest = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             staleRequestBody,
             userId
@@ -1306,10 +1277,59 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         Assert.False((await ReadSnapshotsAsync(dashboard.DashboardId)).ContainsKey(newWidgetId));
     }
 
+    [Fact]
+    public async Task UpdateDashboardWidgets_ShouldAllowTwoOwnedDashboardsToUseTheSameDataset()
+    {
+        var ownerId = Guid.NewGuid();
+        var first = await SeedDashboardAsync(ownerId);
+        var second = await SeedDashboardAsync(ownerId);
+
+        await using (var scope = _fixture.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dataset = await context.Datasets.SingleAsync(
+                item => item.Id == first.DatasetId,
+                CancellationToken
+            );
+            var version = new DatasetVersion(dataset.Id, 1, "source.csv");
+            version.MarkReady($"datasets/{dataset.Id:N}/result.parquet", 2, 2);
+            context.DatasetVersions.Add(version);
+            await context.SaveChangesAsync(CancellationToken);
+
+            dataset.PublishVersion(version.Id);
+            await context.SaveChangesAsync(CancellationToken);
+        }
+
+        foreach (var dashboard in new[] { first, second })
+        {
+            var widgetId = Guid.NewGuid();
+            var body = new UpdateDashboardWidgetsRequest(
+                [
+                    CreateUpdate(
+                        widgetId,
+                        first.DatasetId,
+                        "Shared source",
+                        new WidgetLayoutRequest(0, 0, 12, 20)
+                    )
+                ],
+                0
+            );
+
+            using var request = CreatePutRequest(dashboard.DashboardId, body, ownerId);
+            using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(1L, await ReadResponseRevisionAsync(response));
+            var widgets = await ReadSnapshotsAsync(dashboard.DashboardId);
+            var saved = Assert.Single(widgets);
+            Assert.Equal(widgetId, saved.Key);
+            Assert.Equal(first.DatasetId, saved.Value.DatasetId);
+        }
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("foreign")]
-    [InlineData("other-project")]
     public async Task UpdateDashboardWidgets_ShouldRejectWholeMixedRequest_WhenNewWidgetHasUnavailableDataset(
         string scenario)
     {
@@ -1319,7 +1339,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         var unavailableDatasetId = scenario switch
         {
             "foreign" => (await SeedDashboardAsync(Guid.NewGuid())).DatasetId,
-            "other-project" => (await SeedDashboardAsync(userId, "Other widget project")).DatasetId,
             "missing" => Guid.NewGuid(),
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
@@ -1344,7 +1363,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId
@@ -1399,13 +1417,11 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         );
 
         using var firstRequest = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             firstBody,
             userId
         );
         using var secondRequest = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             secondBody,
             userId
@@ -1507,7 +1523,6 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         };
 
         using var request = CreatePutRequest(
-            dashboard.ProjectId,
             dashboard.DashboardId,
             requestBody,
             userId

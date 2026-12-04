@@ -22,7 +22,6 @@ public sealed class DatasetQueryExecutor
 
     public async Task<DatasetQueryExecutionResult> ExecuteAsync(
         Guid datasetId,
-        Guid projectId,
         Guid ownerId,
         string groupByColumn,
         string measureColumn,
@@ -50,9 +49,8 @@ public sealed class DatasetQueryExecutor
             );
         }
 
-        var dataset = await _datasetRepository.GetByIdAndProjectOwnerAsync(
+        var dataset = await _datasetRepository.GetByIdAndOwnerAsync(
             datasetId,
-            projectId,
             ownerId,
             cancellationToken
         );

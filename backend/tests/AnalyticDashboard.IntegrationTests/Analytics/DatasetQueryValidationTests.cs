@@ -39,7 +39,7 @@ public sealed class DatasetQueryValidationTests : IClassFixture<ApiFixture>
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
-            $"/projects/{Guid.NewGuid()}/datasets/{Guid.NewGuid()}/query");
+            $"/datasets/{Guid.NewGuid()}/query");
 
         request.Content = JsonContent.Create(new QueryDatasetRequest(
             "Country",
@@ -73,7 +73,6 @@ public sealed class DatasetQueryValidationTests : IClassFixture<ApiFixture>
         var result = await executor.ExecuteAsync(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            Guid.NewGuid(),
             "Country",
             "Amount",
             (AggregationType)aggregation,
@@ -88,9 +87,9 @@ public sealed class DatasetQueryValidationTests : IClassFixture<ApiFixture>
     public async Task GetWidgetData_ShouldRejectUndefinedStoredAggregation_BeforeReadingDataset()
     {
         var userId = Guid.NewGuid();
-        var project = new Project(userId, "Invalid widget aggregation project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "No ready data");
+        var resourceOwnerId = userId;
+        var dashboard = new Dashboard(resourceOwnerId, "Dashboard");
+        var dataset = new Dataset(resourceOwnerId, "No ready data");
         var widget = new Widget(
             dashboard.Id,
             dataset.Id,
@@ -108,12 +107,12 @@ public sealed class DatasetQueryValidationTests : IClassFixture<ApiFixture>
         );
         await using var scope = _fixture.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        dbContext.AddRange(project, dashboard, dataset, widget);
+        dbContext.AddRange(dashboard, dataset, widget);
         dbContext.Entry(widget).Property(entity => entity.Aggregation).CurrentValue = (AggregationType)999;
         await dbContext.SaveChangesAsync(CancellationToken);
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{project.Id}/dashboards/{dashboard.Id}/widgets/{widget.Id}/data"
+            $"/dashboards/{dashboard.Id}/widgets/{widget.Id}/data"
         );
         request.Headers.Add(TestAuthHandler.UserIdHeader, userId.ToString());
 

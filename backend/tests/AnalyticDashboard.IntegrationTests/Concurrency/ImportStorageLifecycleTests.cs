@@ -1,7 +1,6 @@
 using System.Data.Common;
 
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
@@ -27,12 +26,9 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task LateArtifact_ShouldBeRejected_AfterNamespaceClosureAndCleanup(
-        bool deleteProject,
         bool finishConversionAfterDeletion)
     {
         using var deadline = CreateDeadline();
@@ -83,7 +79,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
                 Assert.Equal(1L, failed.AttemptNumber);
             }
 
-            await DeleteAsync(seed, deleteProject, token);
+            await DeleteAsync(seed, token);
             Assert.True(await ProcessCleanupAsync(token));
             Assert.False(Directory.Exists(datasetDirectory));
             Assert.False(await storage.ExistsAsync(seed.Job.SourceStorageKey, token));
@@ -104,7 +100,6 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
                 Assert.False(await observer.Datasets.AnyAsync(item => item.Id == seed.Dataset.Id, token));
                 Assert.False(await observer.DatasetVersions.AnyAsync(item => item.Id == seed.Version.Id, token));
                 Assert.False(await observer.ImportJobs.AnyAsync(item => item.Id == seed.Job.Id, token));
-                Assert.Equal(!deleteProject, await observer.Projects.AnyAsync(item => item.Id == seed.Project.Id, token));
                 Assert.False(await observer.StorageCleanupJobs.AnyAsync(
                     item => item.DatasetId == seed.Dataset.Id,
                     token
@@ -149,7 +144,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
                 var attempt = Assert.IsType<ImportJobWorkItem>(await repository.ClaimNextPendingAsync(token));
                 Assert.True(await repository.TryFailAsync(attempt, "Invalid CSV.", token));
             }
-            await DeleteAsync(seed, deleteProject: false, token);
+            await DeleteAsync(seed, token);
 
             var fault = new CleanupAcknowledgementFault(commitSucceeded);
             await using (var cleaningContext = CreateContext(fault))
@@ -217,7 +212,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
                 var attempt = Assert.IsType<ImportJobWorkItem>(await repository.ClaimNextPendingAsync(token));
                 Assert.True(await repository.TryFailAsync(attempt, "Invalid CSV.", token));
             }
-            await DeleteAsync(seed, deleteProject: false, token);
+            await DeleteAsync(seed, token);
             var processor = new StorageCleanupProcessor(
                 firstContext,
                 storage,
@@ -258,13 +253,9 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
 
     private async Task<Seed> SeedAsync(CancellationToken cancellationToken)
     {
-        var project = new Project(
-            Guid.NewGuid(),
-            "Import storage lifecycle"
-        );
+        var resourceOwnerId = Guid.NewGuid();
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Lifecycle dataset"
         );
         var version = new DatasetVersion(
@@ -279,45 +270,30 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
         );
 
         await using var context = CreateContext();
-        context.AddRange(project, dataset, version, job);
+        context.AddRange(dataset, version, job);
         await context.SaveChangesAsync(cancellationToken);
         await using var source = new MemoryStream("Country,Amount\nPL,10\nDE,20\n"u8.ToArray());
         await new LocalFileStorage().SaveAsync(job.SourceStorageKey, source, cancellationToken);
 
-        return new Seed(project, dataset, version, job);
+        return new Seed(dataset, version, job);
     }
 
-    private async Task DeleteAsync(Seed seed, bool deleteProject, CancellationToken cancellationToken)
+    private async Task DeleteAsync(Seed seed, CancellationToken cancellationToken)
     {
         await using var context = CreateContext();
         var queue = new StorageCleanupQueue(context);
-        if (deleteProject)
-        {
-            Assert.Equal(
-                ProjectDeletionOutcome.Deleted,
-                await new ProjectDeletionStore(context, queue).DeleteAsync(
-                    seed.Project.Id,
-                    seed.Project.OwnerId,
-                    cancellationToken
-                )
-            );
-        }
-        else
-        {
-            Assert.Equal(
-                DatasetDeletionOutcome.Deleted,
-                await new DatasetDeletionStore(
-                    context,
-                    queue,
-                    new ProjectWriteTransactionFactory(context)
-                ).DeleteAsync(
-                    seed.Dataset.Id,
-                    seed.Project.Id,
-                    seed.Project.OwnerId,
-                    cancellationToken
-                )
-            );
-        }
+        Assert.Equal(
+            DatasetDeletionOutcome.Deleted,
+            await new DatasetDeletionStore(
+                context,
+                queue,
+                new OwnerWriteTransactionFactory(context)
+            ).DeleteAsync(
+                seed.Dataset.Id,
+                seed.Dataset.OwnerId,
+                cancellationToken
+            )
+        );
     }
 
     private async Task<bool> ProcessCleanupAsync(CancellationToken cancellationToken)
@@ -349,7 +325,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
     {
         return new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             options,
             NullLogger<ImportJobRepository>.Instance
         );
@@ -358,7 +334,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
     private async Task CleanupAsync(Seed seed)
     {
         await using var context = CreateContext();
-        await context.Projects.Where(item => item.Id == seed.Project.Id)
+        await context.Datasets.Where(item => item.Id == seed.Dataset.Id)
             .ExecuteDeleteAsync(CancellationToken.None);
         await context.StorageCleanupJobs.Where(item => item.DatasetId == seed.Dataset.Id)
             .ExecuteDeleteAsync(CancellationToken.None);
@@ -375,7 +351,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
         return deadline;
     }
 
-    private sealed record Seed(Project Project, Dataset Dataset, DatasetVersion Version, ImportJob Job);
+    private sealed record Seed(Dataset Dataset, DatasetVersion Version, ImportJob Job);
 
     private sealed class DelayedStorage : IFileStorage
     {

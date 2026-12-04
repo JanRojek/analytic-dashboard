@@ -6,8 +6,6 @@ public abstract record CreateImportSessionResult
 {
     public sealed record Created(ImportSession Session) : CreateImportSessionResult;
 
-    public sealed record ProjectNotFound : CreateImportSessionResult;
-
     public sealed record LimitReached : CreateImportSessionResult;
 
     public sealed record InvalidFile(string Message) : CreateImportSessionResult;

@@ -7,7 +7,6 @@ using System.Text.Json.Serialization;
 using AnalyticDashboard.Api.Contracts.Datasets;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
@@ -38,11 +37,10 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     public async Task UploadAndCancel_ShouldPreserveSourceAndOnlyAllowOwnerToReadOrCancel()
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Import session lifecycle");
+        var resourceOwnerId = ownerId;
         var source = Encoding.UTF8.GetBytes("Name;Amount\r\nAlice;10\r\n");
-        var url = $"/projects/{project.Id}/datasets/import-sessions";
+        var url = $"/datasets/import-sessions";
 
-        await AddProjectsAsync(project);
 
         using var upload = CreateRequest(HttpMethod.Post, $"{url}/csv", ownerId);
         var multipart = new MultipartFormDataContent();
@@ -59,6 +57,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         );
 
         Assert.NotNull(session);
+        Assert.Equal($"/datasets/import-sessions/{session.Id}", uploadResponse.Headers.Location?.ToString());
         Assert.Equal(ImportSessionStatus.Ready, session.Status);
         Assert.Equal(1L, session.Revision);
         Assert.Equal("sales.csv", session.OriginalFileName);
@@ -175,22 +174,20 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task ExpirationAndProjectDeletion_ShouldScheduleCleanupForUnconfirmedSources()
+    public async Task ExpirationAndCancellation_ShouldScheduleCleanupForUnconfirmedSources()
     {
-        var project = new Project(Guid.NewGuid(), "Import session expiration");
+        var resourceOwnerId = Guid.NewGuid();
         var now = DateTime.UtcNow;
 
         var expired = new ImportSession(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "expired.csv",
             4,
             now.AddHours(-2),
             TimeSpan.FromHours(1)
         );
         var active = new ImportSession(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "active.csv",
             4,
             now,
@@ -203,7 +200,6 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
 
-            context.Projects.Add(project);
             context.ImportSessions.AddRange(expired, active);
 
             await context.SaveChangesAsync(CancellationToken);
@@ -227,7 +223,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         {
             var context = deletionScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var deletionStore = deletionScope.ServiceProvider
-                .GetRequiredService<IProjectDeletionStore>();
+                .GetRequiredService<IImportSessionLifecycleStore>();
 
             Assert.False(await context.ImportSessions.AnyAsync(
                 item => item.Id == expired.Id,
@@ -242,13 +238,13 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
                 CancellationToken
             ));
 
-            var outcome = await deletionStore.DeleteAsync(
-                project.Id,
-                project.OwnerId,
+            var outcome = await deletionStore.CancelAsync(
+                active.Id,
+                resourceOwnerId,
                 CancellationToken
             );
 
-            Assert.Equal(ProjectDeletionOutcome.Deleted, outcome);
+            Assert.IsType<CancelImportSessionResult.Cancelled>(outcome);
         }
 
         await ProcessCleanupAsync();
@@ -258,7 +254,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         var verificationStorage = verificationScope.ServiceProvider.GetRequiredService<IFileStorage>();
 
         Assert.False(await verificationContext.ImportSessions.AnyAsync(
-            item => item.ProjectId == project.Id,
+            item => item.OwnerId == resourceOwnerId,
             CancellationToken
         ));
         Assert.False(await verificationStorage.ExistsAsync(expired.SourceStorageKey, CancellationToken));
@@ -266,23 +262,20 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task ConcurrentReservations_ShouldEnforceOwnerLimitAcrossProjects()
+    public async Task ConcurrentReservations_ShouldEnforceOwnerLimit()
     {
         var ownerId = Guid.NewGuid();
-        var firstProject = new Project(ownerId, "First import project");
-        var secondProject = new Project(ownerId, "Second import project");
 
-        await AddProjectsAsync(firstProject, secondProject);
 
         for (var index = 0; index < 4; index++)
         {
-            var result = await ReserveAsync(firstProject);
+            var result = await ReserveAsync(ownerId);
             Assert.IsType<CreateImportSessionResult.Created>(result);
         }
 
         var results = await Task.WhenAll(
-            ReserveAsync(firstProject),
-            ReserveAsync(secondProject)
+            ReserveAsync(ownerId),
+            ReserveAsync(ownerId)
         );
 
         Assert.Single(results.OfType<CreateImportSessionResult.Created>());
@@ -292,48 +285,27 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var activeCount = await context.ImportSessions.CountAsync(
-                session => session.ProjectId == firstProject.Id || session.ProjectId == secondProject.Id,
+                session => session.OwnerId == ownerId,
                 CancellationToken
             );
 
             Assert.Equal(5, activeCount);
         }
 
-        foreach (var project in new[] { firstProject, secondProject })
-        {
-            await using var scope = _fixture.Services.CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<IProjectDeletionStore>();
 
-            Assert.Equal(
-                ProjectDeletionOutcome.Deleted,
-                await store.DeleteAsync(project.Id, ownerId, CancellationToken)
-            );
-        }
-
-        await ProcessCleanupAsync();
     }
 
-    private async Task<CreateImportSessionResult> ReserveAsync(Project project)
+    private async Task<CreateImportSessionResult> ReserveAsync(Guid resourceOwnerId)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IImportSessionLifecycleStore>();
 
         return await store.CreateAsync(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "sales.csv",
             4,
             CancellationToken
         );
-    }
-
-    private async Task AddProjectsAsync(params Project[] projects)
-    {
-        await using var scope = _fixture.Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        context.Projects.AddRange(projects);
-        await context.SaveChangesAsync(CancellationToken);
     }
 
     private async Task ProcessCleanupAsync()

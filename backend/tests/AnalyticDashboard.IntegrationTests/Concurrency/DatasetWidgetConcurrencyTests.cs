@@ -31,9 +31,9 @@ public sealed class DatasetWidgetConcurrencyTests : IClassFixture<ApiFixture>
         var cancellationToken = CancellationToken;
 
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Concurrency project");
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Dashboard");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
+        var resourceOwnerId = ownerId;
+        var dashboard = new Dashboard(resourceOwnerId, "Dashboard");
+        var dataset = new Dataset(resourceOwnerId, "Dataset");
 
         var widget = new Widget(
             dashboard.Id,
@@ -51,7 +51,7 @@ public sealed class DatasetWidgetConcurrencyTests : IClassFixture<ApiFixture>
             var context = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            context.AddRange(project, dashboard, dataset, widget);
+            context.AddRange(dashboard, dataset, widget);
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -86,7 +86,6 @@ public sealed class DatasetWidgetConcurrencyTests : IClassFixture<ApiFixture>
 
             return await deletionStore.DeleteAsync(
                 dataset.Id,
-                project.Id,
                 ownerId,
                 cancellationToken
             );
@@ -98,7 +97,7 @@ public sealed class DatasetWidgetConcurrencyTests : IClassFixture<ApiFixture>
 
             using var putRequest = new HttpRequestMessage(
                 HttpMethod.Put,
-                $"/projects/{project.Id}/dashboards/{dashboard.Id}/widgets");
+                $"/dashboards/{dashboard.Id}/widgets");
 
             putRequest.Content = JsonContent.Create(requestBody);
 

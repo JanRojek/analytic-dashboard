@@ -4,7 +4,6 @@ public abstract record GetDashboardByIdResult
 {
     public sealed record Found(
         Guid Id,
-        Guid ProjectId,
         string Name,
         long Revision,
         DateTime CreatedAtUtc

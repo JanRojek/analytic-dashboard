@@ -225,11 +225,10 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             clock.Advance(TimeSpan.FromSeconds(20));
             await monitor.HeartbeatUpdates.Reader.ReadAsync(cancellationToken);
             await monitor.HeartbeatUpdates.Reader.ReadAsync(cancellationToken);
-            foreach (var project in seed.Projects)
+            foreach (var dataset in seed.Datasets)
             {
-                await using var barrier = await new ProjectWriteTransactionFactory(context).BeginAsync(
-                    project.Id,
-                    project.OwnerId,
+                await using var barrier = await new OwnerWriteTransactionFactory(context).BeginAsync(
+                    dataset.OwnerId,
                     cancellationToken
                 );
                 Assert.NotNull(barrier);
@@ -380,7 +379,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
     {
         using var deadline = CreateDeadline();
         var cancellationToken = deadline.Token;
-        var seed = new Seed([], [], [], []);
+        var seed = new Seed([], [], []);
         var monitor = new ImportMonitor(seed);
         var clock = new ManualClock();
         await using var provider = CreateProvider(monitor, clock, 2);
@@ -429,7 +428,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
     {
         return new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             Options.Create(new ImportJobOptions()),
             NullLogger<ImportJobRepository>.Instance
         );
@@ -461,7 +460,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
         services.AddSingleton(Options.Create(new ImportJobOptions { MaxConcurrentImports = limit }));
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
-        services.AddScoped<IProjectWriteTransactionFactory, ProjectWriteTransactionFactory>();
+        services.AddScoped<IOwnerWriteTransactionFactory, OwnerWriteTransactionFactory>();
         services.AddScoped<IImportJobRepository, ImportJobRepository>();
         services.AddScoped<IFileStorage>(provider => new ObservedStorage(
             Storage,
@@ -491,20 +490,14 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
 
     private async Task<Seed> SeedAsync(Guid[] owners, CancellationToken cancellationToken)
     {
-        var projects = new List<Project>();
         var datasets = new List<Dataset>();
         var versions = new List<DatasetVersion>();
         var jobs = new List<ImportJob>();
         await using var context = CreateContext();
         for (var index = 0; index < owners.Length; index++)
         {
-            var project = new Project(
-                owners[index],
-                $"Parallel project {index}"
-            );
             var dataset = new Dataset(
-                project.Id,
-                project.OwnerId,
+                owners[index],
                 "Parallel dataset"
             );
             var version = new DatasetVersion(
@@ -517,10 +510,9 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
                 "source.csv",
                 $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"
             );
-            context.AddRange(project, dataset, version, job);
+            context.AddRange(dataset, version, job);
             context.Entry(job).Property(item => item.CreatedAtUtc).CurrentValue =
                 new DateTime(2026, 1, 1, 0, index, 0, DateTimeKind.Utc);
-            projects.Add(project);
             datasets.Add(dataset);
             versions.Add(version);
             jobs.Add(job);
@@ -528,7 +520,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             await Storage.SaveAsync(job.SourceStorageKey, source, cancellationToken);
         }
         await context.SaveChangesAsync(cancellationToken);
-        return new Seed(projects, datasets, versions, jobs);
+        return new Seed(datasets, versions, jobs);
     }
 
     private async Task<ImportJob> ReadJobAsync(Guid id, CancellationToken cancellationToken)
@@ -544,9 +536,8 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             from job in context.ImportJobs
             join version in context.DatasetVersions on job.DatasetVersionId equals version.Id
             join dataset in context.Datasets on version.DatasetId equals dataset.Id
-            join project in context.Projects on dataset.ProjectId equals project.Id
             where job.Status == ImportJobStatus.Running
-            select project.OwnerId
+            select dataset.OwnerId
         ).ToListAsync(cancellationToken);
         Assert.All(owners.GroupBy(owner => owner), group => Assert.Single(group));
     }
@@ -554,8 +545,8 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
     private async Task CleanupAsync(Seed seed)
     {
         await using var context = CreateContext();
-        var ids = seed.Projects.Select(project => project.Id).ToArray();
-        await context.Projects.Where(project => ids.Contains(project.Id)).ExecuteDeleteAsync(CancellationToken.None);
+        var ids = seed.Datasets.Select(dataset => dataset.Id).ToArray();
+        await context.Datasets.Where(dataset => ids.Contains(dataset.Id)).ExecuteDeleteAsync(CancellationToken.None);
         foreach (var dataset in seed.Datasets)
         {
             await Storage.DeleteDirectoryAsync($"datasets/{dataset.Id:N}", CancellationToken.None);
@@ -563,7 +554,6 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
     }
 
     private sealed record Seed(
-        IReadOnlyList<Project> Projects,
         IReadOnlyList<Dataset> Datasets,
         IReadOnlyList<DatasetVersion> Versions,
         IReadOnlyList<ImportJob> Jobs

@@ -23,12 +23,11 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateRequest(
-        Guid projectId,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{projectId}/datasets/summary"
+            $"/datasets/summary"
         );
 
         if (userId.HasValue)
@@ -43,10 +42,9 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task<GetDatasetsSummaryResponse> GetSummaryAsync(
-        Guid projectId,
         Guid userId)
     {
-        using var request = CreateRequest(projectId, userId);
+        using var request = CreateRequest(userId);
         using var response = await _fixture.Client.SendAsync(
             request,
             CancellationToken
@@ -63,16 +61,12 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task SeedAsync(
-        IReadOnlyCollection<Project> projects,
         IReadOnlyCollection<Dataset> datasets)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
 
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
-
-        dbContext.Projects.AddRange(projects);
-        await dbContext.SaveChangesAsync(CancellationToken);
 
         dbContext.Datasets.AddRange(datasets);
         await dbContext.SaveChangesAsync(CancellationToken);
@@ -107,14 +101,12 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Summary_ShouldReturnZeros_WhenProjectIsEmpty()
+    public async Task Summary_ShouldReturnZeros_WhenOwnerHasNoDatasets()
     {
         var userId = Guid.NewGuid();
-        var project = new Project(userId, "Empty project");
 
-        await SeedAsync([project], []);
 
-        var summary = await GetSummaryAsync(project.Id, userId);
+        var summary = await GetSummaryAsync(userId);
 
         Assert.Equal(0, summary.TotalCount);
         Assert.Equal(0, summary.ReadyCount);
@@ -126,22 +118,19 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(userId, "Summary project");
-        var otherProject = new Project(userId, "Other project");
-        var foreignProject = new Project(Guid.NewGuid(), "Foreign project");
+        var foreignOwnerId = Guid.NewGuid();
 
-        var readyA = new Dataset(project.Id, project.OwnerId, "Ready A");
-        var readyB = new Dataset(project.Id, project.OwnerId, "Ready B");
-        var pending = new Dataset(project.Id, project.OwnerId, "Pending");
-        var failed = new Dataset(project.Id, project.OwnerId, "Failed");
-        var importingNewVersion = new Dataset(project.Id, project.OwnerId, "New version");
-        var withoutVersion = new Dataset(project.Id, project.OwnerId, "No version");
+        var readyA = new Dataset(userId, "Ready A");
+        var readyB = new Dataset(userId, "Ready B");
+        var pending = new Dataset(userId, "Pending");
+        var failed = new Dataset(userId, "Failed");
+        var importingNewVersion = new Dataset(userId, "New version");
+        var withoutVersion = new Dataset(userId, "No version");
 
-        var otherDataset = new Dataset(otherProject.Id, otherProject.OwnerId, "Other");
-        var foreignDataset = new Dataset(foreignProject.Id, foreignProject.OwnerId, "Foreign");
+        var otherDataset = new Dataset(userId, "Other");
+        var foreignDataset = new Dataset(foreignOwnerId, "Foreign");
 
         await SeedAsync(
-            [project, otherProject, foreignProject],
             [
                 readyA,
                 readyB,
@@ -208,23 +197,22 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
             (foreignDataset, foreignVersion)
         );
 
-        var summary = await GetSummaryAsync(project.Id, userId);
+        var summary = await GetSummaryAsync(userId);
 
-        Assert.Equal(6, summary.TotalCount);
-        Assert.Equal(2, summary.ReadyCount);
-        Assert.Equal(200L, summary.TotalRows);
+        Assert.Equal(7, summary.TotalCount);
+        Assert.Equal(3, summary.ReadyCount);
+        Assert.Equal(700L, summary.TotalRows);
     }
 
     [Fact]
     public async Task Summary_ShouldUseLongForTotalRows()
     {
         var userId = Guid.NewGuid();
-        var project = new Project(userId, "Large datasets");
 
-        var first = new Dataset(project.Id, project.OwnerId, "First");
-        var second = new Dataset(project.Id, project.OwnerId, "Second");
+        var first = new Dataset(userId, "First");
+        var second = new Dataset(userId, "Second");
 
-        await SeedAsync([project], [first, second]);
+        await SeedAsync([first, second]);
 
         var firstVersion = new DatasetVersion(first.Id, 1, "first.csv");
         firstVersion.MarkReady("tests/first.parquet", 1_600_000_000, 2);
@@ -238,7 +226,7 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
             (second, secondVersion)
         );
 
-        var summary = await GetSummaryAsync(project.Id, userId);
+        var summary = await GetSummaryAsync(userId);
 
         Assert.Equal(2, summary.TotalCount);
         Assert.Equal(2, summary.ReadyCount);
@@ -246,48 +234,9 @@ public sealed class GetDatasetsSummaryEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Summary_ShouldReturnNotFound_WhenProjectDoesNotExist()
-    {
-        using var request = CreateRequest(
-            Guid.NewGuid(),
-            Guid.NewGuid()
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Summary_ShouldReturnNotFound_WhenProjectIsNotOwned()
-    {
-        var project = new Project(
-            TestAuthHandler.User2Id,
-            "Foreign project"
-        );
-
-        await SeedAsync([project], []);
-
-        using var request = CreateRequest(
-            project.Id,
-            TestAuthHandler.User1Id
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
     public async Task Summary_ShouldReturnUnauthorized_WhenNotAuthenticated()
     {
-        using var request = CreateRequest(Guid.NewGuid());
+        using var request = CreateRequest();
 
         using var response = await _fixture.Client.SendAsync(
             request,

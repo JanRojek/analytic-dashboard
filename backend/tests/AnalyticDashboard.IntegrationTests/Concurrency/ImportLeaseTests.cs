@@ -817,7 +817,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
     {
         return new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             Options.Create(new ImportJobOptions()),
             NullLogger<ImportJobRepository>.Instance
         );
@@ -832,13 +832,9 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
 
     private async Task<Seed> SeedAsync(CancellationToken cancellationToken)
     {
-        var project = new Project(
-            Guid.NewGuid(),
-            "Lease project"
-        );
+        var resourceOwnerId = Guid.NewGuid();
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Lease dataset"
         );
         var version = new DatasetVersion(
@@ -852,11 +848,11 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
             $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"
         );
         await using var context = CreateContext();
-        context.AddRange(project, dataset, version, job);
+        context.AddRange(dataset, version, job);
         await context.SaveChangesAsync(cancellationToken);
         await using var source = new MemoryStream("Country,Amount\nPL,10\nDE,20\n"u8.ToArray());
         await Storage.SaveAsync(job.SourceStorageKey, source, cancellationToken);
-        return new Seed(project, dataset, version, job);
+        return new Seed(dataset, version, job);
     }
 
     private async Task ExpireAsync(Seed seed, CancellationToken cancellationToken)
@@ -900,7 +896,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
     private async Task CleanupAsync(Seed seed)
     {
         await using var context = CreateContext();
-        await context.Projects.Where(project => project.Id == seed.Project.Id).ExecuteDeleteAsync(CancellationToken.None);
+        await context.Datasets.Where(dataset => dataset.Id == seed.Dataset.Id).ExecuteDeleteAsync(CancellationToken.None);
         await Storage.DeleteDirectoryAsync($"datasets/{seed.Dataset.Id:N}", CancellationToken.None);
     }
 
@@ -915,7 +911,6 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
     }
 
     private sealed record Seed(
-        Project Project,
         Dataset Dataset,
         DatasetVersion Version,
         ImportJob Job
@@ -933,7 +928,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         services.AddSingleton<TimeProvider>(timeProvider);
         services.AddSingleton(storage);
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
-        services.AddScoped<IProjectWriteTransactionFactory, ProjectWriteTransactionFactory>();
+        services.AddScoped<IOwnerWriteTransactionFactory, OwnerWriteTransactionFactory>();
         services.AddScoped<IImportJobRepository, ImportJobRepository>();
         services.AddScoped<DuckDbCsvImporter>();
         services.AddScoped<ImportJobProcessor>();
@@ -943,9 +938,8 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
     private async Task WaitForHeartbeatTransactionAsync(Seed seed, CancellationToken cancellationToken)
     {
         await using var context = CreateContext();
-        await using var transaction = await new ProjectWriteTransactionFactory(context).BeginAsync(
-            seed.Project.Id,
-            seed.Project.OwnerId,
+        await using var transaction = await new OwnerWriteTransactionFactory(context).BeginAsync(
+            seed.Dataset.OwnerId,
             cancellationToken
         );
         Assert.NotNull(transaction);

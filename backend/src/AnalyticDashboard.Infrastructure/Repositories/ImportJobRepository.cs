@@ -14,13 +14,13 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 public sealed class ImportJobRepository : IImportJobRepository
 {
     private readonly AppDbContext _dbContext;
-    private readonly IProjectWriteTransactionFactory _transactionFactory;
+    private readonly IOwnerWriteTransactionFactory _transactionFactory;
     private readonly ImportJobOptions _options;
     private readonly ILogger<ImportJobRepository> _logger;
 
     public ImportJobRepository(
         AppDbContext dbContext,
-        IProjectWriteTransactionFactory transactionFactory,
+        IOwnerWriteTransactionFactory transactionFactory,
         IOptions<ImportJobOptions> options,
         ILogger<ImportJobRepository> logger)
     {
@@ -75,12 +75,11 @@ public sealed class ImportJobRepository : IImportJobRepository
 
             var claimedJobs = await _dbContext.ImportJobs
                 .FromSqlInterpolated($"""
-                    WITH candidate_project AS MATERIALIZED (
-                        SELECT project."Id"
+                    WITH candidate_job AS MATERIALIZED (
+                        SELECT pending_job."Id"
                         FROM import_jobs AS pending_job
                         JOIN dataset_versions AS version ON version."Id" = pending_job."DatasetVersionId"
                         JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
-                        JOIN projects AS project ON project."Id" = dataset."ProjectId"
                         WHERE pending_job."Status" = {ImportJobStatus.Pending.ToString()}
                           AND pending_job."AttemptNumber" < {_options.MaxAttempts}
                           AND dataset."OwnerId" = {ownerId}
@@ -92,18 +91,6 @@ public sealed class ImportJobRepository : IImportJobRepository
                               WHERE running_job."Status" = {ImportJobStatus.Running.ToString()}
                                 AND running_dataset."OwnerId" = {ownerId}
                           )
-                        ORDER BY pending_job."CreatedAtUtc", pending_job."Id"
-                        LIMIT 1
-                        FOR NO KEY UPDATE OF project SKIP LOCKED
-                    ),
-                    candidate_job AS MATERIALIZED (
-                        SELECT pending_job."Id"
-                        FROM import_jobs AS pending_job
-                        JOIN dataset_versions AS version ON version."Id" = pending_job."DatasetVersionId"
-                        JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
-                        JOIN candidate_project AS project ON project."Id" = dataset."ProjectId"
-                        WHERE pending_job."Status" = {ImportJobStatus.Pending.ToString()}
-                          AND pending_job."AttemptNumber" < {_options.MaxAttempts}
                         ORDER BY pending_job."CreatedAtUtc", pending_job."Id"
                         LIMIT 1
                         FOR UPDATE OF pending_job SKIP LOCKED
@@ -169,15 +156,9 @@ public sealed class ImportJobRepository : IImportJobRepository
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            workItem.Dataset.ProjectId,
             workItem.Dataset.OwnerId,
             cancellationToken
         );
-
-        if (transaction is null)
-        {
-            return ImportJobCompletionOutcome.OwnershipLost;
-        }
 
         var job = await GetOwnedRunningJobAsync(workItem, cancellationToken);
         if (job is null)
@@ -276,15 +257,9 @@ public sealed class ImportJobRepository : IImportJobRepository
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            workItem.Dataset.ProjectId,
             workItem.Dataset.OwnerId,
             cancellationToken
         );
-
-        if (transaction is null)
-        {
-            return false;
-        }
 
         var job = await GetOwnedRunningJobAsync(workItem, cancellationToken);
         if (job is null)
@@ -351,15 +326,9 @@ public sealed class ImportJobRepository : IImportJobRepository
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            workItem.Dataset.ProjectId,
             workItem.Dataset.OwnerId,
             cancellationToken
         );
-
-        if (transaction is null)
-        {
-            return false;
-        }
 
         var changed = await _dbContext.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE import_jobs
@@ -380,15 +349,9 @@ public sealed class ImportJobRepository : IImportJobRepository
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            workItem.Dataset.ProjectId,
             workItem.Dataset.OwnerId,
             cancellationToken
         );
-
-        if (transaction is null)
-        {
-            return false;
-        }
 
         var changed = await _dbContext.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE import_jobs
@@ -456,31 +419,16 @@ public sealed class ImportJobRepository : IImportJobRepository
 
         var recovered = await _dbContext.ImportJobs
             .FromSqlInterpolated($"""
-                WITH candidate_project AS MATERIALIZED (
-                    SELECT project."Id"
+                WITH candidate_job AS MATERIALIZED (
+                    SELECT expired_job."Id"
                     FROM import_jobs AS expired_job
                     JOIN dataset_versions AS version ON version."Id" = expired_job."DatasetVersionId"
                     JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
-                    JOIN projects AS project ON project."Id" = dataset."ProjectId"
                     WHERE dataset."OwnerId" = {ownerId}
                       AND ((expired_job."Status" = {ImportJobStatus.Running.ToString()}
                             AND (expired_job."LeaseExpiresAtUtc" IS NULL OR expired_job."LeaseExpiresAtUtc" <= clock_timestamp()))
                            OR (expired_job."Status" = {ImportJobStatus.Pending.ToString()}
                                AND expired_job."AttemptNumber" >= {_options.MaxAttempts}))
-                    ORDER BY expired_job."LeaseExpiresAtUtc" NULLS FIRST, expired_job."Id"
-                    LIMIT 1
-                    FOR NO KEY UPDATE OF project SKIP LOCKED
-                ),
-                candidate_job AS MATERIALIZED (
-                    SELECT expired_job."Id"
-                    FROM import_jobs AS expired_job
-                    JOIN dataset_versions AS version ON version."Id" = expired_job."DatasetVersionId"
-                    JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
-                    JOIN candidate_project AS project ON project."Id" = dataset."ProjectId"
-                    WHERE (expired_job."Status" = {ImportJobStatus.Running.ToString()}
-                           AND (expired_job."LeaseExpiresAtUtc" IS NULL OR expired_job."LeaseExpiresAtUtc" <= clock_timestamp()))
-                       OR (expired_job."Status" = {ImportJobStatus.Pending.ToString()}
-                           AND expired_job."AttemptNumber" >= {_options.MaxAttempts})
                     ORDER BY expired_job."LeaseExpiresAtUtc" NULLS FIRST, expired_job."Id"
                     LIMIT 1
                     FOR UPDATE OF expired_job SKIP LOCKED

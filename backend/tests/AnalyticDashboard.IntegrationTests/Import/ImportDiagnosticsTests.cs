@@ -45,13 +45,9 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         using var scope = _fixture.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
-        var project = new Project(
-            Guid.NewGuid(),
-            "Import diagnostics"
-        );
+        var resourceOwnerId = Guid.NewGuid();
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Private dataset"
         );
         var version = new DatasetVersion(
@@ -64,7 +60,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             version.OriginalFileName,
             $"datasets/{dataset.Id:N}/private-person@example.com/source.csv"
         );
-        context.AddRange(project, dataset, version, job);
+        context.AddRange(dataset, version, job);
         await context.SaveChangesAsync(token);
 
         var logs = new CapturingLogger<ImportJobProcessor>();
@@ -72,7 +68,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         var options = scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>();
         var repository = new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             options,
             repositoryLogs
         );
@@ -210,7 +206,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await context.Projects.Where(item => item.Id == project.Id).ExecuteDeleteAsync(CancellationToken.None);
+            await context.Datasets.Where(item => item.OwnerId == resourceOwnerId).ExecuteDeleteAsync(CancellationToken.None);
             await storage.DeleteDirectoryAsync($"datasets/{dataset.Id:N}", CancellationToken.None);
         }
     }
@@ -226,13 +222,9 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         var token = TestContext.Current.CancellationToken;
         using var scope = _fixture.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var project = new Project(
-            Guid.NewGuid(),
-            "Recovery diagnostics"
-        );
+        var resourceOwnerId = Guid.NewGuid();
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Recovery dataset"
         );
         var version = new DatasetVersion(
@@ -245,7 +237,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             version.OriginalFileName,
             $"datasets/{dataset.Id:N}/source.csv"
         );
-        context.AddRange(project, dataset, version, job);
+        context.AddRange(dataset, version, job);
         context.Entry(job).Property(item => item.Status).CurrentValue = ImportJobStatus.Running;
         context.Entry(job).Property(item => item.AttemptNumber).CurrentValue = attempt;
         context.Entry(job).Property(item => item.StartedAtUtc).CurrentValue = DateTime.UtcNow;
@@ -254,7 +246,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         var logs = new CapturingLogger<ImportJobRepository>();
         var repository = new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
             logs
         );
@@ -277,7 +269,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await context.Projects.Where(item => item.Id == project.Id).ExecuteDeleteAsync(CancellationToken.None);
+            await context.Datasets.Where(item => item.OwnerId == resourceOwnerId).ExecuteDeleteAsync(CancellationToken.None);
         }
     }
 

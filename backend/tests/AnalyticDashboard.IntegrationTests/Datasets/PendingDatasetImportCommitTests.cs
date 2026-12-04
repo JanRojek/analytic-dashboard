@@ -34,7 +34,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
     {
         using var deadline = CreateDeadline();
         using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-        var project = await SeedProjectAsync(deadline.Token);
+        var resourceOwnerId = Guid.NewGuid();
         var fault = new CreationFault(
             beforeCommit: false,
             cancelAfterCommit: cancelAfterCommit ? requestCancellation : null
@@ -51,8 +51,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         {
             var result = await handler.HandleAsync(
                 new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     source,
                     "source.csv"
                 ),
@@ -70,7 +69,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 Assert.Single(verification.ContextIds)
             );
             Assert.Equal(cancelAfterCommit, requestCancellation.IsCancellationRequested);
-            var job = await AssertMetadataAsync(project, storage, expectedCount: 1, deadline.Token);
+            var job = await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 1, deadline.Token);
             Assert.NotNull(job);
             Assert.Equal(accepted.ImportJobId, job.Id);
             Assert.Equal(accepted.DatasetVersionId, job.DatasetVersionId);
@@ -80,11 +79,11 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
 
             await ProcessAndAssertReadyAsync(accepted, deadline.Token);
             Assert.True(await storage.ExistsAsync(storage.SavedKey!, deadline.Token));
-            await AssertMetadataAsync(project, storage, expectedCount: 1, deadline.Token);
+            await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 1, deadline.Token);
         }
         finally
         {
-            await CleanupAsync(project, storage);
+            await CleanupAsync(resourceOwnerId, storage);
         }
     }
 
@@ -92,7 +91,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
     public async Task Creation_ShouldRetainCommittedSource_WhenFreshVerificationIsUnavailable()
     {
         using var deadline = CreateDeadline();
-        var project = await SeedProjectAsync(deadline.Token);
+        var resourceOwnerId = Guid.NewGuid();
         var fault = new CreationFault(beforeCommit: false);
         var saves = new SaveObservation();
         var verification = new VerificationObservation { Unavailable = true };
@@ -106,8 +105,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         {
             var exception = await Assert.ThrowsAsync<IOException>(() => handler.HandleAsync(
                 new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     source,
                     "source.csv"
                 ),
@@ -120,7 +118,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
             Assert.Equal(1, saves.SavedCalls);
             Assert.Single(verification.ContextIds);
             Assert.Equal(0, storage.DeleteCalls);
-            var job = await AssertMetadataAsync(project, storage, expectedCount: 1, deadline.Token);
+            var job = await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 1, deadline.Token);
             Assert.NotNull(job);
             await AssertSourceAsync(storage, deadline.Token);
 
@@ -132,11 +130,11 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 ),
                 deadline.Token
             );
-            await AssertMetadataAsync(project, storage, expectedCount: 1, deadline.Token);
+            await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 1, deadline.Token);
         }
         finally
         {
-            await CleanupAsync(project, storage);
+            await CleanupAsync(resourceOwnerId, storage);
         }
     }
 
@@ -144,7 +142,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
     public async Task Creation_ShouldRetainSource_WhenNegativeVerificationPrecedesActualCommit()
     {
         using var deadline = CreateDeadline();
-        var project = await SeedProjectAsync(deadline.Token);
+        var resourceOwnerId = Guid.NewGuid();
         var fault = new CreationFault(beforeCommit: true);
         var saves = new SaveObservation();
         var lateCommits = 0;
@@ -167,8 +165,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         {
             var exception = await Assert.ThrowsAsync<IOException>(() => handler.HandleAsync(
                 new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     source,
                     "source.csv"
                 ),
@@ -181,7 +178,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
             Assert.Equal(1, saves.SavedCalls);
             Assert.Single(verification.ContextIds);
             Assert.Equal(0, storage.DeleteCalls);
-            var job = await AssertMetadataAsync(project, storage, expectedCount: 1, deadline.Token);
+            var job = await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 1, deadline.Token);
             Assert.NotNull(job);
             await AssertSourceAsync(storage, deadline.Token);
             await ProcessAndAssertReadyAsync(
@@ -195,7 +192,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await CleanupAsync(project, storage);
+            await CleanupAsync(resourceOwnerId, storage);
         }
     }
 
@@ -207,7 +204,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
     {
         using var deadline = CreateDeadline();
         using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-        var project = await SeedProjectAsync(deadline.Token);
+        var resourceOwnerId = Guid.NewGuid();
         var transactions = new CreationFault();
         var saves = new SaveObservation(
             failAfterSave: true,
@@ -224,8 +221,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         {
             var exception = await Record.ExceptionAsync(() => handler.HandleAsync(
                 new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     source,
                     "source.csv"
                 ),
@@ -240,62 +236,11 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
             Assert.Empty(verification.ContextIds);
             Assert.Equal(1, storage.DeleteCalls);
             Assert.False(await storage.ExistsAsync(storage.SavedKey!, deadline.Token));
-            await AssertMetadataAsync(project, storage, expectedCount: 0, deadline.Token);
+            await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 0, deadline.Token);
         }
         finally
         {
-            await CleanupAsync(project, storage);
-        }
-    }
-
-    [Fact]
-    public async Task Creation_ShouldRollbackOnActualForeignKeyViolation_AfterProjectDeletion()
-    {
-        using var deadline = CreateDeadline();
-        var project = await SeedProjectAsync(deadline.Token);
-        var transactions = new CreationFault();
-        var verification = new VerificationObservation();
-        await using var verificationServices = CreateVerificationServices(verification);
-        await using var context = CreateContext(transactions);
-        var storage = new ObservedStorage
-        {
-            AfterSave = async token =>
-            {
-                await using var deletingContext = CreateContext();
-                Assert.Equal(1, await deletingContext.Projects
-                    .Where(item => item.Id == project.Id)
-                    .ExecuteDeleteAsync(token));
-            }
-        };
-        var handler = CreateHandler(context, verificationServices, storage);
-        await using var source = new MemoryStream("Country,Amount\nPL,10\nDE,20\n"u8.ToArray());
-
-        try
-        {
-            var exception = await Assert.ThrowsAsync<DbUpdateException>(() => handler.HandleAsync(
-                new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
-                    source,
-                    "source.csv"
-                ),
-                deadline.Token
-            ));
-
-            Assert.Equal(
-                PostgresErrorCodes.ForeignKeyViolation,
-                Assert.IsType<PostgresException>(exception.InnerException).SqlState
-            );
-            Assert.Equal(0, transactions.CommitAttempts);
-            Assert.Equal(1, transactions.RolledBack);
-            Assert.Empty(verification.ContextIds);
-            Assert.Equal(1, storage.DeleteCalls);
-            Assert.False(await storage.ExistsAsync(storage.SavedKey!, deadline.Token));
-            await AssertMetadataAsync(project, storage, expectedCount: 0, deadline.Token);
-        }
-        finally
-        {
-            await CleanupAsync(project, storage);
+            await CleanupAsync(resourceOwnerId, storage);
         }
     }
 
@@ -303,7 +248,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
     public async Task Creation_ShouldRetainSource_WhenRollbackAcknowledgementIsLost()
     {
         using var deadline = CreateDeadline();
-        var project = await SeedProjectAsync(deadline.Token);
+        var resourceOwnerId = Guid.NewGuid();
         var transactions = new CreationFault { LoseRollbackAcknowledgement = true };
         var saves = new SaveObservation(failAfterSave: true);
         var verification = new VerificationObservation();
@@ -317,8 +262,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         {
             var exception = await Assert.ThrowsAsync<IOException>(() => handler.HandleAsync(
                 new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     source,
                     "source.csv"
                 ),
@@ -329,12 +273,12 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
             Assert.Equal(1, transactions.RolledBack);
             Assert.Single(verification.ContextIds);
             Assert.Equal(0, storage.DeleteCalls);
-            await AssertMetadataAsync(project, storage, expectedCount: 0, deadline.Token);
+            await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 0, deadline.Token);
             await AssertSourceAsync(storage, deadline.Token);
         }
         finally
         {
-            await CleanupAsync(project, storage);
+            await CleanupAsync(resourceOwnerId, storage);
         }
     }
 
@@ -342,7 +286,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
     public async Task Creation_ShouldNotDeleteAnExistingArtifact_WhenSourceCreationFails()
     {
         using var deadline = CreateDeadline();
-        var project = await SeedProjectAsync(deadline.Token);
+        var resourceOwnerId = Guid.NewGuid();
         var saves = new SaveObservation();
         var verification = new VerificationObservation();
         await using var verificationServices = CreateVerificationServices(verification);
@@ -355,8 +299,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         {
             await Assert.ThrowsAsync<IOException>(() => handler.HandleAsync(
                 new ImportCsvDatasetCommand(
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     source,
                     "source.csv"
                 ),
@@ -366,14 +309,14 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
             Assert.Equal(0, saves.SavedCalls);
             Assert.Empty(verification.ContextIds);
             Assert.Equal(0, storage.DeleteCalls);
-            await AssertMetadataAsync(project, storage, expectedCount: 0, deadline.Token);
+            await AssertMetadataAsync(resourceOwnerId, storage, expectedCount: 0, deadline.Token);
             await using var existing = await storage.OpenReadAsync(storage.SavedKey!, deadline.Token);
             using var reader = new StreamReader(existing);
             Assert.Equal("existing artifact", await reader.ReadToEndAsync(deadline.Token));
         }
         finally
         {
-            await CleanupAsync(project, storage);
+            await CleanupAsync(resourceOwnerId, storage);
         }
     }
 
@@ -383,7 +326,6 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         IFileStorage storage)
     {
         return new ImportCsvDatasetHandler(
-            new ProjectRepository(context),
             new PendingDatasetImportRepository(
                 context,
                 verificationServices.GetRequiredService<IServiceScopeFactory>(),
@@ -417,20 +359,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         return services.BuildServiceProvider();
     }
 
-    private async Task<Project> SeedProjectAsync(CancellationToken cancellationToken)
-    {
-        var project = new Project(
-            Guid.NewGuid(),
-            "Pending import commit"
-        );
-        await using var context = CreateContext();
-        context.Projects.Add(project);
-        await context.SaveChangesAsync(cancellationToken);
-        return project;
-    }
-
     private async Task<ImportJob?> AssertMetadataAsync(
-        Project project,
+        Guid resourceOwnerId,
         ObservedStorage storage,
         int expectedCount,
         CancellationToken cancellationToken)
@@ -438,7 +368,7 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         await using var context = CreateContext();
         var datasetId = SourceDatasetId(storage);
         Assert.Equal(expectedCount, await context.Datasets.CountAsync(
-            item => item.Id == datasetId && item.ProjectId == project.Id,
+            item => item.Id == datasetId && item.OwnerId == resourceOwnerId,
             cancellationToken
         ));
         Assert.Equal(expectedCount, await context.DatasetVersions.CountAsync(
@@ -503,10 +433,10 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
             .ExistsAsync(version.StorageKey, cancellationToken));
     }
 
-    private async Task CleanupAsync(Project project, ObservedStorage storage)
+    private async Task CleanupAsync(Guid resourceOwnerId, ObservedStorage storage)
     {
         await using var context = CreateContext();
-        await context.Projects.Where(item => item.Id == project.Id)
+        await context.Datasets.Where(item => item.OwnerId == resourceOwnerId)
             .ExecuteDeleteAsync(CancellationToken.None);
         if (storage.SavedKey is not null)
         {
@@ -669,7 +599,6 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
         public int SaveCalls { get; private set; }
         public int DeleteCalls { get; private set; }
         public bool SimulateCollision { get; init; }
-        public Func<CancellationToken, Task>? AfterSave { get; init; }
 
         public async Task SaveAsync(string storageKey, Stream content, CancellationToken cancellationToken)
         {
@@ -681,10 +610,6 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 await _inner.SaveAsync(storageKey, existing, cancellationToken);
             }
             await _inner.SaveAsync(storageKey, content, cancellationToken);
-            if (AfterSave is not null)
-            {
-                await AfterSave(cancellationToken);
-            }
         }
 
         public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken) =>

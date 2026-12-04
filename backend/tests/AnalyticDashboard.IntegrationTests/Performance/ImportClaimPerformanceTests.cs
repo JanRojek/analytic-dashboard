@@ -44,12 +44,8 @@ public sealed class ImportClaimPerformanceTests : IClassFixture<ApiFixture>
             .Options;
         await using var setup = new AppDbContext(options);
         await setup.Database.ExecuteSqlRawAsync("""
-            INSERT INTO projects ("Id", "OwnerId", "Name", "CreatedAtUtc")
-            SELECT md5('plan-project-' || n)::uuid, md5('plan-owner-' || n)::uuid,
-                   'Claim plan project ' || n, timestamptz '2026-01-01'
-            FROM generate_series(1, 500) AS n;
-            INSERT INTO datasets ("Id", "ProjectId", "OwnerId", "Name", "CreatedAtUtc")
-            SELECT md5('plan-dataset-' || n)::uuid, md5('plan-project-' || n)::uuid,
+            INSERT INTO datasets ("Id", "OwnerId", "Name", "CreatedAtUtc")
+            SELECT md5('plan-dataset-' || n)::uuid,
                    md5('plan-owner-' || n)::uuid, 'Claim plan dataset', timestamptz '2026-01-01'
             FROM generate_series(1, 500) AS n;
             INSERT INTO dataset_versions
@@ -104,7 +100,7 @@ public sealed class ImportClaimPerformanceTests : IClassFixture<ApiFixture>
                     """, cancellationToken);
             }
             await setup.Database.ExecuteSqlRawAsync(
-                "ANALYZE projects; ANALYZE datasets; ANALYZE dataset_versions; ANALYZE import_jobs;",
+                "ANALYZE datasets; ANALYZE dataset_versions; ANALYZE import_jobs;",
                 cancellationToken
             );
 
@@ -115,7 +111,7 @@ public sealed class ImportClaimPerformanceTests : IClassFixture<ApiFixture>
                 await using var context = new AppDbContext(options);
                 var repository = new ImportJobRepository(
                     context,
-                    new ProjectWriteTransactionFactory(context),
+                    new OwnerWriteTransactionFactory(context),
                     Options.Create(new ImportJobOptions()),
                     NullLogger<ImportJobRepository>.Instance
                 );
@@ -258,7 +254,7 @@ public sealed class ImportClaimPerformanceTests : IClassFixture<ApiFixture>
             {
                 OwnerLock = capture;
             }
-            else if (command.CommandText.Contains("WITH candidate_project AS MATERIALIZED", StringComparison.Ordinal)
+            else if (command.CommandText.Contains("WITH candidate_job AS MATERIALIZED", StringComparison.Ordinal)
                 && command.CommandText.Contains("FROM import_jobs AS pending_job", StringComparison.Ordinal))
             {
                 Claim = capture;

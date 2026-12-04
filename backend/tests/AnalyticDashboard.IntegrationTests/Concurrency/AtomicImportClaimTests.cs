@@ -1,7 +1,6 @@
 using System.Data.Common;
 
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Repositories;
@@ -20,7 +19,7 @@ namespace AnalyticDashboard.IntegrationTests.Concurrency;
 
 public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
 {
-    private const string ClaimSqlMarker = "WITH candidate_project AS MATERIALIZED";
+    private const string ClaimSqlMarker = "WITH candidate_job AS MATERIALIZED";
     private readonly ApiFixture _fixture;
 
     public AtomicImportClaimTests(ApiFixture fixture)
@@ -34,7 +33,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
         using var timeout = CreateDeadline();
         var cancellationToken = timeout.Token;
 
-        var seed = await SeedAsync(1, sameProject: true, cancellationToken);
+        var seed = await SeedAsync(1, sameOwner: true, cancellationToken);
         try
         {
             var gate = new SqlGate(ClaimSqlMarker);
@@ -97,12 +96,12 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Claim_ShouldSkipBusyProject_AndClaimIndependentPendingBeforeFirstCommit()
+    public async Task Claim_ShouldSkipBusyOwner_AndClaimIndependentPendingBeforeFirstCommit()
     {
         using var timeout = CreateDeadline();
         var cancellationToken = timeout.Token;
 
-        var seed = await SeedAsync(2, sameProject: false, cancellationToken);
+        var seed = await SeedAsync(2, sameOwner: false, cancellationToken);
         try
         {
             var gate = new SqlGate(ClaimSqlMarker);
@@ -147,7 +146,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
         using var timeout = CreateDeadline();
         var cancellationToken = timeout.Token;
 
-        var seed = await SeedAsync(2, sameProject: true, cancellationToken);
+        var seed = await SeedAsync(2, sameOwner: true, cancellationToken);
         try
         {
             await using var lockingContext = CreateContext();
@@ -216,7 +215,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
 
         var seed = await SeedAsync(
             1,
-            sameProject: true,
+            sameOwner: true,
             cancellationToken,
             attemptNumber: 7
         );
@@ -271,7 +270,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
         using var timeout = CreateDeadline();
         var cancellationToken = timeout.Token;
 
-        var seed = await SeedAsync(1, sameProject: true, cancellationToken);
+        var seed = await SeedAsync(1, sameOwner: true, cancellationToken);
         try
         {
             var gate = new SqlGate(ClaimSqlMarker, failAfterRelease: true);
@@ -312,25 +311,20 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ClaimAndDeletion_ShouldPreserveActiveImport_InBothLockOrders(
-        bool deleteProject,
         bool claimFirst)
     {
         using var timeout = CreateDeadline();
         var cancellationToken = timeout.Token;
 
-        var seed = await SeedAsync(1, sameProject: true, cancellationToken);
+        var seed = await SeedAsync(1, sameOwner: true, cancellationToken);
         try
         {
             var marker = claimFirst
                 ? ClaimSqlMarker
-                : deleteProject
-                    ? "FOR UPDATE OF p"
-                    : "FOR NO KEY UPDATE OF project";
+                : "FROM datasets AS ";
 
             var gate = new SqlGate(marker);
             await using var claimContext = CreateContext(claimFirst ? gate : null);
@@ -354,7 +348,6 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
                     deleting = DeleteResourceExpectImportInProgressAsync(
                         deleteContext,
                         seed,
-                        deleteProject,
                         cancellationToken
                     );
                     await PostgresLockObserver.WaitForBlockerAsync(
@@ -379,7 +372,6 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
                 var deleting = DeleteResourceExpectImportInProgressAsync(
                     deleteContext,
                     seed,
-                    deleteProject,
                     cancellationToken
                 );
                 try
@@ -424,43 +416,28 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
     private static async Task DeleteResourceExpectImportInProgressAsync(
         AppDbContext context,
         Seed seed,
-        bool deleteProject,
         CancellationToken cancellationToken)
     {
         var cleanup = new StorageCleanupQueue(context);
 
-        if (deleteProject)
-        {
-            var outcome = await new ProjectDeletionStore(context, cleanup).DeleteAsync(
-                seed.Projects[0].Id,
-                seed.Projects[0].OwnerId,
-                cancellationToken
-            );
+        var outcome = await new DatasetDeletionStore(
+            context,
+            cleanup,
+            new OwnerWriteTransactionFactory(context)
+        ).DeleteAsync(
+            seed.Datasets[0].Id,
+            seed.Datasets[0].OwnerId,
+            cancellationToken
+        );
 
-            Assert.Equal(ProjectDeletionOutcome.ImportInProgress, outcome);
-        }
-        else
-        {
-            var outcome = await new DatasetDeletionStore(
-                context,
-                cleanup,
-                new ProjectWriteTransactionFactory(context)
-            ).DeleteAsync(
-                seed.Datasets[0].Id,
-                seed.Projects[0].Id,
-                seed.Projects[0].OwnerId,
-                cancellationToken
-            );
-
-            Assert.Equal(DatasetDeletionOutcome.ImportInProgress, outcome);
-        }
+        Assert.Equal(DatasetDeletionOutcome.ImportInProgress, outcome);
     }
 
     private static ImportJobRepository CreateRepository(AppDbContext context)
     {
         return new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             Options.Create(new ImportJobOptions { MaxAttempts = 10 }),
             NullLogger<ImportJobRepository>.Instance
         );
@@ -492,34 +469,26 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
 
     private async Task<Seed> SeedAsync(
         int count,
-        bool sameProject,
+        bool sameOwner,
         CancellationToken cancellationToken,
         long attemptNumber = 0)
     {
         await using var context = CreateContext();
-        var projects = new List<Project>();
         var datasets = new List<Dataset>();
         var versions = new List<DatasetVersion>();
         var jobs = new List<ImportJob>();
+        var sharedOwnerId = Guid.NewGuid();
 
         for (var index = 0; index < count; index++)
         {
-            var project = sameProject && index > 0
-                ? projects[0]
-                : new Project(Guid.NewGuid(), "Claim project");
-            if (!projects.Contains(project))
-            {
-                projects.Add(project);
-            }
-
-            var dataset = new Dataset(project.Id, project.OwnerId, "Claim dataset");
+            var dataset = new Dataset(sameOwner ? sharedOwnerId : Guid.NewGuid(), "Claim dataset");
             var version = new DatasetVersion(dataset.Id, 1, "source.csv");
             var job = new ImportJob(
                 version.Id,
                 "source.csv",
                 $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"
             );
-            context.AddRange(project, dataset, version, job);
+            context.AddRange(dataset, version, job);
             context.Entry(job).Property(item => item.CreatedAtUtc).CurrentValue =
                 new DateTime(2026, 1, 1, 0, index, 0, DateTimeKind.Utc);
             context.Entry(job).Property(item => item.AttemptNumber).CurrentValue = attemptNumber;
@@ -531,15 +500,15 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
 
         await context.SaveChangesAsync(cancellationToken);
 
-        return new Seed(projects, datasets, versions, jobs);
+        return new Seed(datasets, versions, jobs);
     }
 
     private async Task CleanupAsync(Seed seed)
     {
         await using var context = CreateContext();
-        var ids = seed.Projects.Select(item => item.Id).ToArray();
+        var ids = seed.Datasets.Select(item => item.Id).ToArray();
 
-        await context.Projects
+        await context.Datasets
             .Where(item => ids.Contains(item.Id))
             .ExecuteDeleteAsync(CancellationToken.None);
     }
@@ -591,7 +560,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
                 .AsNoTracking()
                 .SingleAsync(item => item.Id == dataset.Id, cancellationToken);
             Assert.Equal(dataset.Name, saved.Name);
-            Assert.Equal(dataset.ProjectId, saved.ProjectId);
+            Assert.Equal(dataset.OwnerId, saved.OwnerId);
             Assert.Null(saved.CurrentVersionId);
         }
 
@@ -609,7 +578,6 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
     }
 
     private sealed record Seed(
-        IReadOnlyList<Project> Projects,
         IReadOnlyList<Dataset> Datasets,
         IReadOnlyList<DatasetVersion> Versions,
         IReadOnlyList<ImportJob> Jobs

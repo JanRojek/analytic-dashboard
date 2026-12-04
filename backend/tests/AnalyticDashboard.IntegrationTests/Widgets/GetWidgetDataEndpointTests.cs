@@ -65,14 +65,13 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateImportRequest(
-        Guid projectId,
         string fileName,
         string content,
         Guid? userId = null)
     {
         var request = CreateRequest(
             HttpMethod.Post,
-            $"/projects/{projectId}/datasets/import/csv",
+            $"/datasets/import/csv",
             userId
         );
         request.Headers.Add("X-Aperture-Request", "fetch");
@@ -96,21 +95,6 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
         request.Content = multipart;
 
         return request;
-    }
-
-    private async Task AddProjectAsync(
-        Project project)
-    {
-        await using var scope = _fixture.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        dbContext.Projects.Add(project);
-
-        await dbContext.SaveChangesAsync(
-            CancellationToken
-        );
     }
 
     private static async Task<Guid> ReadIdAsync(
@@ -164,14 +148,8 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Widget data project"
-        );
+        var resourceOwnerId = userId;
 
-        await AddProjectAsync(
-            project
-        );
 
         string? sourceStorageKey = null;
         string? resultStorageKey = null;
@@ -179,7 +157,6 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
         try
         {
             using var importRequest = CreateImportRequest(
-                project.Id,
                 "sales.csv",
                 """
                 Country,Amount
@@ -278,7 +255,7 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
 
             using var createDashboardRequest = CreateJsonRequest(
                 HttpMethod.Post,
-                $"/projects/{project.Id}/dashboards",
+                $"/dashboards",
                 new CreateDashboardRequest(
                     "Sales dashboard"
                 ),
@@ -305,7 +282,7 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
 
             using var createWidgetRequest = CreateJsonRequest(
                 HttpMethod.Put,
-                $"/projects/{project.Id}/dashboards/{dashboardId}/widgets",
+                $"/dashboards/{dashboardId}/widgets",
                 new UpdateDashboardWidgetsRequest(
                 [
                     new DashboardWidgetUpdateRequest(
@@ -336,7 +313,7 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
 
             using var getWidgetsRequest = CreateRequest(
                 HttpMethod.Get,
-                $"/projects/{project.Id}/dashboards/{dashboardId}/widgets",
+                $"/dashboards/{dashboardId}/widgets",
                 userId
             );
 
@@ -375,7 +352,7 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
 
             using var getDataRequest = CreateRequest(
                 HttpMethod.Get,
-                $"/projects/{project.Id}/dashboards/{dashboardId}/widgets/{widgetId}/data",
+                $"/dashboards/{dashboardId}/widgets/{widgetId}/data",
                 userId
             );
 

@@ -14,13 +14,13 @@ public sealed class UpdateDashboardWidgetsHandler
     private readonly IDatasetRepository _datasetRepository;
     private readonly IWidgetRepository _widgetRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IProjectWriteTransactionFactory _transactionFactory;
+    private readonly IOwnerWriteTransactionFactory _transactionFactory;
 
     public UpdateDashboardWidgetsHandler(
         IDashboardRepository dashboardRepository,
         IDatasetRepository datasetRepository,
         IWidgetRepository widgetRepository,
-        IProjectWriteTransactionFactory transactionFactory,
+        IOwnerWriteTransactionFactory transactionFactory,
         IUnitOfWork unitOfWork)
     {
         _dashboardRepository = dashboardRepository;
@@ -35,19 +35,12 @@ public sealed class UpdateDashboardWidgetsHandler
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );
 
-        if (transaction is null)
-        {
-            return new UpdateDashboardWidgetsResult.DashboardNotFound();
-        }
-
-        var dashboard = await _dashboardRepository.GetForUpdateByIdAndProjectOwnerAsync(
+        var dashboard = await _dashboardRepository.GetForUpdateByIdAndOwnerAsync(
             command.DashboardId,
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );
@@ -81,7 +74,6 @@ public sealed class UpdateDashboardWidgetsHandler
 
         var existingWidgets = await _widgetRepository.GetAllForUpdateAsync(
             command.DashboardId,
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );
@@ -96,7 +88,6 @@ public sealed class UpdateDashboardWidgetsHandler
 
         var availableDatasetIds = await _datasetRepository.GetExistingDatasetIdsAsync(
             requestedDatasetIds,
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );
@@ -266,7 +257,6 @@ public sealed class UpdateDashboardWidgetsHandler
         {
             var currentRevision = await _dashboardRepository.GetDashboardCurrentRevisionAsync(
                 command.DashboardId,
-                command.ProjectId,
                 command.OwnerId,
                 cancellationToken
             );

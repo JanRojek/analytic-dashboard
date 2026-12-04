@@ -21,7 +21,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     }
 
     private static HttpRequestMessage CreateGetRequest(
-        Guid projectId,
         Guid? userId = null,
         int? page = null,
         int? pageSize = null)
@@ -38,7 +37,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             queryParameters.Add($"pageSize={pageSize.Value}");
         }
 
-        var url = $"/projects/{projectId}/dashboards";
+        var url = "/dashboards";
 
         if (queryParameters.Count > 0)
         {
@@ -59,7 +58,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task AddDataAsync(
-        IReadOnlyCollection<Project> projects,
         IReadOnlyCollection<Dashboard> dashboards)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
@@ -67,26 +65,22 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
 
-        dbContext.Projects.AddRange(projects);
-        await dbContext.SaveChangesAsync(CancellationToken);
-
         dbContext.Dashboards.AddRange(dashboards);
         await dbContext.SaveChangesAsync(CancellationToken);
     }
 
-    private async Task<(Project Project, Dashboard[] Dashboards)> SeedDashboardsAsync(
+    private async Task<Dashboard[]> SeedDashboardsAsync(
         Guid userId,
         params string[] names)
     {
-        var project = new Project(userId, "Pagination project");
 
         var dashboards = names
-            .Select(name => new Dashboard(project.Id, project.OwnerId, name))
+            .Select(name => new Dashboard(userId, name))
             .ToArray();
 
-        await AddDataAsync([project], dashboards);
+        await AddDataAsync(dashboards);
 
-        return (project, dashboards);
+        return dashboards;
     }
 
     private async Task SetCreatedAtUtcAsync(
@@ -114,13 +108,11 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     }
 
     private async Task<GetDashboardsResponse> GetSuccessfulResponseAsync(
-        Guid projectId,
         Guid userId,
         int? page = null,
         int? pageSize = null)
     {
         using var request = CreateGetRequest(
-            projectId,
             userId,
             page,
             pageSize
@@ -140,35 +132,31 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDashboards_ShouldReturnOnlyDashboardsFromRequestedOwnedProject()
+    public async Task GetDashboards_ShouldReturnOnlyDashboardsOwnedByCurrentUser()
     {
         var userId = Guid.NewGuid();
-        var requestedProject = new Project(userId, "Requested project");
-        var otherProject = new Project(userId, "Other project");
-        var foreignProject = new Project(Guid.NewGuid(), "Foreign project");
+        var foreignOwnerId = Guid.NewGuid();
 
-        var dashboardA = new Dashboard(requestedProject.Id, requestedProject.OwnerId, "Dashboard A");
-        var dashboardB = new Dashboard(requestedProject.Id, requestedProject.OwnerId, "Dashboard B");
-        var otherDashboard = new Dashboard(otherProject.Id, otherProject.OwnerId, "Other dashboard");
-        var foreignDashboard = new Dashboard(foreignProject.Id, foreignProject.OwnerId, "Foreign dashboard");
+        var dashboardA = new Dashboard(userId, "Dashboard A");
+        var dashboardB = new Dashboard(userId, "Dashboard B");
+        var otherDashboard = new Dashboard(userId, "Other dashboard");
+        var foreignDashboard = new Dashboard(foreignOwnerId, "Foreign dashboard");
 
         await AddDataAsync(
-            [requestedProject, otherProject, foreignProject],
             [dashboardA, dashboardB, otherDashboard, foreignDashboard]
         );
 
         var result = await GetSuccessfulResponseAsync(
-            requestedProject.Id,
             userId
         );
 
         Assert.Equal(1, result.Page);
         Assert.Equal(24, result.PageSize);
-        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(3, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
 
         Assert.Equivalent(
-            expected: new[] { dashboardA.Id, dashboardB.Id },
+            expected: new[] { dashboardA.Id, dashboardB.Id, otherDashboard.Id },
             actual: result.Items.Select(item => item.Id),
             strict: true
         );
@@ -178,7 +166,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             item => item.Id == dashboardA.Id
         );
 
-        Assert.Equal(dashboardA.ProjectId, itemA.ProjectId);
         Assert.Equal(dashboardA.Name, itemA.Name);
         Assert.InRange(
             itemA.CreatedAtUtc,
@@ -188,12 +175,11 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDashboards_ShouldReturnEmptyPage_WhenProjectHasNoDashboards()
+    public async Task GetDashboards_ShouldReturnEmptyPage_WhenOwnerHasNoDashboards()
     {
         var userId = Guid.NewGuid();
-        var (project, _) = await SeedDashboardsAsync(userId);
 
-        var result = await GetSuccessfulResponseAsync(project.Id, userId);
+        var result = await GetSuccessfulResponseAsync(userId);
 
         Assert.Empty(result.Items);
         Assert.Equal(1, result.Page);
@@ -203,34 +189,9 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task GetDashboards_ShouldReturnNotFound_WhenProjectDoesNotExist()
-    {
-        using var request = CreateGetRequest(Guid.NewGuid(), Guid.NewGuid());
-        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetDashboards_ShouldReturnNotFound_WhenProjectBelongsToDifferentUser()
-    {
-        var project = new Project(TestAuthHandler.User2Id, "Foreign dashboard project");
-        await AddDataAsync([project], []);
-
-        using var request = CreateGetRequest(
-            project.Id,
-            TestAuthHandler.User1Id
-        );
-
-        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
     public async Task GetDashboards_ShouldReturnUnauthorized_WhenUserIsNotAuthenticated()
     {
-        using var request = CreateGetRequest(Guid.NewGuid());
+        using var request = CreateGetRequest();
         using var response = await _fixture.Client.SendAsync(request, CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -239,7 +200,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task GetDashboards_ShouldReturnUnauthorized_WhenUserIdIsEmpty()
     {
-        using var request = CreateGetRequest(Guid.NewGuid(), Guid.Empty);
+        using var request = CreateGetRequest(Guid.Empty);
         using var response = await _fixture.Client.SendAsync(request, CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -249,7 +210,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldReturnDashboardsOrderedByCreatedAtUtcDescending()
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Dashboard A",
             "Dashboard B",
@@ -264,7 +225,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             (dashboards[2], baseDate.AddHours(1))
         );
 
-        var result = await GetSuccessfulResponseAsync(project.Id, userId);
+        var result = await GetSuccessfulResponseAsync(userId);
 
         Assert.Equal(
             new[] { dashboards[1].Id, dashboards[2].Id, dashboards[0].Id },
@@ -276,7 +237,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldReturnDashboardsOrderedById_WhenCreatedAtUtcIsEqual()
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Tie breaker A",
             "Tie breaker B"
@@ -289,7 +250,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             (dashboards[1], createdAtUtc)
         );
 
-        var result = await GetSuccessfulResponseAsync(project.Id, userId);
+        var result = await GetSuccessfulResponseAsync(userId);
 
         Assert.Equal(
             dashboards.Select(dashboard => dashboard.Id).OrderBy(id => id).ToArray(),
@@ -301,7 +262,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldReturnRequestedPage()
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Pagination A",
             "Pagination B",
@@ -321,7 +282,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             page: 2,
             pageSize: 2
@@ -346,7 +306,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldReturnFirstPage_WhenPageIsOutOfRange(int page)
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Page A",
             "Page B",
@@ -362,7 +322,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             page: page,
             pageSize: 2
@@ -383,7 +342,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldReturnAllDashboards_WhenPageSizeExceedsDashboardCount()
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Large page A",
             "Large page B",
@@ -391,7 +350,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             pageSize: 50
         );
@@ -416,10 +374,10 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             .Select(number => $"Dashboard {number}")
             .ToArray();
 
-        var (project, dashboards) = await SeedDashboardsAsync(userId, names);
+        var dashboards = await SeedDashboardsAsync(userId, names);
 
-        var firstPage = await GetSuccessfulResponseAsync(project.Id, userId);
-        var secondPage = await GetSuccessfulResponseAsync(project.Id, userId, page: 2);
+        var firstPage = await GetSuccessfulResponseAsync(userId);
+        var secondPage = await GetSuccessfulResponseAsync(userId, page: 2);
 
         Assert.Equal(24, firstPage.Items.Count);
         Assert.Equal(1, firstPage.Page);
@@ -457,13 +415,12 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         int pageSize)
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Page size normalization"
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             pageSize: pageSize
         );
@@ -479,13 +436,12 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldAcceptMaximumPageSize()
     {
         var userId = Guid.NewGuid();
-        var (project, dashboards) = await SeedDashboardsAsync(
+        var dashboards = await SeedDashboardsAsync(
             userId,
             "Maximum page size"
         );
 
         var result = await GetSuccessfulResponseAsync(
-            project.Id,
             userId,
             pageSize: 96
         );

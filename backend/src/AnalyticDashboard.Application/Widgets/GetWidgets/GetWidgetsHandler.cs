@@ -15,9 +15,8 @@ public sealed class GetWidgetsHandler
         GetWidgetsQuery query,
         CancellationToken cancellationToken)
     {
-        var widgets = await _widgetRepository.GetAllByDashboardProjectOwnerAsync(
+        var widgets = await _widgetRepository.GetAllByDashboardAndOwnerAsync(
             query.DashboardId,
-            query.ProjectId,
             query.OwnerId,
             cancellationToken
         );

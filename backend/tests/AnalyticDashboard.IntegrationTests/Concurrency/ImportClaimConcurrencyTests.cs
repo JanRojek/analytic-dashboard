@@ -26,8 +26,8 @@ public sealed class ImportClaimConcurrencyTests : IClassFixture<ApiFixture>
         var cancellationToken = CancellationToken;
 
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Import concurrency project");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Import dataset");
+        var resourceOwnerId = ownerId;
+        var dataset = new Dataset(resourceOwnerId, "Import dataset");
 
         var version = new DatasetVersion(
             dataset.Id,
@@ -46,7 +46,7 @@ public sealed class ImportClaimConcurrencyTests : IClassFixture<ApiFixture>
             var context = scope.ServiceProvider
                 .GetRequiredService<AppDbContext>();
 
-            context.AddRange(project, dataset, version, job);
+            context.AddRange(dataset, version, job);
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -77,7 +77,6 @@ public sealed class ImportClaimConcurrencyTests : IClassFixture<ApiFixture>
 
             return await deletionStore.DeleteAsync(
                 dataset.Id,
-                project.Id,
                 ownerId,
                 cancellationToken
             );

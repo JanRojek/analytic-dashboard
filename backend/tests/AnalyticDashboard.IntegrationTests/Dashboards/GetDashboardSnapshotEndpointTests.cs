@@ -36,13 +36,12 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     }
 
     private static HttpRequestMessage CreateGetRequest(
-        Guid projectId,
         Guid dashboardId,
         Guid? userId = null)
     {
         var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/projects/{projectId}/dashboards/{dashboardId}/editor-state"
+            $"/dashboards/{dashboardId}/editor-state"
         );
 
         if (userId.HasValue)
@@ -56,8 +55,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
         return request;
     }
 
-    private async Task AddProjectAndDashboardAsync(
-        Project project,
+    private async Task AddDashboardAsync(
         Dashboard dashboard)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
@@ -65,7 +63,6 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
 
-        dbContext.Projects.Add(project);
         dbContext.Dashboards.Add(dashboard);
 
         await dbContext.SaveChangesAsync(
@@ -91,12 +88,10 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     }
 
     private async Task<GetDashboardSnapshotResponse> ReadSnapshotAsync(
-        Guid projectId,
         Guid dashboardId,
         Guid userId)
     {
         using var request = CreateGetRequest(
-            projectId,
             dashboardId,
             userId
         );
@@ -123,21 +118,16 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     [Fact]
     public async Task GetDashboardSnapshot_ShouldReturnSuccess_WhenDashboardExists()
     {
-        var project = new Project(
-            TestAuthHandler.User1Id,
-            "Project"
-        );
+        var resourceOwnerId = TestAuthHandler.User1Id;
 
         var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Dashboard"
         );
 
-        await AddProjectAndDashboardAsync(project, dashboard);
+        await AddDashboardAsync(dashboard);
 
         using var request = CreateGetRequest(
-            project.Id,
             dashboard.Id,
             TestAuthHandler.User1Id
         );
@@ -169,20 +159,15 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     [Fact]
     public async Task GetDashboardSnapshot_ShouldReturnAllWidgetsWithConfigurationAndLayout()
     {
-        var project = new Project(
-            TestAuthHandler.User1Id,
-            "Project with widgets"
-        );
+        var resourceOwnerId = TestAuthHandler.User1Id;
 
         var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Dashboard with widgets"
         );
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Dataset"
         );
 
@@ -210,7 +195,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         secondWidget.DetachDataset();
 
-        await AddProjectAndDashboardAsync(project, dashboard);
+        await AddDashboardAsync(dashboard);
         await AddDatasetAndWidgetsAsync(dataset, firstWidget, secondWidget);
 
         await using var scope = _fixture.Services.CreateAsyncScope();
@@ -226,7 +211,6 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
             .ToArrayAsync(CancellationToken);
 
         var result = await ReadSnapshotAsync(
-            project.Id,
             dashboard.Id,
             TestAuthHandler.User1Id
         );
@@ -266,21 +250,16 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     [Fact]
     public async Task GetDashboardSnapshot_ShouldReturnNotFound_WhenDashboardDoesNotExist()
     {
-        var project = new Project(
-            TestAuthHandler.User1Id,
-            "Project without requested dashboard"
-        );
+        var resourceOwnerId = TestAuthHandler.User1Id;
 
         var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Existing dashboard"
         );
 
-        await AddProjectAndDashboardAsync(project, dashboard);
+        await AddDashboardAsync(dashboard);
 
         using var request = CreateGetRequest(
-            project.Id,
             Guid.NewGuid(),
             TestAuthHandler.User1Id
         );
@@ -297,73 +276,18 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     }
 
     [Fact]
-    public async Task GetDashboardSnapshot_ShouldReturnNotFound_WhenProjectBelongsToDifferentUser()
+    public async Task GetDashboardSnapshot_ShouldReturnNotFound_WhenDashboardBelongsToDifferentUser()
     {
-        var project = new Project(
-            TestAuthHandler.User2Id,
-            "User2 dashboard project"
-        );
+        var resourceOwnerId = TestAuthHandler.User2Id;
 
         var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "User2 dashboard"
         );
 
-        await AddProjectAndDashboardAsync(project, dashboard);
+        await AddDashboardAsync(dashboard);
 
         using var request = CreateGetRequest(
-            project.Id,
-            dashboard.Id,
-            TestAuthHandler.User1Id
-        );
-
-        using var response = await _fixture.Client.SendAsync(
-            request,
-            CancellationToken
-        );
-
-        Assert.Equal(
-            HttpStatusCode.NotFound,
-            response.StatusCode
-        );
-    }
-
-    [Fact]
-    public async Task GetDashboardSnapshot_ShouldReturnNotFound_WhenDashboardBelongsToDifferentProject()
-    {
-        var project = new Project(
-            TestAuthHandler.User1Id,
-            "Original project"
-        );
-
-        var otherProject = new Project(
-            TestAuthHandler.User1Id,
-            "Other project"
-        );
-
-        var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
-            "Dashboard"
-        );
-
-        await AddProjectAndDashboardAsync(project, dashboard);
-
-        await using (var scope = _fixture.Services.CreateAsyncScope())
-        {
-            var dbContext = scope.ServiceProvider
-                .GetRequiredService<AppDbContext>();
-
-            dbContext.Projects.Add(otherProject);
-
-            await dbContext.SaveChangesAsync(
-                CancellationToken
-            );
-        }
-
-        using var request = CreateGetRequest(
-            otherProject.Id,
             dashboard.Id,
             TestAuthHandler.User1Id
         );
@@ -384,20 +308,15 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
     {
         var userId = TestAuthHandler.User1Id;
 
-        var project = new Project(
-            userId,
-            "Snapshot revision project"
-        );
+        var resourceOwnerId = userId;
 
         var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Revision dashboard"
         );
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Revision dataset"
         );
 
@@ -412,11 +331,10 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
             new WidgetLayout(0, 0, 12, 20)
         );
 
-        await AddProjectAndDashboardAsync(project, dashboard);
+        await AddDashboardAsync(dashboard);
         await AddDatasetAndWidgetsAsync(dataset, widget);
 
         var before = await ReadSnapshotAsync(
-            project.Id,
             dashboard.Id,
             userId
         );
@@ -442,7 +360,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         using var putRequest = new HttpRequestMessage(
             HttpMethod.Put,
-            $"/projects/{project.Id}/dashboards/{dashboard.Id}/widgets"
+            $"/dashboards/{dashboard.Id}/widgets"
         );
         putRequest.Content = JsonContent.Create(update);
 
@@ -462,7 +380,6 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
         );
 
         var after = await ReadSnapshotAsync(
-            project.Id,
             dashboard.Id,
             userId
         );
@@ -498,20 +415,15 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
         var cancellationToken = timeout.Token;
         var userId = Guid.NewGuid();
 
-        var project = new Project(
-            userId,
-            "Concurrent snapshot project"
-        );
+        var resourceOwnerId = userId;
 
         var dashboard = new Dashboard(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Concurrent dashboard"
         );
 
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Concurrent dataset"
         );
 
@@ -526,7 +438,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
             new WidgetLayout(0, 0, 12, 20)
         );
 
-        await AddProjectAndDashboardAsync(project, dashboard);
+        await AddDashboardAsync(dashboard);
         await AddDatasetAndWidgetsAsync(dataset, widget);
 
         await using var seedScope = _fixture.Services.CreateAsyncScope();
@@ -550,7 +462,6 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         var reading = repository.GetEditorSnapshotAsync(
             dashboard.Id,
-            project.Id,
             userId,
             cancellationToken
         );
@@ -609,7 +520,6 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
         Assert.Equal("Original widget", Assert.Single(snapshot.Widgets).Title);
 
         var latest = await ReadSnapshotAsync(
-            project.Id,
             dashboard.Id,
             userId
         );

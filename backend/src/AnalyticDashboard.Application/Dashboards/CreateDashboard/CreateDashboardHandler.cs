@@ -1,6 +1,4 @@
-using AnalyticDashboard.Application.Common.Exceptions;
 using AnalyticDashboard.Application.Dashboards.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Domain.Entities;
 
 namespace AnalyticDashboard.Application.Dashboards.CreateDashboard;
@@ -8,38 +6,23 @@ namespace AnalyticDashboard.Application.Dashboards.CreateDashboard;
 public sealed class CreateDashboardHandler
 {
     private readonly IDashboardRepository _dashboardRepository;
-    private readonly IProjectRepository _projectRepository;
 
     public CreateDashboardHandler(
-        IDashboardRepository dashboardRepository,
-        IProjectRepository projectRepository)
+        IDashboardRepository dashboardRepository)
     {
         _dashboardRepository = dashboardRepository;
-        _projectRepository = projectRepository;
     }
 
     public async Task<CreateDashboardResult> HandleAsync(
         CreateDashboardCommand command,
         CancellationToken cancellationToken)
     {
-        var project = await _projectRepository.GetByIdAndOwnerAsync(
-            command.ProjectId,
-            command.OwnerId,
-            cancellationToken
-        );
-
-        if (project is null)
-        {
-            return new CreateDashboardResult.ProjectNotFound();
-        }
-
         Dashboard dashboard;
 
         try
         {
             dashboard = new Dashboard(
-                project.Id,
-                project.OwnerId,
+                command.OwnerId,
                 command.Name
             );
         }
@@ -51,14 +34,7 @@ public sealed class CreateDashboardHandler
             );
         }
 
-        try
-        {
-            await _dashboardRepository.AddAsync(dashboard, cancellationToken);
-        }
-        catch (MissingReferenceException exception) when (exception.EntityType == nameof(Project))
-        {
-            return new CreateDashboardResult.ProjectNotFound();
-        }
+        await _dashboardRepository.AddAsync(dashboard, cancellationToken);
 
         return new CreateDashboardResult.Success(
             dashboard.Id

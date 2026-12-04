@@ -53,7 +53,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(
             HttpMethod.Put,
-            $"/projects/{seed.ProjectId}/dashboards/{seed.DashboardId}/widgets"
+            $"/dashboards/{seed.DashboardId}/widgets"
         );
         request.Content = JsonContent.Create(CreateBody(seed));
         request.Headers.Add(TestAuthHandler.UserIdHeader, seed.OwnerId.ToString());
@@ -102,7 +102,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(
             HttpMethod.Put,
-            $"/projects/{seed.ProjectId}/dashboards/{seed.DashboardId}/widgets"
+            $"/dashboards/{seed.DashboardId}/widgets"
         );
         request.Content = JsonContent.Create(CreateBody(seed));
         request.Headers.Add(TestAuthHandler.UserIdHeader, seed.OwnerId.ToString());
@@ -129,7 +129,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
 
             if (deleteDataset)
             {
-                // Bypass the AUD-001 project lock to verify defensive FK handling.
+                // Bypass the owner lock to verify defensive FK handling.
                 var dataset = await competing.Datasets.SingleAsync(
                     item => item.Id == seed.ReferencedDatasetId,
                     cancellationToken
@@ -144,9 +144,8 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
             else
             {
                 var transactions = competingScope.ServiceProvider
-                    .GetRequiredService<IProjectWriteTransactionFactory>();
+                    .GetRequiredService<IOwnerWriteTransactionFactory>();
                 await using var transaction = await transactions.BeginAsync(
-                    seed.OtherProjectId,
                     seed.OtherOwnerId,
                     cancellationToken
                 );
@@ -227,11 +226,14 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         }
         else if (scenario == "OtherUnique")
         {
-            context.Projects.Add(new Project(seed.OwnerId, "Target project"));
+            context.DatasetVersions.AddRange(
+                new DatasetVersion(seed.StableDatasetId, 1, "first.csv"),
+                new DatasetVersion(seed.StableDatasetId, 1, "second.csv")
+            );
         }
         else
         {
-            context.Dashboards.Add(new Dashboard(Guid.NewGuid(), seed.OwnerId, "Missing project"));
+            context.DatasetVersions.Add(new DatasetVersion(Guid.NewGuid(), 1, "source.csv"));
         }
 
         var unitOfWork = (IUnitOfWork)context;
@@ -279,24 +281,19 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
     private async Task<Seed> SeedAsync(bool foreignOwner, bool existingCollision)
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Target project");
-        var otherProject = foreignOwner ? new Project(Guid.NewGuid(), "Private project") : project;
-        var dashboard = new Dashboard(project.Id, project.OwnerId, "Target dashboard");
-        var otherDashboard = new Dashboard(otherProject.Id, otherProject.OwnerId, "Private dashboard");
-        var stable = new Dataset(project.Id, project.OwnerId, "Stable dataset");
-        var referenced = new Dataset(project.Id, project.OwnerId, "Referenced dataset");
-        var otherDataset = new Dataset(otherProject.Id, otherProject.OwnerId, "Private dataset");
+        var otherOwnerId = foreignOwner ? Guid.NewGuid() : ownerId;
+        var dashboard = new Dashboard(ownerId, "Target dashboard");
+        var otherDashboard = new Dashboard(otherOwnerId, "Private dashboard");
+        var stable = new Dataset(ownerId, "Stable dataset");
+        var referenced = new Dataset(ownerId, "Referenced dataset");
+        var otherDataset = new Dataset(otherOwnerId, "Private dataset");
         var updated = CreateWidget(dashboard.Id, stable.Id, Guid.NewGuid(), "Original update");
         var deleted = CreateWidget(dashboard.Id, stable.Id, Guid.NewGuid(), "Original delete");
         deleted.UpdateLayout(new WidgetLayout(12, 0, 12, 20));
         var collisionId = Guid.NewGuid();
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        context.AddRange(project, dashboard, otherDashboard, stable, referenced, otherDataset, updated, deleted);
-        if (foreignOwner)
-        {
-            context.Projects.Add(otherProject);
-        }
+        context.AddRange(dashboard, otherDashboard, stable, referenced, otherDataset, updated, deleted);
         if (existingCollision)
         {
             context.Widgets.Add(CreateWidget(otherDashboard.Id, otherDataset.Id, collisionId, "Private widget"));
@@ -305,9 +302,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
 
         return new Seed(
             ownerId,
-            project.Id,
-            otherProject.Id,
-            otherProject.OwnerId,
+            otherOwnerId,
             dashboard.Id,
             otherDashboard.Id,
             stable.Id,
@@ -463,8 +458,6 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
 
     private sealed record Seed(
         Guid OwnerId,
-        Guid ProjectId,
-        Guid OtherProjectId,
         Guid OtherOwnerId,
         Guid DashboardId,
         Guid OtherDashboardId,

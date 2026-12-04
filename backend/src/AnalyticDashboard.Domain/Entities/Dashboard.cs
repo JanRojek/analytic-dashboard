@@ -4,8 +4,6 @@ public sealed class Dashboard
 {
     public Guid Id { get; private set; }
 
-    public Guid ProjectId { get; private set; }
-
     public Guid OwnerId { get; private set; }
 
     public string Name { get; private set; }
@@ -17,22 +15,15 @@ public sealed class Dashboard
     public const int MaxNameLength = 100;
 
     public Dashboard(
-        Guid projectId,
         Guid ownerId,
         string name)
     {
-        if (projectId == Guid.Empty)
-        {
-            throw new ArgumentException("ProjectId cannot be empty.");
-        }
-
         if (ownerId == Guid.Empty)
         {
             throw new ArgumentException("OwnerId cannot be empty.", nameof(ownerId));
         }
 
         Id = Guid.NewGuid();
-        ProjectId = projectId;
         OwnerId = ownerId;
         Name = NormalizeName(name);
         Revision = 0;

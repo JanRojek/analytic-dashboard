@@ -6,7 +6,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using AnalyticDashboard.Api.Contracts.Datasets;
-using AnalyticDashboard.Application.Projects.Persistence;
+using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
@@ -44,7 +45,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         CsvFileEncoding fileEncoding,
         int skipLeadingLines)
     {
-        var project = new Project(Guid.NewGuid(), "Confirmed CSV");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';',
             fileEncoding,
@@ -67,8 +68,8 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         var text = preamble + "Code;City;Amount\r\n001;Łódź;10\r\n002;Żary;20\r\n";
         var bytes = encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
 
-        var session = await CreateSessionAsync(project, configuration, bytes);
-        var url = SessionUrl(project, session);
+        var session = await CreateSessionAsync(resourceOwnerId, configuration, bytes);
+        var url = SessionUrl(session);
 
         try
         {
@@ -83,7 +84,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
 
             using var previewResponse = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/preview",
                 new ImportSessionPreviewRequest(session.Revision, settings)
             );
@@ -101,11 +102,11 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             var confirmation = new ConfirmImportSessionRequest(preview.Revision, "Custom name");
 
-            using var premature = await PostAsync(project.OwnerId, url + "/confirm", confirmation);
+            using var premature = await PostAsync(resourceOwnerId, url + "/confirm", confirmation);
             Assert.Equal(HttpStatusCode.Conflict, premature.StatusCode);
 
             using var invalid = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(preview.Revision, ["BIGINT", "BIGINT", "BIGINT"])
             );
@@ -123,7 +124,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
             Assert.Equal(HttpStatusCode.NotFound, foreignValidation.StatusCode);
 
-            using var validation = await PostAsync(project.OwnerId, url + "/validate", validationRequest);
+            using var validation = await PostAsync(resourceOwnerId, url + "/validate", validationRequest);
             Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
 
             var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
@@ -134,11 +135,11 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(2, validated.Plan.ValidatedRowCount);
             Assert.Equal(skipLeadingLines, validated.Plan.Configuration.SkipLeadingLines);
 
-            using var stale = await PostAsync(project.OwnerId, url + "/confirm", confirmation);
+            using var stale = await PostAsync(resourceOwnerId, url + "/confirm", confirmation);
             Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 
             using var reconfiguredResponse = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/preview",
                 new ImportSessionPreviewRequest(validated.Revision, settings)
             );
@@ -151,14 +152,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.NotNull(reconfigured);
 
             using var unvalidated = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 confirmation with { ExpectedRevision = reconfigured.Revision }
             );
             Assert.Equal(HttpStatusCode.Conflict, unvalidated.StatusCode);
 
             using var revalidation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     reconfigured.Revision,
@@ -179,8 +180,8 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
 
             var requests = await Task.WhenAll(
-                PostAsync(project.OwnerId, url + "/confirm", confirmation),
-                PostAsync(project.OwnerId, url + "/confirm", confirmation)
+                PostAsync(resourceOwnerId, url + "/confirm", confirmation),
+                PostAsync(resourceOwnerId, url + "/confirm", confirmation)
             );
 
             ImportCsvDatasetResponse result;
@@ -282,14 +283,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task Validate_ShouldRejectUnclosedQuoteAndPreventConfirmation()
     {
-        var project = new Project(Guid.NewGuid(), "Invalid CSV");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
@@ -303,13 +304,13 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             "Code;City;Amount\n001;Paris;10\n002;\"unclosed;20\n003;Berlin;30\n"
         );
 
-        var session = await CreateSessionAsync(project, configuration, bytes);
-        var url = SessionUrl(project, session);
+        var session = await CreateSessionAsync(resourceOwnerId, configuration, bytes);
+        var url = SessionUrl(session);
 
         try
         {
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null)
             );
@@ -332,7 +333,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(3L, issue.GetProperty("recordNumber").GetInt64());
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(session.Revision, "Invalid dataset")
             );
@@ -354,14 +355,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task Validate_ShouldReportAllKnownWidthIssuesWithBoundedDetails()
     {
-        var project = new Project(Guid.NewGuid(), "CSV structural diagnostics");
+        var resourceOwnerId = Guid.NewGuid();
 
         var configuration = new CsvImportConfiguration(
             ';',
@@ -382,17 +383,17 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
 
         var session = await CreateSessionAsync(
-            project,
+            resourceOwnerId,
             configuration,
             Encoding.UTF8.GetBytes(csv.ToString())
         );
 
-        var url = SessionUrl(project, session);
+        var url = SessionUrl(session);
 
         try
         {
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null)
             );
@@ -435,7 +436,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(2L, missing.GetProperty("actualFieldCount").GetInt64());
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(session.Revision, "Invalid dataset")
             );
@@ -444,14 +445,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task ValidateAndConfirm_ShouldReplayAcceptedRepairsWithoutChangingSource()
     {
-        var project = new Project(Guid.NewGuid(), "CSV repairs");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
@@ -473,13 +474,13 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             + "006"
         );
 
-        var session = await CreateSessionAsync(project, configuration, bytes);
-        var url = SessionUrl(project, session);
+        var session = await CreateSessionAsync(resourceOwnerId, configuration, bytes);
+        var url = SessionUrl(session);
 
         try
         {
             using var strict = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null)
             );
@@ -507,7 +508,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
 
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options)
             );
@@ -545,7 +546,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             // A failed attempt to turn off repairs must not replace the previously
             // validated plan, nor advance its revision.
             using var rejectedRevalidation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     validated.Revision,
@@ -557,7 +558,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedRevalidation.StatusCode);
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(validated.Revision, "Repaired CSV")
             );
@@ -657,14 +658,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task ConfirmedImport_ShouldRejectChangedContentEvenWhenRepairCountsMatch()
     {
-        var project = new Project(Guid.NewGuid(), "CSV replay integrity");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
@@ -675,16 +676,16 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         );
 
         var session = await CreateSessionAsync(
-            project,
+            resourceOwnerId,
             configuration,
             Encoding.UTF8.GetBytes("Code;City;Amount\n1;Paris\n2;Berlin;20\n")
         );
-        var url = SessionUrl(project, session);
+        var url = SessionUrl(session);
 
         try
         {
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     session.Revision,
@@ -706,7 +707,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(new CsvRepairSummary(1, 1, 0, 0, 0, 0), validated.Plan.RepairSummary);
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(validated.Revision, "Repaired CSV")
             );
@@ -765,7 +766,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
@@ -781,7 +782,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         bool headerHasIssues,
         bool isComplete)
     {
-        var project = new Project(Guid.NewGuid(), "Blocked CSV repairs");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
@@ -794,18 +795,18 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         var csv = header + string.Concat(Enumerable.Repeat("001;Paris\n", 105)) + lastRecord;
 
         var session = await CreateSessionAsync(
-            project,
+            resourceOwnerId,
             configuration,
             Encoding.UTF8.GetBytes(csv)
         );
-        var url = SessionUrl(project, session);
+        var url = SessionUrl(session);
 
         try
         {
             var options = new CsvRepairOptions(true, true, true, true);
 
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options)
             );
@@ -827,7 +828,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Single(diagnostics.GetProperty("unresolvedIssues").EnumerateArray());
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(session.Revision, "Invalid dataset")
             );
@@ -836,14 +837,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task ValidateAndConfirm_ShouldReplayManualCorrectionsByOriginalRecordNumber()
     {
-        var project = new Project(Guid.NewGuid(), "Manual CSV corrections");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';', CsvFileEncoding.Utf8, true, '"', '"', false
         );
@@ -856,14 +857,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             + "004;Milan\r\n"
             + "005;\"New\r\nYork\";50"
         );
-        var session = await CreateSessionAsync(project, configuration, bytes);
-        var url = SessionUrl(project, session);
+        var session = await CreateSessionAsync(resourceOwnerId, configuration, bytes);
+        var url = SessionUrl(session);
         var options = new CsvRepairOptions(PadMissingTrailingFields: true);
 
         try
         {
             using var initial = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options)
             );
@@ -896,7 +897,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             foreach (var invalid in invalidCorrections)
             {
                 using var rejection = await PostAsync(
-                    project.OwnerId,
+                    resourceOwnerId,
                     url + "/validate",
                     new ImportSessionValidationRequest(session.Revision, null, options, invalid)
                 );
@@ -904,14 +905,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             }
 
             using var invalidHeader = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options, [new(1, true, null)])
             );
             Assert.Equal(HttpStatusCode.BadRequest, invalidHeader.StatusCode);
 
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options, corrections)
             );
@@ -929,7 +930,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Empty(validated.Diagnostics.UnresolvedIssues!);
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(validated.Revision, "Manual CSV")
             );
@@ -1008,14 +1009,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task ValidateAndConfirm_ShouldReplayFragmentCorrectionsBeforeRecordRepairs()
     {
-        var project = new Project(Guid.NewGuid(), "CSV fragment corrections");
+        var resourceOwnerId = Guid.NewGuid();
 
         var configuration = new CsvImportConfiguration(
             ';', CsvFileEncoding.Utf8, true, '"', '"', false, skipLeadingLines: 1
@@ -1030,14 +1031,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         var firstOffset = source.IndexOf(firstFragment, StringComparison.Ordinal);
         var secondOffset = source.IndexOf(secondFragment, StringComparison.Ordinal);
         var bytes = Encoding.UTF8.GetBytes("Report title\r\n" + source);
-        var session = await CreateSessionAsync(project, configuration, bytes);
-        var url = SessionUrl(project, session);
+        var session = await CreateSessionAsync(resourceOwnerId, configuration, bytes);
+        var url = SessionUrl(session);
         var options = new CsvRepairOptions(PadMissingTrailingFields: true);
 
         try
         {
             using var initial = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options)
             );
@@ -1061,7 +1062,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 HttpMethod.Get,
                 url + $"/raw-preview?encoding=Utf8&skipLeadingLines=1&offset={firstOffset}"))
             {
-                request.Headers.Add(TestAuthHandler.UserIdHeader, project.OwnerId.ToString());
+                request.Headers.Add(TestAuthHandler.UserIdHeader, resourceOwnerId.ToString());
 
                 using var response = await _fixture.Client.SendAsync(request, CancellationToken);
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -1080,7 +1081,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             var firstCorrection = new CsvFragmentCorrectionRequest(firstOffset, firstFragment, "Paris");
 
             using var partial = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     session.Revision,
@@ -1113,7 +1114,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
 
             using var mismatched = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     session.Revision,
@@ -1126,7 +1127,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatched.StatusCode);
 
             using var overlapping = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     session.Revision,
@@ -1143,7 +1144,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.BadRequest, overlapping.StatusCode);
 
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(
                     session.Revision,
@@ -1168,7 +1169,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(0L, validated.Diagnostics!.UnresolvedIssueCount);
 
             using var confirmation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/confirm",
                 new ConfirmImportSessionRequest(validated.Revision, "Repaired CSV")
             );
@@ -1262,14 +1263,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     [Fact]
     public async Task Validate_ShouldSuggestRepeatedHeaderRemovalEvenWhenConversionFails()
     {
-        var project = new Project(Guid.NewGuid(), "Repeated CSV header");
+        var resourceOwnerId = Guid.NewGuid();
         var configuration = new CsvImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
@@ -1280,16 +1281,16 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         );
 
         var session = await CreateSessionAsync(
-            project,
+            resourceOwnerId,
             configuration,
             Encoding.UTF8.GetBytes("Code;City;Amount\n1;Paris;10\nCode;City;Amount\n2;Berlin;20\n")
         );
-        var url = SessionUrl(project, session);
+        var url = SessionUrl(session);
 
         try
         {
             using var strict = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null)
             );
@@ -1308,7 +1309,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             var options = new CsvRepairOptions(SkipRepeatedHeaders: true);
 
             using var validation = await PostAsync(
-                project.OwnerId,
+                resourceOwnerId,
                 url + "/validate",
                 new ImportSessionValidationRequest(session.Revision, null, options)
             );
@@ -1326,14 +1327,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
         finally
         {
-            await DeleteProjectAsync(project);
+            await CleanupSessionAsync(session);
         }
     }
 
     // Seed a preview so malformed source files can exercise the independent
     // validation guard without relying on what DuckDB can sniff from a sample.
     private async Task<ImportSession> CreateSessionAsync(
-        Project project,
+        Guid resourceOwnerId,
         CsvImportConfiguration configuration,
         byte[] sourceBytes)
     {
@@ -1343,8 +1344,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         var now = DateTime.UtcNow;
 
         var session = new ImportSession(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "source.csv",
             sourceBytes.LongLength,
             now,
@@ -1359,7 +1359,6 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             new("Amount", "BIGINT")
         }), now);
 
-        context.Projects.Add(project);
         context.ImportSessions.Add(session);
         await context.SaveChangesAsync(CancellationToken);
 
@@ -1382,16 +1381,21 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         return await _fixture.Client.SendAsync(request, CancellationToken);
     }
 
-    private static string SessionUrl(Project project, ImportSession session)
+    private static string SessionUrl(ImportSession session)
     {
-        return $"/projects/{project.Id}/datasets/import-sessions/{session.Id}";
+        return $"/datasets/import-sessions/{session.Id}";
     }
 
-    private async Task DeleteProjectAsync(Project project)
+    private async Task CleanupSessionAsync(ImportSession session)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
-        var deletionStore = scope.ServiceProvider.GetRequiredService<IProjectDeletionStore>();
-        await deletionStore.DeleteAsync(project.Id, project.OwnerId, CancellationToken);
+        var sessions = scope.ServiceProvider.GetRequiredService<IImportSessionLifecycleStore>();
+        var status = await sessions.CancelAsync(session.Id, session.OwnerId, CancellationToken);
+        if (status is CancelImportSessionResult.AlreadyConfirmed)
+        {
+            var datasets = scope.ServiceProvider.GetRequiredService<IDatasetDeletionStore>();
+            await datasets.DeleteAsync(session.DatasetId, session.OwnerId, CancellationToken);
+        }
 
         var processor = scope.ServiceProvider.GetRequiredService<StorageCleanupProcessor>();
 

@@ -25,11 +25,10 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
     public async Task Session_ShouldPersistConfigurationAndEnforceOwnershipAndConcurrency()
     {
         var ownerId = Guid.NewGuid();
-        var project = new Project(ownerId, "Import session test");
+        var resourceOwnerId = ownerId;
         var now = DateTime.UtcNow;
         var session = new ImportSession(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "sales.csv",
             100L,
             now,
@@ -49,7 +48,6 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
         await using (var scope = _fixture.Services.CreateAsyncScope())
         {
             var setupContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            setupContext.Projects.Add(project);
             var repository = scope.ServiceProvider.GetRequiredService<IImportSessionRepository>();
             repository.Add(session);
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
@@ -60,28 +58,24 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
         var firstRepository = firstScope.ServiceProvider.GetRequiredService<IImportSessionRepository>();
         var secondRepository = secondScope.ServiceProvider.GetRequiredService<IImportSessionRepository>();
 
-        Assert.Null(await firstRepository.GetByIdAndProjectOwnerAsync(
+        Assert.Null(await firstRepository.GetByIdAndOwnerAsync(
             session.Id,
-            project.Id,
             Guid.NewGuid(),
             CancellationToken)
         );
-        Assert.Null(await firstRepository.GetByIdAndProjectOwnerAsync(
-            session.Id,
+        Assert.Null(await firstRepository.GetByIdAndOwnerAsync(
             Guid.NewGuid(),
             ownerId,
             CancellationToken)
         );
 
-        var first = await firstRepository.GetByIdAndProjectOwnerAsync(
+        var first = await firstRepository.GetByIdAndOwnerAsync(
             session.Id,
-            project.Id,
             ownerId,
             CancellationToken
         );
-        var second = await secondRepository.GetByIdAndProjectOwnerAsync(
+        var second = await secondRepository.GetByIdAndOwnerAsync(
             session.Id,
-            project.Id,
             ownerId,
             CancellationToken
         );
@@ -124,7 +118,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
 
         await using var verificationScope = _fixture.Services.CreateAsyncScope();
         var stored = await verificationScope.ServiceProvider.GetRequiredService<IImportSessionRepository>()
-            .GetByIdAndProjectOwnerAsync(session.Id, project.Id, ownerId, CancellationToken);
+            .GetByIdAndOwnerAsync(session.Id, ownerId, CancellationToken);
         Assert.NotNull(stored);
         Assert.Equal(3L, stored.Revision);
         Assert.Equal(first.Configuration, stored.Configuration);

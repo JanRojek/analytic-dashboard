@@ -6,11 +6,11 @@ namespace AnalyticDashboard.Application.Dashboards.DeleteDashboard;
 public sealed class DeleteDashboardHandler
 {
     private readonly IDashboardRepository _dashboardRepository;
-    private readonly IProjectWriteTransactionFactory _transactionFactory;
+    private readonly IOwnerWriteTransactionFactory _transactionFactory;
 
     public DeleteDashboardHandler(
         IDashboardRepository dashboardRepository,
-        IProjectWriteTransactionFactory transactionFactory)
+        IOwnerWriteTransactionFactory transactionFactory)
     {
         _dashboardRepository = dashboardRepository;
         _transactionFactory = transactionFactory;
@@ -21,19 +21,12 @@ public sealed class DeleteDashboardHandler
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );
 
-        if (transaction is null)
-        {
-            return new DeleteDashboardResult.NotFound();
-        }
-
-        var deleted = await _dashboardRepository.DeleteByIdAndProjectOwnerAsync(
+        var deleted = await _dashboardRepository.DeleteByIdAndOwnerAsync(
             command.Id,
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );

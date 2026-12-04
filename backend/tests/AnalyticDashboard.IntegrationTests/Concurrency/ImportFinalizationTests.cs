@@ -1,7 +1,6 @@
 using System.Data.Common;
 
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
@@ -239,7 +238,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         try
         {
             var gate = new SqlGate(ownershipChangeFirst
-                ? "WITH candidate_project AS MATERIALIZED"
+                ? "WITH candidate_job AS MATERIALIZED"
                 : "FOR UPDATE OF job");
             await using var finalizer = CreateContext(ownershipChangeFirst ? null : gate);
             await using var nextOwner = CreateContext(ownershipChangeFirst ? gate : null);
@@ -469,11 +468,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Deletion_ShouldWaitForPublication_AndQueueCleanupAfterDatabaseDeletion(
-        bool deleteProject)
+    [Fact]
+    public async Task Deletion_ShouldWaitForPublication_AndQueueCleanupAfterDatabaseDeletion()
     {
         using var deadline = CreateDeadline();
         var cancellationToken = deadline.Token;
@@ -509,7 +505,6 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 deleting = DeleteResourceAsync(
                     deletingContext,
                     seed,
-                    deleteProject,
                     cancellationToken
                 );
                 await PostgresLockObserver.WaitForBlockerAsync(observer, deletePid, finalizerPid, cancellationToken);
@@ -785,38 +780,22 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
     private static async Task DeleteResourceAsync(
         AppDbContext context,
         Seed seed,
-        bool deleteProject,
         CancellationToken cancellationToken)
     {
         var cleanupQueue = new StorageCleanupQueue(context);
 
-        if (deleteProject)
-        {
-            Assert.Equal(
-                ProjectDeletionOutcome.Deleted,
-                await new ProjectDeletionStore(context, cleanupQueue).DeleteAsync(
-                    seed.Project.Id,
-                    seed.Project.OwnerId,
-                    cancellationToken
-                )
-            );
-        }
-        else
-        {
-            Assert.Equal(
-                DatasetDeletionOutcome.Deleted,
-                await new DatasetDeletionStore(
-                    context,
-                    cleanupQueue,
-                    new ProjectWriteTransactionFactory(context)
-                ).DeleteAsync(
-                    seed.Dataset.Id,
-                    seed.Project.Id,
-                    seed.Project.OwnerId,
-                    cancellationToken
-                )
-            );
-        }
+        Assert.Equal(
+            DatasetDeletionOutcome.Deleted,
+            await new DatasetDeletionStore(
+                context,
+                cleanupQueue,
+                new OwnerWriteTransactionFactory(context)
+            ).DeleteAsync(
+                seed.Dataset.Id,
+                seed.Dataset.OwnerId,
+                cancellationToken
+            )
+        );
     }
 
     private static Task<int> ChangeAttemptTokenAsync(
@@ -875,7 +854,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
     {
         return new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             Options.Create(new ImportJobOptions()),
             NullLogger<ImportJobRepository>.Instance
         );
@@ -892,13 +871,9 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
 
     private async Task<Seed> SeedAsync(CancellationToken cancellationToken)
     {
-        var project = new Project(
-            Guid.NewGuid(),
-            "Fenced import project"
-        );
+        var resourceOwnerId = Guid.NewGuid();
         var dataset = new Dataset(
-            project.Id,
-            project.OwnerId,
+            resourceOwnerId,
             "Fenced dataset"
         );
         var version = new DatasetVersion(
@@ -914,7 +889,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         );
 
         await using var context = CreateContext();
-        context.AddRange(project, dataset, version, job);
+        context.AddRange(dataset, version, job);
         await context.SaveChangesAsync(cancellationToken);
 
         using var scope = _fixture.Services.CreateScope();
@@ -924,7 +899,6 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         await storage.SaveAsync(sourceKey, source, cancellationToken);
 
         return new Seed(
-            project,
             dataset,
             version,
             job
@@ -991,9 +965,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         CancellationToken cancellationToken)
     {
         // Model the future lease handoff in test SQL; production still only claims Pending jobs.
-        await using (var transaction = await new ProjectWriteTransactionFactory(context).BeginAsync(
-            seed.Project.Id,
-            seed.Project.OwnerId,
+        await using (var transaction = await new OwnerWriteTransactionFactory(context).BeginAsync(
+            seed.Dataset.OwnerId,
             cancellationToken
         ))
         {
@@ -1020,8 +993,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
     private async Task CleanupAsync(Seed seed)
     {
         await using var context = CreateContext();
-        await context.Projects
-            .Where(item => item.Id == seed.Project.Id)
+        await context.Datasets
+            .Where(item => item.Id == seed.Dataset.Id)
             .ExecuteDeleteAsync(CancellationToken.None);
 
         await context.StorageCleanupJobs
@@ -1036,7 +1009,6 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
     }
 
     private sealed record Seed(
-        Project Project,
         Dataset Dataset,
         DatasetVersion Version,
         ImportJob Job

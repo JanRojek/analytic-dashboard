@@ -17,7 +17,6 @@ public sealed class GetDashboardSnapshotHandler
     {
         var snapshot = await _dashboardRepository.GetEditorSnapshotAsync(
             query.DashboardId,
-            query.ProjectId,
             query.OwnerId,
             cancellationToken
         );

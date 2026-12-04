@@ -143,8 +143,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
     public async Task FailedFinalization_ShouldPreserveArtifactsEvenWhenCommitSucceeded_AndUseExistingDatasetCleanup(
         bool commitSucceeded)
     {
-        var project = new Project(Guid.NewGuid(), "Artifact publication project");
-        var dataset = new Dataset(project.Id, project.OwnerId, "Dataset");
+        var resourceOwnerId = Guid.NewGuid();
+        var dataset = new Dataset(resourceOwnerId, "Dataset");
         var previous = new DatasetVersion(dataset.Id, 1, "previous.csv");
         var next = new DatasetVersion(dataset.Id, 2, "next.csv");
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{next.Id:N}/source.csv";
@@ -166,7 +166,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                 CancellationToken
             );
 
-            seedContext.AddRange(project, dataset, previous, next, job);
+            seedContext.AddRange(dataset, previous, next, job);
             await seedContext.SaveChangesAsync(CancellationToken);
 
             previous.MarkReady(published.StorageKey, published.RowCount, published.ColumnCount);
@@ -251,8 +251,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                 DatasetDeletionOutcome.Deleted,
                 await deletion.DeleteAsync(
                     dataset.Id,
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     CancellationToken
                 )
             );
@@ -279,9 +278,9 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
     [Fact]
     public async Task DatasetCleanupFailure_ShouldNotDeleteAnotherDatasetsPublishedAttempt()
     {
-        var project = new Project(Guid.NewGuid(), "Cleanup ownership project");
-        var publishedDataset = new Dataset(project.Id, project.OwnerId, "Published dataset");
-        var removedDataset = new Dataset(project.Id, project.OwnerId, "Removed dataset");
+        var resourceOwnerId = Guid.NewGuid();
+        var publishedDataset = new Dataset(resourceOwnerId, "Published dataset");
+        var removedDataset = new Dataset(resourceOwnerId, "Removed dataset");
         var version = new DatasetVersion(publishedDataset.Id, 1, "source.csv");
         var publishedKey = $"datasets/{publishedDataset.Id:N}/versions/{version.Id:N}/attempts/{Guid.NewGuid():N}.parquet";
         var removedKey = $"datasets/{removedDataset.Id:N}/versions/{Guid.NewGuid():N}/attempts/{Guid.NewGuid():N}.parquet";
@@ -297,7 +296,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
             await storage.SaveAsync(publishedKey, published, CancellationToken);
             await storage.SaveAsync(removedKey, removed, CancellationToken);
 
-            context.AddRange(project, publishedDataset, removedDataset, version);
+            context.AddRange(publishedDataset, removedDataset, version);
             await context.SaveChangesAsync(CancellationToken);
 
             version.MarkReady(publishedKey, 1, 1);
@@ -309,8 +308,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                 DatasetDeletionOutcome.Deleted,
                 await deletion.DeleteAsync(
                     removedDataset.Id,
-                    project.Id,
-                    project.OwnerId,
+                    resourceOwnerId,
                     CancellationToken
                 )
             );

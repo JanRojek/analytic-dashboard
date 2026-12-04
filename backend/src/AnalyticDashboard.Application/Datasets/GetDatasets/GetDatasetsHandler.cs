@@ -1,6 +1,5 @@
 using AnalyticDashboard.Application.Common.Pagination;
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Domain.Entities;
 
 namespace AnalyticDashboard.Application.Datasets.GetDatasets;
@@ -9,35 +8,20 @@ public sealed class GetDatasetsHandler
 {
     private readonly IDatasetRepository _datasetRepository;
     private readonly IDatasetVersionRepository _versionRepository;
-    private readonly IProjectRepository _projectRepository;
 
     public GetDatasetsHandler(
         IDatasetRepository datasetRepository,
-        IDatasetVersionRepository versionRepository,
-        IProjectRepository projectRepository)
+        IDatasetVersionRepository versionRepository)
     {
         _datasetRepository = datasetRepository;
         _versionRepository = versionRepository;
-        _projectRepository = projectRepository;
     }
 
     public async Task<GetDatasetsResult> HandleAsync(
         GetDatasetsQuery query,
         CancellationToken cancellationToken)
     {
-        var project = await _projectRepository.GetByIdAndOwnerAsync(
-            query.ProjectId,
-            query.OwnerId,
-            cancellationToken
-        );
-
-        if (project is null)
-        {
-            return new GetDatasetsResult.NotFound();
-        }
-
-        var totalCount = await _datasetRepository.CountByProjectAndOwnerAsync(
-            query.ProjectId,
+        var totalCount = await _datasetRepository.CountByOwnerAsync(
             query.OwnerId,
             query.Search,
             query.ReadyOnly,
@@ -49,8 +33,7 @@ public sealed class GetDatasetsHandler
             totalCount
         );
 
-        var datasets = await _datasetRepository.GetPageByProjectAndOwnerAsync(
-            query.ProjectId,
+        var datasets = await _datasetRepository.GetPageByOwnerAsync(
             query.OwnerId,
             query.Search,
             query.ReadyOnly,

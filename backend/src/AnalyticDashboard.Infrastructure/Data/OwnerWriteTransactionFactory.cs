@@ -7,17 +7,16 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AnalyticDashboard.Infrastructure.Data;
 
-public sealed class ProjectWriteTransactionFactory : IProjectWriteTransactionFactory
+public sealed class OwnerWriteTransactionFactory : IOwnerWriteTransactionFactory
 {
     private readonly AppDbContext _dbContext;
 
-    public ProjectWriteTransactionFactory(AppDbContext dbContext)
+    public OwnerWriteTransactionFactory(AppDbContext dbContext)
     {
         _dbContext = dbContext;
     }
 
-    public async Task<IProjectWriteTransaction?> BeginAsync(
-        Guid projectId,
+    public async Task<IOwnerWriteTransaction> BeginAsync(
         Guid ownerId,
         CancellationToken cancellationToken)
     {
@@ -30,23 +29,7 @@ public sealed class ProjectWriteTransactionFactory : IProjectWriteTransactionFac
         {
             await OwnerAdvisoryLock.AcquireAsync(_dbContext, ownerId, cancellationToken);
 
-            var projects = await _dbContext.Projects
-                .FromSqlInterpolated($"""
-                    SELECT project.*
-                    FROM projects AS project
-                    WHERE project."Id" = {projectId} AND project."OwnerId" = {ownerId}
-                    FOR NO KEY UPDATE OF project
-                    """)
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-
-            if (projects.Count == 0)
-            {
-                await transaction.DisposeAsync();
-                return null;
-            }
-
-            return new ProjectWriteTransaction(transaction);
+            return new OwnerWriteTransaction(transaction);
         }
         catch
         {
@@ -55,11 +38,11 @@ public sealed class ProjectWriteTransactionFactory : IProjectWriteTransactionFac
         }
     }
 
-    private sealed class ProjectWriteTransaction : IProjectWriteTransaction
+    private sealed class OwnerWriteTransaction : IOwnerWriteTransaction
     {
         private readonly IDbContextTransaction _transaction;
 
-        public ProjectWriteTransaction(IDbContextTransaction transaction)
+        public OwnerWriteTransaction(IDbContextTransaction transaction)
         {
             _transaction = transaction;
         }

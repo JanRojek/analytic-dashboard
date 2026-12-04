@@ -16,7 +16,7 @@ public static class WidgetEndpoints
         this IEndpointRouteBuilder app)
     {
         var widgets = app
-            .MapGroup("/projects/{projectId:guid}/dashboards/{dashboardId:guid}/widgets")
+            .MapGroup("/dashboards/{dashboardId:guid}/widgets")
             .WithTags("Widgets")
             .RequireAuthorization()
             .ProducesProblem(
@@ -27,7 +27,6 @@ public static class WidgetEndpoints
             );
 
         widgets.MapGet("", async (
-            Guid projectId,
             Guid dashboardId,
             GetWidgetsHandler handler,
             ClaimsPrincipal user,
@@ -44,7 +43,6 @@ public static class WidgetEndpoints
 
             var query = new GetWidgetsQuery(
                 dashboardId,
-                projectId,
                 ownerId
             );
 
@@ -91,7 +89,6 @@ public static class WidgetEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound);
 
         widgets.MapGet("/{widgetId:guid}/data", async (
-            Guid projectId,
             Guid dashboardId,
             Guid widgetId,
             GetWidgetDataHandler handler,
@@ -110,7 +107,6 @@ public static class WidgetEndpoints
             var query = new GetWidgetDataQuery(
                 widgetId,
                 dashboardId,
-                projectId,
                 ownerId
             );
 
@@ -175,7 +171,6 @@ public static class WidgetEndpoints
         );
 
         widgets.MapPut("", async (
-            Guid projectId,
             Guid dashboardId,
             UpdateDashboardWidgetsRequest request,
             UpdateDashboardWidgetsHandler handler,
@@ -311,7 +306,6 @@ public static class WidgetEndpoints
             }
 
             var command = new UpdateDashboardWidgetsCommand(
-                projectId,
                 dashboardId,
                 ownerId,
                 dashboardWidgetUpdates,

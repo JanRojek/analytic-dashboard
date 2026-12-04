@@ -15,6 +15,10 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
         builder.ToTable("import_sessions", table =>
         {
             table.HasCheckConstraint(
+                "CK_import_sessions_OwnerId_NotEmpty",
+                "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid"
+            );
+            table.HasCheckConstraint(
                 "CK_import_sessions_FileSizeBytes_Positive",
                 "\"FileSizeBytes\" > 0"
             );
@@ -68,17 +72,9 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
             )
             .HasColumnType("jsonb");
 
-        builder.HasOne<Project>()
-            .WithMany()
-            .HasForeignKey(session => new { session.OwnerId, session.ProjectId })
-            .HasPrincipalKey(project => new { project.OwnerId, project.Id })
-            .HasConstraintName("FK_import_sessions_projects_ProjectId")
-            .OnDelete(DeleteBehavior.Restrict);
-
         builder.HasIndex(session => session.DatasetId).IsUnique();
         builder.HasIndex(session => session.DatasetVersionId).IsUnique();
         builder.HasIndex(session => new { session.Status, session.ExpiresAtUtc });
-        builder.HasIndex(session => new { session.ProjectId, session.Status });
         builder.HasIndex(session => new { session.OwnerId, session.ExpiresAtUtc })
             .HasFilter("\"Status\" <> 'Confirmed'");
     }

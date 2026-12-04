@@ -9,7 +9,6 @@ using AnalyticDashboard.Application.Datasets.GetDatasetRows;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Profiling;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Application.Widgets.Persistence;
 using AnalyticDashboard.Infrastructure.Auth.Email;
@@ -94,7 +93,6 @@ public static class DependencyInjection
 
         services.AddScoped<IWidgetRepository, WidgetRepository>();
 
-        services.AddScoped<IProjectRepository, ProjectRepository>();
 
         services.AddScoped<IUserAccountService, UserAccountService>();
 
@@ -174,11 +172,10 @@ public static class DependencyInjection
 
         services.AddScoped<IDatasetDeletionStore, DatasetDeletionStore>();
 
-        services.AddScoped<IProjectWriteTransactionFactory, ProjectWriteTransactionFactory>();
+        services.AddScoped<IOwnerWriteTransactionFactory, OwnerWriteTransactionFactory>();
 
         services.AddScoped<StorageCleanupProcessor>();
 
-        services.AddScoped<IProjectDeletionStore, ProjectDeletionStore>();
 
         var cleanupWorkerEnabled = configuration.GetValue(
             "StorageCleanup:WorkerEnabled",

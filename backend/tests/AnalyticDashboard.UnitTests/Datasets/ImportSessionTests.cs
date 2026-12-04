@@ -11,7 +11,6 @@ public sealed class ImportSessionTests
 
     private static ImportSession CreateSession() => new(
         Guid.NewGuid(),
-        Guid.NewGuid(),
         "sales.csv",
         1024L * 1024 * 1024,
         Now,
@@ -38,7 +37,7 @@ public sealed class ImportSessionTests
         Assert.Null(session.Configuration);
         Assert.Null(session.ConfirmedImportJobId);
 
-        var dataset = new Dataset(session.DatasetId, session.ProjectId, session.OwnerId, "Sales");
+        var dataset = new Dataset(session.DatasetId, session.OwnerId, "Sales");
         var version = new DatasetVersion(session.DatasetVersionId, dataset.Id, 1, session.OriginalFileName);
 
         Assert.Equal(session.DatasetId, dataset.Id);
@@ -92,7 +91,6 @@ public sealed class ImportSessionTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new ImportSession(
             Guid.NewGuid(),
-            Guid.NewGuid(),
             "sales.csv",
             bytes,
             Now,
@@ -108,7 +106,6 @@ public sealed class ImportSessionTests
     public void Constructor_ShouldRejectInvalidOriginalFileName(string name)
     {
         Assert.Throws<ArgumentException>(() => new ImportSession(
-            Guid.NewGuid(),
             Guid.NewGuid(),
             name,
             1L,

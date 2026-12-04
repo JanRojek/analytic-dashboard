@@ -18,7 +18,6 @@ public sealed class DeleteDatasetHandler
     {
         var outcome = await _deletionStore.DeleteAsync(
             command.DatasetId,
-            command.ProjectId,
             command.OwnerId,
             cancellationToken
         );

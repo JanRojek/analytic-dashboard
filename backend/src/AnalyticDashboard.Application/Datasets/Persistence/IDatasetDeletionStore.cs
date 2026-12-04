@@ -4,7 +4,6 @@ public interface IDatasetDeletionStore
 {
     Task<DatasetDeletionOutcome> DeleteAsync(
         Guid datasetId,
-        Guid projectId,
         Guid ownerId,
         CancellationToken cancellationToken
     );

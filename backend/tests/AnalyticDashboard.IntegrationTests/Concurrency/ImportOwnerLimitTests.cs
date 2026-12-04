@@ -1,7 +1,6 @@
 using System.Data.Common;
 
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Application.Projects.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
@@ -40,7 +39,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
         var seed = await SeedAsync([owner, sameOwner ? owner : Guid.NewGuid()], cancellationToken);
         try
         {
-            var gate = new SqlGate("WITH candidate_project AS MATERIALIZED");
+            var gate = new SqlGate("WITH candidate_job AS MATERIALIZED");
             await using var firstContext = CreateContext(gate);
             await using var secondContext = CreateContext();
             var firstTask = CreateRepository(firstContext).ClaimNextPendingAsync(cancellationToken);
@@ -131,7 +130,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TerminalOutcome_ShouldReleaseTheOwnerSlotAcrossProjects(
+    public async Task TerminalOutcome_ShouldReleaseTheOwnerSlot(
         bool complete)
     {
         using var deadline = CreateDeadline();
@@ -270,12 +269,9 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ClaimAndActiveSourceDeletion_ShouldRespectBothLockOrders(
-        bool deleteProject,
         bool claimFirst)
     {
         using var deadline = CreateDeadline();
@@ -285,8 +281,8 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
         try
         {
             var gate = new SqlGate(claimFirst
-                ? "WITH candidate_project AS MATERIALIZED"
-                : deleteProject ? "FOR UPDATE OF p" : "FOR NO KEY UPDATE OF project");
+                ? "WITH candidate_job AS MATERIALIZED"
+                : "FROM datasets AS ");
             await using var claiming = CreateContext(claimFirst ? gate : null);
             await using var deleting = CreateContext(claimFirst ? null : gate);
             await using var observer = CreateContext();
@@ -302,12 +298,12 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 {
                     claim = CreateRepository(claiming).ClaimNextPendingAsync(cancellationToken);
                     await gate.Reached.Task.WaitAsync(cancellationToken);
-                    deletion = DeleteAsync(deleting, seed, deleteProject, active: true, cancellationToken);
+                    deletion = DeleteAsync(deleting, seed, active: true, cancellationToken);
                     await PostgresLockObserver.WaitForBlockerAsync(observer, deletePid, claimPid, cancellationToken);
                 }
                 else
                 {
-                    deletion = DeleteAsync(deleting, seed, deleteProject, active: true, cancellationToken);
+                    deletion = DeleteAsync(deleting, seed, active: true, cancellationToken);
                     await gate.Reached.Task.WaitAsync(cancellationToken);
                     Assert.Null(await CreateRepository(claiming).ClaimNextPendingAsync(cancellationToken));
                 }
@@ -345,11 +341,8 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DeletingFinishedSource_ShouldDeferClaimsForTheSameOwner_AndAllowOtherOwners(
-        bool deleteProject)
+    [Fact]
+    public async Task DeletingFinishedSource_ShouldDeferClaimsForTheSameOwner_AndAllowOtherOwners()
     {
         using var deadline = CreateDeadline();
         var cancellationToken = deadline.Token;
@@ -373,9 +366,9 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     cancellationToken
                 )
             );
-            var gate = new SqlGate(deleteProject ? "FOR UPDATE OF p" : "FOR NO KEY UPDATE OF project");
+            var gate = new SqlGate("FROM datasets AS ");
             await using var deleting = CreateContext(gate);
-            var deletion = DeleteAsync(deleting, seed, deleteProject, active: false, cancellationToken);
+            var deletion = DeleteAsync(deleting, seed, active: false, cancellationToken);
             try
             {
                 await gate.Reached.Task.WaitAsync(cancellationToken);
@@ -415,7 +408,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Recovery_ShouldSkipAnOwnerWritingInAnotherProject_AndRecoverOtherOwners()
+    public async Task Recovery_ShouldSkipABusyOwner_AndRecoverOtherOwners()
     {
         using var deadline = CreateDeadline();
         var cancellationToken = deadline.Token;
@@ -438,8 +431,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
             await ExpireAsync(otherOwner.Job.Id, cancellationToken);
 
             await using var lockingContext = CreateContext();
-            await using (var transaction = await new ProjectWriteTransactionFactory(lockingContext).BeginAsync(
-                seed.Projects[1].Id,
+            await using (var transaction = await new OwnerWriteTransactionFactory(lockingContext).BeginAsync(
                 owner,
                 cancellationToken
             ))
@@ -598,7 +590,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     {
         return new ImportJobRepository(
             context,
-            new ProjectWriteTransactionFactory(context),
+            new OwnerWriteTransactionFactory(context),
             Options.Create(new ImportJobOptions()),
             NullLogger<ImportJobRepository>.Instance
         );
@@ -613,20 +605,14 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
 
     private async Task<Seed> SeedAsync(Guid[] owners, CancellationToken cancellationToken)
     {
-        var projects = new List<Project>();
         var datasets = new List<Dataset>();
         var versions = new List<DatasetVersion>();
         var jobs = new List<ImportJob>();
         await using var context = CreateContext();
         for (var index = 0; index < owners.Length; index++)
         {
-            var project = new Project(
-                owners[index],
-                $"Owner import project {index}"
-            );
             var dataset = new Dataset(
-                project.Id,
-                project.OwnerId,
+                owners[index],
                 "Owner dataset"
             );
             var version = new DatasetVersion(
@@ -639,10 +625,9 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 "source.csv",
                 $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"
             );
-            context.AddRange(project, dataset, version, job);
+            context.AddRange(dataset, version, job);
             context.Entry(job).Property(item => item.CreatedAtUtc).CurrentValue =
                 new DateTime(2026, 1, 1, 0, index, 0, DateTimeKind.Utc);
-            projects.Add(project);
             datasets.Add(dataset);
             versions.Add(version);
             jobs.Add(job);
@@ -650,7 +635,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
             await Storage.SaveAsync(job.SourceStorageKey, source, cancellationToken);
         }
         await context.SaveChangesAsync(cancellationToken);
-        return new Seed(projects, datasets, versions, jobs);
+        return new Seed(datasets, versions, jobs);
     }
 
     private async Task<ImportJob> ReadJobAsync(Guid jobId, CancellationToken cancellationToken)
@@ -696,46 +681,29 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     private static async Task DeleteAsync(
         AppDbContext context,
         Seed seed,
-        bool deleteProject,
         bool active,
         CancellationToken cancellationToken)
     {
         var cleanup = new StorageCleanupQueue(context);
-        if (deleteProject)
-        {
-            Assert.Equal(
-                active ? ProjectDeletionOutcome.ImportInProgress : ProjectDeletionOutcome.Deleted,
-                await new ProjectDeletionStore(context, cleanup).DeleteAsync(
-                    seed.Projects[0].Id,
-                    seed.Projects[0].OwnerId,
-                    cancellationToken
-                )
-            );
-        }
-        else
-        {
-            Assert.Equal(
-                active ? DatasetDeletionOutcome.ImportInProgress : DatasetDeletionOutcome.Deleted,
-                await new DatasetDeletionStore(
-                    context,
-                    cleanup,
-                    new ProjectWriteTransactionFactory(context)
-                ).DeleteAsync(
-                    seed.Datasets[0].Id,
-                    seed.Projects[0].Id,
-                    seed.Projects[0].OwnerId,
-                    cancellationToken
-                )
-            );
-        }
+        Assert.Equal(
+            active ? DatasetDeletionOutcome.ImportInProgress : DatasetDeletionOutcome.Deleted,
+            await new DatasetDeletionStore(
+                context,
+                cleanup,
+                new OwnerWriteTransactionFactory(context)
+            ).DeleteAsync(
+                seed.Datasets[0].Id,
+                seed.Datasets[0].OwnerId,
+                cancellationToken
+            )
+        );
     }
 
     private async Task CleanupAsync(Seed seed)
     {
         await using var context = CreateContext();
-        var projects = seed.Projects.Select(project => project.Id).ToArray();
         var datasets = seed.Datasets.Select(dataset => dataset.Id).ToArray();
-        await context.Projects.Where(project => projects.Contains(project.Id)).ExecuteDeleteAsync(CancellationToken.None);
+        await context.Datasets.Where(dataset => datasets.Contains(dataset.Id)).ExecuteDeleteAsync(CancellationToken.None);
         await context.StorageCleanupJobs.Where(job => datasets.Contains(job.DatasetId)).ExecuteDeleteAsync(CancellationToken.None);
         foreach (var dataset in seed.Datasets)
         {
@@ -762,7 +730,6 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     }
 
     private sealed record Seed(
-        IReadOnlyList<Project> Projects,
         IReadOnlyList<Dataset> Datasets,
         IReadOnlyList<DatasetVersion> Versions,
         IReadOnlyList<ImportJob> Jobs
@@ -789,7 +756,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
             DbDataReader result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("WITH candidate_project AS MATERIALIZED", StringComparison.Ordinal))
+            if (command.CommandText.Contains("WITH candidate_job AS MATERIALIZED", StringComparison.Ordinal))
             {
                 ClaimStatements++;
             }

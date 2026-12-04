@@ -16,7 +16,6 @@ public sealed class QueryDatasetHandler
     {
         var result = await _queryExecutor.ExecuteAsync(
             query.DatasetId,
-            query.ProjectId,
             query.OwnerId,
             query.GroupByColumn,
             query.MeasureColumn,

@@ -7,6 +7,4 @@ public abstract record GetDatasetsSummaryResult
         int ReadyCount,
         long TotalRows
     ) : GetDatasetsSummaryResult;
-
-    public sealed record NotFound : GetDatasetsSummaryResult;
 }
