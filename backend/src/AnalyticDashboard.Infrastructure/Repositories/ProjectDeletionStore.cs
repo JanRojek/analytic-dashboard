@@ -28,6 +28,8 @@ public sealed class ProjectDeletionStore : IProjectDeletionStore
         await using var transaction = await _dbContext.Database
             .BeginTransactionAsync(cancellationToken);
 
+        await OwnerAdvisoryLock.AcquireAsync(_dbContext, ownerId, cancellationToken);
+
         var lockedProjectIds = await _dbContext.Database
             .SqlQuery<Guid>(
                 $"""

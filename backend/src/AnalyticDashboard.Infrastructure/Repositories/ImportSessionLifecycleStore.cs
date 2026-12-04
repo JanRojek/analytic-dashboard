@@ -13,8 +13,6 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 
 public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 {
-    private const long OwnerSessionLockSeed = 0x4150455253455353;
-
     private readonly AppDbContext _dbContext;
     private readonly IProjectWriteTransactionFactory _transactionFactory;
     private readonly IStorageCleanupQueue _cleanupQueue;
@@ -44,21 +42,14 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             projectId,
+            ownerId,
             cancellationToken
         );
 
-        if (transaction is null
-            || !await OwnsProjectAsync(projectId, ownerId, cancellationToken))
+        if (transaction is null)
         {
             return new CreateImportSessionResult.ProjectNotFound();
         }
-
-        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            SELECT pg_advisory_xact_lock(hashtextextended({ownerId}::text, {OwnerSessionLockSeed}));
-            """,
-            cancellationToken
-        );
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
@@ -100,11 +91,11 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             projectId,
+            ownerId,
             cancellationToken
         );
 
-        if (transaction is null
-            || !await OwnsProjectAsync(projectId, ownerId, cancellationToken))
+        if (transaction is null)
         {
             return null;
         }
@@ -140,11 +131,11 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             projectId,
+            ownerId,
             cancellationToken
         );
 
-        if (transaction is null
-            || !await OwnsProjectAsync(projectId, ownerId, cancellationToken))
+        if (transaction is null)
         {
             return new CancelImportSessionResult.NotFound();
         }
@@ -175,13 +166,13 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        var candidate = await _dbContext.ImportSessions
-            .AsNoTracking()
-            .Where(session => session.ExpiresAtUtc <= now)
-            .OrderBy(session => session.ExpiresAtUtc)
-            .ThenBy(session => session.Id)
-            .Select(session => new { session.Id, session.ProjectId })
-            .FirstOrDefaultAsync(cancellationToken);
+        var candidate = await (
+            from expiredSession in _dbContext.ImportSessions
+            join project in _dbContext.Projects on expiredSession.ProjectId equals project.Id
+            where expiredSession.ExpiresAtUtc <= now
+            orderby expiredSession.ExpiresAtUtc, expiredSession.Id
+            select new { expiredSession.Id, expiredSession.ProjectId, project.OwnerId }
+        ).FirstOrDefaultAsync(cancellationToken);
 
         if (candidate is null)
         {
@@ -190,6 +181,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
         await using var transaction = await _transactionFactory.BeginAsync(
             candidate.ProjectId,
+            candidate.OwnerId,
             cancellationToken
         );
 
@@ -213,17 +205,6 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
         await transaction.CommitAsync(cancellationToken);
 
         return true;
-    }
-
-    private Task<bool> OwnsProjectAsync(
-        Guid projectId,
-        Guid ownerId,
-        CancellationToken cancellationToken)
-    {
-        return _dbContext.Projects.AnyAsync(
-            project => project.Id == projectId && project.OwnerId == ownerId,
-            cancellationToken
-        );
     }
 
     private Task<ImportSession?> GetFreshSessionAsync(

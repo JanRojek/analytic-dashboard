@@ -229,6 +229,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             {
                 await using var barrier = await new ProjectWriteTransactionFactory(context).BeginAsync(
                     project.Id,
+                    project.OwnerId,
                     cancellationToken
                 );
                 Assert.NotNull(barrier);

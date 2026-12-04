@@ -6,5 +6,6 @@ public sealed record ImportJobWorkItem(
     ImportJob Job,
     DatasetVersion Version,
     Dataset Dataset,
+    Guid OwnerId,
     long AttemptNumber
 );

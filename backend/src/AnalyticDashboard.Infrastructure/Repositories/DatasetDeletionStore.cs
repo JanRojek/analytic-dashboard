@@ -32,6 +32,7 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             projectId,
+            ownerId,
             cancellationToken
         );
 
@@ -44,10 +45,6 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
             .Where(dataset =>
                 dataset.Id == datasetId
                 && dataset.ProjectId == projectId
-                && _dbContext.Projects.Any(project =>
-                    project.Id == dataset.ProjectId
-                    && project.OwnerId == ownerId
-                )
             )
             .SingleOrDefaultAsync(cancellationToken);
 

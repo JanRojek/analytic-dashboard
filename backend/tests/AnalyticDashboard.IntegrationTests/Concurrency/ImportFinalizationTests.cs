@@ -992,6 +992,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         // Model the future lease handoff in test SQL; production still only claims Pending jobs.
         await using (var transaction = await new ProjectWriteTransactionFactory(context).BeginAsync(
             seed.Project.Id,
+            seed.Project.OwnerId,
             cancellationToken
         ))
         {

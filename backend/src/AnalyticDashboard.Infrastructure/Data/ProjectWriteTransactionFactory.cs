@@ -18,6 +18,7 @@ public sealed class ProjectWriteTransactionFactory : IProjectWriteTransactionFac
 
     public async Task<IProjectWriteTransaction?> BeginAsync(
         Guid projectId,
+        Guid ownerId,
         CancellationToken cancellationToken)
     {
         var transaction = await _dbContext.Database.BeginTransactionAsync(
@@ -27,11 +28,13 @@ public sealed class ProjectWriteTransactionFactory : IProjectWriteTransactionFac
 
         try
         {
+            await OwnerAdvisoryLock.AcquireAsync(_dbContext, ownerId, cancellationToken);
+
             var projects = await _dbContext.Projects
                 .FromSqlInterpolated($"""
                     SELECT project.*
                     FROM projects AS project
-                    WHERE project."Id" = {projectId}
+                    WHERE project."Id" = {projectId} AND project."OwnerId" = {ownerId}
                     FOR NO KEY UPDATE OF project
                     """)
                 .AsNoTracking()

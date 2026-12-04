@@ -13,8 +13,6 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 
 public sealed class ImportJobRepository : IImportJobRepository
 {
-    private const long OwnerClaimLockSeed = 0x4150455254555245;
-
     private readonly AppDbContext _dbContext;
     private readonly IProjectWriteTransactionFactory _transactionFactory;
     private readonly ImportJobOptions _options;
@@ -71,11 +69,8 @@ public sealed class ImportJobRepository : IImportJobRepository
 
             var ownerId = owners[0];
             skippedOwners.Add(ownerId);
-            var ownerLocks = await _dbContext.Database.SqlQuery<bool>($"""
-                SELECT pg_try_advisory_xact_lock(hashtextextended({ownerId}::text, {OwnerClaimLockSeed})) AS "Value"
-                """).ToListAsync(cancellationToken);
 
-            if (!ownerLocks.Single())
+            if (!await OwnerAdvisoryLock.TryAcquireAsync(_dbContext, ownerId, cancellationToken))
             {
                 continue;
             }
@@ -164,6 +159,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                 job,
                 version,
                 dataset,
+                ownerId,
                 job.AttemptNumber
             );
         }
@@ -178,6 +174,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
+            workItem.OwnerId,
             cancellationToken
         );
 
@@ -279,6 +276,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
+            workItem.OwnerId,
             cancellationToken
         );
 
@@ -353,6 +351,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
+            workItem.OwnerId,
             cancellationToken
         );
 
@@ -381,6 +380,7 @@ public sealed class ImportJobRepository : IImportJobRepository
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             workItem.Dataset.ProjectId,
+            workItem.OwnerId,
             cancellationToken
         );
 
@@ -406,10 +406,53 @@ public sealed class ImportJobRepository : IImportJobRepository
     public async Task<bool> RecoverNextExpiredAsync(
         CancellationToken cancellationToken)
     {
+        var skippedOwners = new List<Guid>();
+
+        while (true)
+        {
+            var owners = await _dbContext.Database.SqlQuery<Guid>($"""
+                SELECT project."OwnerId" AS "Value"
+                FROM import_jobs AS job
+                JOIN dataset_versions AS version ON version."Id" = job."DatasetVersionId"
+                JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
+                JOIN projects AS project ON project."Id" = dataset."ProjectId"
+                WHERE NOT (project."OwnerId" = ANY({skippedOwners.ToArray()}))
+                  AND ((job."Status" = {ImportJobStatus.Running.ToString()}
+                        AND (job."LeaseExpiresAtUtc" IS NULL OR job."LeaseExpiresAtUtc" <= clock_timestamp()))
+                       OR (job."Status" = {ImportJobStatus.Pending.ToString()}
+                           AND job."AttemptNumber" >= {_options.MaxAttempts}))
+                ORDER BY job."LeaseExpiresAtUtc" NULLS FIRST, job."Id"
+                LIMIT 1
+                """).ToListAsync(cancellationToken);
+
+            if (owners.Count == 0)
+            {
+                return false;
+            }
+
+            var ownerId = owners[0];
+            skippedOwners.Add(ownerId);
+
+            if (await TryRecoverExpiredForOwnerAsync(ownerId, cancellationToken))
+            {
+                return true;
+            }
+        }
+    }
+
+    private async Task<bool> TryRecoverExpiredForOwnerAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken)
+    {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             cancellationToken
         );
+
+        if (!await OwnerAdvisoryLock.TryAcquireAsync(_dbContext, ownerId, cancellationToken))
+        {
+            return false;
+        }
 
         var recovered = await _dbContext.ImportJobs
             .FromSqlInterpolated($"""
@@ -419,10 +462,11 @@ public sealed class ImportJobRepository : IImportJobRepository
                     JOIN dataset_versions AS version ON version."Id" = expired_job."DatasetVersionId"
                     JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
                     JOIN projects AS project ON project."Id" = dataset."ProjectId"
-                    WHERE (expired_job."Status" = {ImportJobStatus.Running.ToString()}
-                           AND (expired_job."LeaseExpiresAtUtc" IS NULL OR expired_job."LeaseExpiresAtUtc" <= clock_timestamp()))
-                       OR (expired_job."Status" = {ImportJobStatus.Pending.ToString()}
-                           AND expired_job."AttemptNumber" >= {_options.MaxAttempts})
+                    WHERE project."OwnerId" = {ownerId}
+                      AND ((expired_job."Status" = {ImportJobStatus.Running.ToString()}
+                            AND (expired_job."LeaseExpiresAtUtc" IS NULL OR expired_job."LeaseExpiresAtUtc" <= clock_timestamp()))
+                           OR (expired_job."Status" = {ImportJobStatus.Pending.ToString()}
+                               AND expired_job."AttemptNumber" >= {_options.MaxAttempts}))
                     ORDER BY expired_job."LeaseExpiresAtUtc" NULLS FIRST, expired_job."Id"
                     LIMIT 1
                     FOR NO KEY UPDATE OF project SKIP LOCKED

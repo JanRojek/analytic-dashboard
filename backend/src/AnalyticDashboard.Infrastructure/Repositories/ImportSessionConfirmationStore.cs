@@ -34,12 +34,11 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             projectId,
+            ownerId,
             cancellationToken
         );
 
-        if (transaction is null || !await _dbContext.Projects.AnyAsync(
-            project => project.Id == projectId && project.OwnerId == ownerId,
-            cancellationToken))
+        if (transaction is null)
         {
             return new ImportSessionConfirmationResult.NotFound();
         }

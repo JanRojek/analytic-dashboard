@@ -309,9 +309,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 {
                     deletion = DeleteAsync(deleting, seed, deleteProject, active: true, cancellationToken);
                     await gate.Reached.Task.WaitAsync(cancellationToken);
-                    claim = CreateRepository(claiming).ClaimNextPendingAsync(cancellationToken);
-                    var claimed = Assert.IsType<ImportJobWorkItem>(await claim.WaitAsync(cancellationToken));
-                    Assert.Equal(seed.Jobs[1].Id, claimed.Job.Id);
+                    Assert.Null(await CreateRepository(claiming).ClaimNextPendingAsync(cancellationToken));
                 }
             }
             finally
@@ -327,7 +325,16 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 }
             }
 
-            Assert.Null(await CreateRepository(observer).ClaimNextPendingAsync(cancellationToken));
+            var repository = CreateRepository(observer);
+            if (!claimFirst)
+            {
+                var claimed = Assert.IsType<ImportJobWorkItem>(
+                    await repository.ClaimNextPendingAsync(cancellationToken)
+                );
+                Assert.Equal(seed.Jobs[0].Id, claimed.Job.Id);
+            }
+
+            Assert.Null(await repository.ClaimNextPendingAsync(cancellationToken));
             Assert.Equal(2, await observer.Datasets.CountAsync(cancellationToken));
             Assert.False(await observer.StorageCleanupJobs.AnyAsync(cancellationToken));
             await AssertOwnerLimitAsync(observer, cancellationToken);
@@ -341,13 +348,13 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeletingFinishedSource_ShouldAllowAClaimInTheSameOwnersOtherProject(
+    public async Task DeletingFinishedSource_ShouldDeferClaimsForTheSameOwner_AndAllowOtherOwners(
         bool deleteProject)
     {
         using var deadline = CreateDeadline();
         var cancellationToken = deadline.Token;
         var owner = Guid.NewGuid();
-        var seed = await SeedAsync([owner, owner], cancellationToken);
+        var seed = await SeedAsync([owner, owner, Guid.NewGuid()], cancellationToken);
         try
         {
             await using var context = CreateContext();
@@ -377,7 +384,10 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     await repository.ClaimNextPendingAsync(cancellationToken)
                 );
 
-                Assert.Equal(seed.Jobs[1].Id, next.Job.Id);
+                Assert.Equal(seed.Jobs[2].Id, next.Job.Id);
+                var waiting = await ReadJobAsync(seed.Jobs[1].Id, cancellationToken);
+                Assert.Equal(ImportJobStatus.Pending, waiting.Status);
+                Assert.Equal(0L, waiting.AttemptNumber);
             }
             finally
             {
@@ -391,7 +401,62 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 cancellationToken
             ));
             Assert.True(await Storage.ExistsAsync(result.StorageKey, cancellationToken));
+
+            var resumed = Assert.IsType<ImportJobWorkItem>(
+                await repository.ClaimNextPendingAsync(cancellationToken)
+            );
+            Assert.Equal(seed.Jobs[1].Id, resumed.Job.Id);
             await AssertOwnerLimitAsync(context, cancellationToken);
+        }
+        finally
+        {
+            await CleanupAsync(seed);
+        }
+    }
+
+    [Fact]
+    public async Task Recovery_ShouldSkipAnOwnerWritingInAnotherProject_AndRecoverOtherOwners()
+    {
+        using var deadline = CreateDeadline();
+        var cancellationToken = deadline.Token;
+        var owner = Guid.NewGuid();
+        var seed = await SeedAsync([owner, owner, Guid.NewGuid()], cancellationToken);
+        try
+        {
+            await using var context = CreateContext();
+            var repository = CreateRepository(context);
+            var first = Assert.IsType<ImportJobWorkItem>(
+                await repository.ClaimNextPendingAsync(cancellationToken)
+            );
+            var otherOwner = Assert.IsType<ImportJobWorkItem>(
+                await repository.ClaimNextPendingAsync(cancellationToken)
+            );
+            Assert.Equal(seed.Jobs[0].Id, first.Job.Id);
+            Assert.Equal(seed.Jobs[2].Id, otherOwner.Job.Id);
+
+            await ExpireAsync(first.Job.Id, cancellationToken);
+            await ExpireAsync(otherOwner.Job.Id, cancellationToken);
+
+            await using var lockingContext = CreateContext();
+            await using (var transaction = await new ProjectWriteTransactionFactory(lockingContext).BeginAsync(
+                seed.Projects[1].Id,
+                owner,
+                cancellationToken
+            ))
+            {
+                Assert.NotNull(transaction);
+
+                Assert.True(await repository.RecoverNextExpiredAsync(cancellationToken));
+                Assert.Equal(ImportJobStatus.Pending, (await ReadJobAsync(otherOwner.Job.Id, cancellationToken)).Status);
+
+                Assert.False(await repository.RecoverNextExpiredAsync(cancellationToken));
+                var stillRunning = await ReadJobAsync(first.Job.Id, cancellationToken);
+                Assert.Equal(ImportJobStatus.Running, stillRunning.Status);
+                Assert.Equal(first.AttemptNumber, stillRunning.AttemptNumber);
+            }
+
+            Assert.True(await repository.RecoverNextExpiredAsync(cancellationToken));
+            Assert.Equal(ImportJobStatus.Pending, (await ReadJobAsync(first.Job.Id, cancellationToken)).Status);
         }
         finally
         {

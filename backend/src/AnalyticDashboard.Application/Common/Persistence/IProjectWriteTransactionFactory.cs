@@ -4,6 +4,7 @@ public interface IProjectWriteTransactionFactory
 {
     Task<IProjectWriteTransaction?> BeginAsync(
         Guid projectId,
+        Guid ownerId,
         CancellationToken cancellationToken
     );
 }

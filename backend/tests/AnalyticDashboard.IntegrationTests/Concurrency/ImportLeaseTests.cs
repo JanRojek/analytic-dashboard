@@ -506,6 +506,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                 context.ImportJobs.Local.Single(),
                 seed.Version,
                 seed.Dataset,
+                seed.Project.OwnerId,
                 1
             );
 
@@ -944,6 +945,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         await using var context = CreateContext();
         await using var transaction = await new ProjectWriteTransactionFactory(context).BeginAsync(
             seed.Project.Id,
+            seed.Project.OwnerId,
             cancellationToken
         );
         Assert.NotNull(transaction);
@@ -1174,7 +1176,6 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
 
     private sealed class RecoveryObserver : DbCommandInterceptor
     {
-        private int _count;
         public TaskCompletionSource FirstPass { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource SecondPass { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1184,17 +1185,15 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
             DbDataReader result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("FROM import_jobs AS expired_job", StringComparison.Ordinal))
+            if (command.CommandText.Contains("SELECT project.\"OwnerId\" AS \"Value\"", StringComparison.Ordinal))
             {
-                if (Interlocked.Increment(ref _count) == 1)
-                {
-                    FirstPass.TrySetResult();
-                }
-                else
-                {
-                    SecondPass.TrySetResult();
-                }
+                FirstPass.TrySetResult();
             }
+            else if (command.CommandText.Contains("FROM import_jobs AS expired_job", StringComparison.Ordinal))
+            {
+                SecondPass.TrySetResult();
+            }
+
             return ValueTask.FromResult(result);
         }
     }

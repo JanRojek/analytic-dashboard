@@ -185,6 +185,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
                     running,
                     version,
                     dataset,
+                    seed.Projects[0].OwnerId,
                     running.AttemptNumber
                 ),
                 "Release the owner slot after the first claim.",

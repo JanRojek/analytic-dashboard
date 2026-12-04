@@ -147,6 +147,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
                     .GetRequiredService<IProjectWriteTransactionFactory>();
                 await using var transaction = await transactions.BeginAsync(
                     seed.OtherProjectId,
+                    seed.OtherOwnerId,
                     cancellationToken
                 );
                 Assert.NotNull(transaction);
@@ -306,6 +307,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
             ownerId,
             project.Id,
             otherProject.Id,
+            otherProject.OwnerId,
             dashboard.Id,
             otherDashboard.Id,
             stable.Id,
@@ -463,6 +465,7 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         Guid OwnerId,
         Guid ProjectId,
         Guid OtherProjectId,
+        Guid OtherOwnerId,
         Guid DashboardId,
         Guid OtherDashboardId,
         Guid StableDatasetId,

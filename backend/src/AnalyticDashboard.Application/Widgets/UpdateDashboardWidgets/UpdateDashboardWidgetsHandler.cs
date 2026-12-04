@@ -36,6 +36,7 @@ public sealed class UpdateDashboardWidgetsHandler
     {
         await using var transaction = await _transactionFactory.BeginAsync(
             command.ProjectId,
+            command.OwnerId,
             cancellationToken
         );
 
