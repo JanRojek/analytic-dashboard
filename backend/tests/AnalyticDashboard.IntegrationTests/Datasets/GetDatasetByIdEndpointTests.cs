@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using AnalyticDashboard.Api.Contracts.Datasets;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
+
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AnalyticDashboard.IntegrationTests.Datasets;
@@ -197,4 +199,50 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
         );
     }
 
+    [Fact]
+    public async Task DatasetReads_ShouldRejectCurrentVersionBelongingToAnotherUsersDataset()
+    {
+        var ownerId = Guid.NewGuid();
+        var dataset = new Dataset(ownerId, "Owned dataset");
+        var foreignDataset = new Dataset(Guid.NewGuid(), "Foreign dataset");
+        var foreignVersion = new DatasetVersion(foreignDataset.Id, 1, "private.csv");
+        foreignVersion.MarkReady($"datasets/{foreignDataset.Id:N}/result.parquet", 25, 4);
+
+        await AddDatasetAsync(foreignDataset);
+        await AddDatasetAsync(dataset, foreignVersion);
+
+        using var detailRequest = CreateGetRequest(dataset.Id, ownerId);
+        using var detailResponse = await _fixture.Client.SendAsync(detailRequest, CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+        var detail = await detailResponse.Content.ReadFromJsonAsync<DatasetResponse>(CancellationToken);
+        Assert.NotNull(detail);
+        Assert.Equal(dataset.Id, detail.Id);
+        Assert.Null(detail.CurrentVersion);
+
+        foreach (var endpoint in new[] { "profile", "rows" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/datasets/{dataset.Id}/{endpoint}");
+            request.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
+
+            using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        using var queryRequest = new HttpRequestMessage(HttpMethod.Post, $"/datasets/{dataset.Id}/query");
+        queryRequest.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
+        queryRequest.Content = JsonContent.Create(new QueryDatasetRequest(
+            "Country",
+            "Amount",
+            "Sum"
+        ));
+
+        using var queryResponse = await _fixture.Client.SendAsync(queryRequest, CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, queryResponse.StatusCode);
+        var problem = await queryResponse.Content.ReadFromJsonAsync<HttpValidationProblemDetails>(CancellationToken);
+        Assert.NotNull(problem);
+        Assert.Equal("Dataset has no ready version.", Assert.Single(problem.Errors["Query"]));
+    }
 }
