@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@mantine/core";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 
 import {
   addWidget,
@@ -46,6 +46,7 @@ import {
   type EditorDocument,
 } from "../../../mocks/editor";
 import { useSession } from "../../../session/SessionContext";
+import type { RegisterNavigationGuard } from "../../../layout/AppLayout";
 import { useDatasetProfile } from "../../data/hooks";
 import { chartTypes } from "../chartConfig";
 import { orderedWidgets } from "../dashboardUtils";
@@ -85,6 +86,8 @@ export function DashboardWorkspace({
   const { adapter, mode, session, cacheScope } = useSession();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const registerNavigationGuard =
+    useOutletContext<RegisterNavigationGuard | null>();
   const scope = editorScope(mode, session?.user.id || "");
   const draftKey = `aperture:widget-drafts:${scope}:${dashboard.id}`;
   const snapshotDraftKey = `${scope}:editor:${dashboard.id}:snapshot-draft`;
@@ -226,16 +229,30 @@ export function DashboardWorkspace({
   const hasUnsavedChanges =
     mode === "api" ? autosave.status !== "saved" : dirty;
 
+  const confirmLeave = useCallback(
+    () =>
+      !hasUnsavedChanges ||
+      window.confirm(
+        "Some changes are not saved yet. Your local draft will remain in this browser, but Preview may show the last saved version. Leave the editor?",
+      ),
+    [hasUnsavedChanges],
+  );
+
   useEffect(() => {
     if (!hasUnsavedChanges || !editing) return;
+
+    const unregister = registerNavigationGuard?.(confirmLeave);
 
     const guard = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
 
     window.addEventListener("beforeunload", guard);
-    return () => window.removeEventListener("beforeunload", guard);
-  }, [hasUnsavedChanges, editing]);
+    return () => {
+      window.removeEventListener("beforeunload", guard);
+      unregister?.();
+    };
+  }, [hasUnsavedChanges, editing, registerNavigationGuard, confirmLeave]);
 
   useEffect(() => {
     if (!editing) return;
@@ -359,16 +376,7 @@ export function DashboardWorkspace({
   }
 
   function leave(path: string) {
-    if (
-      hasUnsavedChanges &&
-      !window.confirm(
-        "Some changes are not saved yet. Your local draft will remain in this browser, but Preview may show the last saved version. Leave the editor?",
-      )
-    ) {
-      return;
-    }
-
-    navigate(path);
+    if (confirmLeave()) navigate(path);
   }
 
   const selectChart = useCallback((id: string) => {
@@ -493,7 +501,6 @@ export function DashboardWorkspace({
       <DashboardWorkspaceHeader
         dashboardName={dashboard.name}
         editing={editing}
-        isDemo={mode === "demo"}
         dirty={hasUnsavedChanges}
         saveStatus={saveStatus}
         onBack={() => leave(`/dashboards`)}
@@ -541,7 +548,7 @@ export function DashboardWorkspace({
       )}
 
       <div className="canvas-work-area">
-        <main className="canvas-stage">
+        <section className="canvas-stage" aria-label="Dashboard canvas">
           <div className="canvas-size-label">
             {editing ? "DASHBOARD CANVAS" : "DASHBOARD PREVIEW"}
             <span>
@@ -667,7 +674,7 @@ export function DashboardWorkspace({
                 : "Layout changes are saved automatically in this browser."}
             </p>
           )}
-        </main>
+        </section>
 
         {editing && (
           <aside className="canvas-inspector">

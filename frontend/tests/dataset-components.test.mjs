@@ -373,17 +373,36 @@ test("dashboard library uses URL pages, server totals and account-level links", 
   }
 });
 
-test("workspace navigation exposes Data, Explore and Dashboards directly", () => {
+test("workspace navigation marks the section for library, detail, and editor routes", () => {
+  const routes = [
+    ["/data", "/data", "/data"],
+    ["/data/:datasetId", "/data/source", "/data"],
+    ["/dashboards", "/dashboards", "/dashboards"],
+    ["/dashboards/:dashboardId/edit", "/dashboards/board/edit", "/dashboards"],
+    ["/dashboards/:dashboardId/view", "/dashboards/board/view", "/dashboards"],
+    ["/explore", "/explore", "/explore"],
+  ];
   const client = queryClient();
   try {
-    const markup = render(h(AppLayout), client, {
-      path: "/data",
-      url: "/data",
-    });
-    for (const href of ["/data", "/explore", "/dashboards"]) {
-      assert.ok(markup.includes('href="' + href + '"'));
+    for (const [path, url, active] of routes) {
+      const markup = render(h(AppLayout), client, { path, url });
+      const links = markup.match(/<a [^>]*>/g) ?? [];
+      assert.equal(
+        links.filter((link) => link.includes('aria-current="page"')).length,
+        1,
+      );
+      assert.ok(
+        links.some(
+          (link) =>
+            link.includes('aria-current="page"') &&
+            link.includes('href="' + active + '"'),
+        ),
+      );
+      for (const href of ["/data", "/explore", "/dashboards"]) {
+        assert.ok(markup.includes('href="' + href + '"'));
+      }
+      assert.ok(!markup.includes('href="/projects'));
     }
-    assert.doesNotMatch(markup, /\/projects/);
   } finally {
     client.clear();
   }

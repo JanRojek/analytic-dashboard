@@ -1,12 +1,10 @@
 ﻿import { Button, Tooltip } from "@mantine/core";
 
-import { Brand } from "../../../components/Brand";
 import { Icon } from "../../../components/Icon";
 
 type DashboardWorkspaceHeaderProps = {
   dashboardName: string;
   editing: boolean;
-  isDemo: boolean;
   dirty: boolean;
   saveStatus: string;
   onBack: () => void;
@@ -17,7 +15,6 @@ type DashboardWorkspaceHeaderProps = {
 export function DashboardWorkspaceHeader({
   dashboardName,
   editing,
-  isDemo,
   dirty,
   saveStatus,
   onBack,
@@ -26,28 +23,15 @@ export function DashboardWorkspaceHeader({
 }: DashboardWorkspaceHeaderProps) {
   return (
     <header className="canvas-header">
-      <div
-        className="canvas-header-start"
-        onClickCapture={(event) => {
-          if (
-            dirty &&
-            (event.target as HTMLElement).closest("a") &&
-            !window.confirm(
-              "Leave this editor? Your unsaved draft will remain in this browser.",
-            )
-          ) {
-            event.preventDefault();
-          }
-        }}
+      <button
+        type="button"
+        className="canvas-back"
+        onClick={onBack}
+        aria-label="Back to dashboards"
       >
-        <Brand />
-        <span className="canvas-header-divider" />
-
-        <button type="button" className="canvas-back" onClick={onBack}>
-          <Icon name="back" size={16} />
-          <span>Dashboards</span>
-        </button>
-      </div>
+        <Icon name="back" size={16} />
+        <span>Dashboards</span>
+      </button>
 
       <div className="canvas-document-name">
         <Icon name="dashboard" size={17} />
@@ -58,8 +42,6 @@ export function DashboardWorkspaceHeader({
       </div>
 
       <div className="canvas-actions">
-        {isDemo && <span className="canvas-demo-label">Demo</span>}
-
         {editing ? (
           <>
             <span className="canvas-save-status" role="status">

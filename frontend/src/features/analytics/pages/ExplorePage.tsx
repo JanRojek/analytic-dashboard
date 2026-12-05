@@ -43,7 +43,7 @@ export function ExplorePage() {
   );
 
   return (
-    <div className="page-content analytics-page">
+    <div className="page-content page-content-wide analytics-page">
       <PageHeading
         eyebrow="FROM DATA TO INSIGHT"
         title="Ask your data a question."

@@ -1,26 +1,10 @@
 ﻿@media (min-width: 1600px) {
-  .is-editing .dashboard-paper,
-  .is-editing .canvas-size-label {
-    max-width: none;
-  }
-
   .canvas-work-area {
     grid-template-columns: minmax(0, 1fr) 280px;
   }
 
   .canvas-stage {
     padding: 32px 55px;
-  }
-
-  .dashboard-paper {
-    max-width: 1100px;
-    margin: 0 auto;
-  }
-
-  .canvas-size-label {
-    max-width: 1100px;
-    margin-left: auto;
-    margin-right: auto;
   }
 }
 
@@ -214,22 +198,8 @@
     flex-wrap: wrap;
   }
 
-  .canvas-header .brand {
-    font-size: 18px;
-  }
-
-  .canvas-header .brand > svg {
-    width: 21px;
-    height: 21px;
-  }
-
-  .canvas-back > span,
-  .canvas-demo-label {
+  .canvas-back > span {
     display: none;
-  }
-
-  .canvas-header-start {
-    gap: 12px;
   }
 
   .canvas-actions {

@@ -23,6 +23,7 @@
 }
 
 .data-table-scroll {
+  position: relative;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #d6ded3 transparent;

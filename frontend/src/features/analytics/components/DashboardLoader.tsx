@@ -1,6 +1,5 @@
 ﻿import { Link, useParams } from "react-router-dom";
 
-import { Brand } from "../../../components/Brand";
 import { ErrorState, LoadingState } from "../../../components/Feedback";
 import { useDashboardEditorState } from "../../dashboards/hooks";
 
@@ -32,17 +31,15 @@ function DashboardLoaderContent({
   // snapshot has been fetched before constructing an editor history.
   if (!editorState.isFetchedAfterMount && !editorState.isError) {
     return (
-      <main className="canvas-loading">
-        <Brand />
+      <div className="canvas-loading">
         <LoadingState label="Opening your dashboard…" />
-      </main>
+      </div>
     );
   }
 
   if (editorState.isError) {
     return (
-      <main className="canvas-loading">
-        <Brand />
+      <div className="canvas-loading">
         <Link className="text-link" to={`/dashboards`}>
           Back to dashboards
         </Link>
@@ -50,16 +47,15 @@ function DashboardLoaderContent({
           error={editorState.error}
           retry={() => void editorState.refetch()}
         />
-      </main>
+      </div>
     );
   }
 
   if (!editorState.data) {
     return (
-      <main className="canvas-loading">
-        <Brand />
+      <div className="canvas-loading">
         <LoadingState label="Opening your dashboard…" />
-      </main>
+      </div>
     );
   }
 

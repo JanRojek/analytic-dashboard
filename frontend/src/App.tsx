@@ -167,15 +167,15 @@ export default function App() {
               <Route path="data/:datasetId" element={<DatasetPage />} />
               <Route path="explore" element={<ExplorePage />} />
               <Route path="dashboards" element={<DashboardsPage />} />
+              <Route
+                path="dashboards/:dashboardId/edit"
+                element={<DashboardEditorPage />}
+              />
+              <Route
+                path="dashboards/:dashboardId/view"
+                element={<DashboardViewPage />}
+              />
             </Route>
-            <Route
-              path="dashboards/:dashboardId/edit"
-              element={<DashboardEditorPage />}
-            />
-            <Route
-              path="dashboards/:dashboardId/view"
-              element={<DashboardViewPage />}
-            />
           </Route>
           <Route
             path="*"
