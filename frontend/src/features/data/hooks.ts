@@ -4,52 +4,43 @@ import { queryKeys } from "../../data/queryKeys";
 import type { DatasetListParams } from "../../data/types";
 import { normalizeDatasetListParams } from "../../data/pagination";
 
-export function useDatasets(
-  projectId: string,
-  params: DatasetListParams = {},
-  enabled = true,
-) {
-  const { adapter } = useSession();
+export function useDatasets(params: DatasetListParams = {}, enabled = true) {
+  const { adapter, cacheScope } = useSession();
   const filters = normalizeDatasetListParams(params);
   const { page, pageSize, search, readyOnly } = filters;
 
   return useQuery({
     queryKey: queryKeys.datasets.page(
-      projectId,
+      cacheScope,
       page,
       pageSize,
       search,
       readyOnly,
     ),
-    queryFn: () => adapter.listDatasets(projectId, filters),
-    enabled: enabled && Boolean(projectId),
+    queryFn: () => adapter.listDatasets(filters),
+    enabled,
   });
 }
 
-export function useDatasetsSummary(projectId: string) {
-  const { adapter } = useSession();
+export function useDatasetsSummary() {
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.datasets.summary(projectId),
-    queryFn: () => adapter.getDatasetsSummary(projectId),
-    enabled: Boolean(projectId),
+    queryKey: queryKeys.datasets.summary(cacheScope),
+    queryFn: () => adapter.getDatasetsSummary(),
   });
 }
 
 const IMPORT_STATUS_POLL_INTERVAL_MS = 750;
 
-export function useImportStatus(
-  projectId: string,
-  datasetId: string,
-  enabled = true,
-) {
-  const { adapter, mode } = useSession();
+export function useImportStatus(datasetId: string, enabled = true) {
+  const { adapter, cacheScope, mode } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.datasets.importStatus(projectId, datasetId),
-    queryFn: () => adapter.getImportStatus(projectId, datasetId),
+    queryKey: queryKeys.datasets.importStatus(cacheScope, datasetId),
+    queryFn: () => adapter.getImportStatus(datasetId),
 
-    enabled: mode === "api" && enabled && Boolean(projectId && datasetId),
+    enabled: mode === "api" && enabled && Boolean(datasetId),
 
     refetchInterval: (query) => {
       if (query.state.error) return false;
@@ -65,29 +56,28 @@ export function useImportStatus(
   });
 }
 
-export function useDeleteDataset(projectId: string) {
-  const { adapter } = useSession();
+export function useDeleteDataset() {
+  const { adapter, cacheScope } = useSession();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (datasetId: string) =>
-      adapter.deleteDataset(projectId, datasetId),
+    mutationFn: (datasetId: string) => adapter.deleteDataset(datasetId),
 
     onSuccess: async (_, datasetId) => {
-      // All filtered pages and the project-wide summary share this prefix.
+      // All filtered pages and the account-wide summary share this prefix.
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.datasets.list(projectId),
+        queryKey: queryKeys.datasets.list(cacheScope),
       });
 
       // Discard cached information derived from the deleted source.
       const removedDatasetKeys = [
-        queryKeys.datasets.detail(projectId, datasetId),
-        queryKeys.datasets.profile(projectId, datasetId),
-        queryKeys.datasets.importStatus(projectId, datasetId),
-        ["dataset-rows", projectId, datasetId],
-        ["prepared-preview", projectId, datasetId],
-        ["chart-data", projectId, datasetId],
-        ["exploration", projectId, datasetId],
+        queryKeys.datasets.detail(cacheScope, datasetId),
+        queryKeys.datasets.profile(cacheScope, datasetId),
+        queryKeys.datasets.importStatus(cacheScope, datasetId),
+        ["dataset-rows", cacheScope, datasetId],
+        ["prepared-preview", cacheScope, datasetId],
+        ["chart-data", cacheScope, datasetId],
+        ["exploration", cacheScope, datasetId],
       ];
 
       for (const queryKey of removedDatasetKeys) {
@@ -99,78 +89,69 @@ export function useDeleteDataset(projectId: string) {
       // its local unsaved state must not be replaced by a server snapshot.
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: ["dashboard", projectId],
+          queryKey: ["dashboard", cacheScope],
           refetchType: "inactive",
         }),
         queryClient.invalidateQueries({
-          queryKey: ["dashboard-editor-state", projectId],
+          queryKey: ["dashboard-editor-state", cacheScope],
           refetchType: "inactive",
         }),
         queryClient.invalidateQueries({
-          queryKey: ["widgets", projectId],
+          queryKey: ["widgets", cacheScope],
         }),
         queryClient.invalidateQueries({
-          queryKey: ["widget-data", projectId],
+          queryKey: ["widget-data", cacheScope],
         }),
       ]);
     },
   });
 }
 
-export function useDataset(
-  projectId: string,
-  datasetId: string,
-  enabled = true,
-) {
-  const { adapter } = useSession();
+export function useDataset(datasetId: string, enabled = true) {
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.datasets.detail(projectId, datasetId),
-    queryFn: () => adapter.getDataset(projectId, datasetId),
-    enabled: enabled && Boolean(projectId && datasetId),
+    queryKey: queryKeys.datasets.detail(cacheScope, datasetId),
+    queryFn: () => adapter.getDataset(datasetId),
+    enabled: enabled && Boolean(datasetId),
   });
 }
 
-export function useDatasetProfile(
-  projectId: string,
-  datasetId: string,
-  enabled = true,
-) {
-  const { adapter } = useSession();
+export function useDatasetProfile(datasetId: string, enabled = true) {
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.datasets.profile(projectId, datasetId),
-    queryFn: () => adapter.getProfile(projectId, datasetId),
+    queryKey: queryKeys.datasets.profile(cacheScope, datasetId),
+    queryFn: () => adapter.getProfile(datasetId),
     enabled,
   });
 }
 
 export function useDatasetRows(
-  projectId: string,
   datasetId: string,
   page: number,
   pageSize: number,
   enabled = true,
 ) {
-  const { adapter } = useSession();
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.datasets.rows(projectId, datasetId, page, pageSize),
-    queryFn: () => adapter.getDatasetRows(projectId, datasetId, page, pageSize),
+    queryKey: queryKeys.datasets.rows(cacheScope, datasetId, page, pageSize),
+    queryFn: () => adapter.getDatasetRows(datasetId, page, pageSize),
     enabled,
   });
 }
 
-export function useImportDataset(projectId: string) {
-  const { adapter } = useSession();
+export function useImportDataset() {
+  const { adapter, cacheScope } = useSession();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (upload: File) => adapter.importCsv(projectId, upload),
+    mutationFn: (upload: File) => adapter.importCsv(upload),
 
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.datasets.list(projectId),
+        queryKey: queryKeys.datasets.list(cacheScope),
       });
     },
   });

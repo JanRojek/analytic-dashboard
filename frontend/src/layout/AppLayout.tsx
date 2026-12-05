@@ -1,65 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { useProject, useProjects } from "../features/projects/hooks";
-import { NavLink, Outlet, useNavigate, useParams } from "react-router-dom";
-import {
-  Alert,
-  AppShell,
-  Burger,
-  Button,
-  Menu,
-  Modal,
-  TextInput,
-} from "@mantine/core";
+import { useState } from "react";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Alert, AppShell, Burger, Button, Menu, Modal } from "@mantine/core";
 
 import { Brand } from "../components/Brand.tsx";
-import { ErrorState, LoadingState } from "../components/Feedback.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { useSession } from "../session/SessionContext";
 
-import "../features/projects/styles/project-workspace.css";
 import "../layout/styles/app-shell.css";
 
 export default function AppLayout() {
   const { mode, session, signOut } = useSession();
   const navigate = useNavigate();
-  const projects = useProjects({ pageSize: 5 });
-  const { projectId = "" } = useParams();
-  const currentProject = useProject(projectId);
-
   const [guideOpen, setGuideOpen] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [search, setSearch] = useState("");
   const [signOutError, setSignOutError] = useState("");
-
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setNavigationOpen(true);
-
-        window.requestAnimationFrame(() => {
-          searchInputRef.current?.focus();
-        });
-      }
-    }
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  const normalizedSearch = search.trim().toLowerCase();
-
-  const recentProjects = projects.data?.items ?? [];
-  const shortcuts =
-    currentProject.data &&
-    !recentProjects.some((project) => project.id === currentProject.data.id)
-      ? [currentProject.data, ...recentProjects]
-      : recentProjects;
-  const visibleProjects = shortcuts.filter((project) =>
-    project.name.toLowerCase().includes(normalizedSearch),
-  );
 
   const navigation = (
     <>
@@ -91,65 +45,28 @@ export default function AppLayout() {
         <Icon name="down" size={13} />
       </button>
 
-      <TextInput
-        ref={searchInputRef}
-        className="sidebar-search"
-        aria-label="Filter recent and current projects"
-        placeholder="Filter recent projects"
-        description="Recent and current projects only."
-        value={search}
-        onChange={(event) => setSearch(event.currentTarget.value)}
-        leftSection={<Icon name="search" size={16} />}
-        rightSection={<kbd>Ctrl K</kbd>}
-        rightSectionWidth={48}
-      />
-
       <div className="nav-label">WORKSPACE</div>
 
       <nav aria-label="Main navigation">
-        <NavLink
-          to="/projects"
-          end
-          className={({ isActive }) =>
-            `sidebar-link ${isActive ? "active" : ""}`
-          }
-        >
-          <Icon name="folder" />
-          <span>All projects</span>
-          <span className="nav-count">{projects.data?.totalCount ?? "—"}</span>
-        </NavLink>
-      </nav>
-
-      <div className="nav-label recent-label">RECENT PROJECTS</div>
-
-      <nav aria-label="Project shortcuts">
-        {visibleProjects.map((project, index) => (
+        {(
+          [
+            { to: "/data", icon: "data", label: "Data" },
+            { to: "/explore", icon: "chart", label: "Explore" },
+            { to: "/dashboards", icon: "dashboard", label: "Dashboards" },
+          ] as const
+        ).map(({ to, icon, label }) => (
           <NavLink
-            key={project.id}
-            to={`/projects/${project.id}`}
+            key={to}
+            to={to}
             className={({ isActive }) =>
-              `sidebar-link project-shortcut ${isActive ? "active" : ""}`
+              "sidebar-link" + (isActive ? " active" : "")
             }
-            onClick={() => setSearch("")}
+            onClick={() => setNavigationOpen(false)}
           >
-            <span className={`project-dot project-tone-${index % 3}`} />
-            <span>{project.name}</span>
+            <Icon name={icon} />
+            <span>{label}</span>
           </NavLink>
         ))}
-
-        {projects.data?.totalCount === 0 && (
-          <p className="sidebar-empty">Your first project will appear here.</p>
-        )}
-
-        {projects.data &&
-          projects.data.totalCount > 0 &&
-          normalizedSearch &&
-          visibleProjects.length === 0 && (
-            <p className="sidebar-empty">
-              No recent projects match “{search.trim()}”. Browse All projects
-              for more.
-            </p>
-          )}
       </nav>
 
       <div className="sidebar-bottom">
@@ -302,7 +219,7 @@ export default function AppLayout() {
         size="lg"
       >
         <p className="muted">
-          A project keeps your data, questions, and dashboards in one place.
+          Find your datasets, explorations, and dashboards in your workspace.
         </p>
 
         <div className="guide-steps">
@@ -310,7 +227,7 @@ export default function AppLayout() {
             {
               n: "01",
               title: "Bring your data",
-              text: "Start with a CSV. Each project can hold multiple datasets.",
+              text: "Start by importing a CSV into your data library.",
             },
             {
               n: "02",
@@ -344,61 +261,5 @@ export default function AppLayout() {
         </Button>
       </Modal>
     </AppShell>
-  );
-}
-
-export function ProjectWorkspace() {
-  const { projectId = "" } = useParams();
-  const project = useProject(projectId);
-
-  if (project.isPending) {
-    return <LoadingState />;
-  }
-
-  if (project.error || !project.data) {
-    return (
-      <ErrorState error={project.error} retry={() => void project.refetch()} />
-    );
-  }
-
-  return (
-    <>
-      <div className="project-workspace-head">
-        <div className="project-title">
-          <span className="project-monogram">
-            <Icon name="folder" size={22} />
-          </span>
-
-          <div>
-            <span className="eyebrow">PROJECT WORKSPACE</span>
-            <div className="project-name">{project.data.name}</div>
-          </div>
-        </div>
-
-        <nav className="project-tabs" aria-label="Project navigation">
-          <NavLink to={`/projects/${projectId}`} end>
-            <Icon name="grid" size={16} />
-            Overview
-          </NavLink>
-
-          <NavLink to={`/projects/${projectId}/data`}>
-            <Icon name="data" size={16} />
-            Data
-          </NavLink>
-
-          <NavLink to={`/projects/${projectId}/explore`}>
-            <Icon name="chart" size={16} />
-            Explore
-          </NavLink>
-
-          <NavLink to={`/projects/${projectId}/dashboards`}>
-            <Icon name="dashboard" size={16} />
-            Dashboards
-          </NavLink>
-        </nav>
-      </div>
-
-      <Outlet />
-    </>
   );
 }

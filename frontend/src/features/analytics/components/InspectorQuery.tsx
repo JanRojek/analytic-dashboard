@@ -7,17 +7,14 @@ import { QueryFields } from "./QueryFields";
 
 export function InspectorQuery({
   widget,
-  projectId,
   onChange,
   onOpenDataset,
 }: {
   widget: Widget;
-  projectId: string;
   onChange: (value: Partial<WidgetInput>) => void;
   onOpenDataset: () => void;
 }) {
   const profile = useDatasetProfile(
-    projectId,
     widget.datasetId ?? "",
     Boolean(widget.datasetId),
   );

@@ -1,4 +1,4 @@
-import type { DataAdapter, Dataset, Project, Widget } from "../data/types.ts";
+import type { DataAdapter, Dataset, Widget } from "../data/types.ts";
 import {
   normalizeDatasetListParams,
   normalizePagination,
@@ -11,97 +11,17 @@ import {
   readDemoState,
   requireDashboard,
   requireDataset,
-  requireProject,
 } from "./store.ts";
 
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
 
 export const demoAdapter: DataAdapter = {
-  async listProjects(params) {
-    const projects = readDemoState().projects.sort(
-      (a, b) =>
-        b.createdAtUtc.localeCompare(a.createdAtUtc) ||
-        a.id.localeCompare(b.id),
-    );
-    const normalized = normalizePagination(params);
-    const totalCount = projects.length;
-    const totalPages = Math.max(1, Math.ceil(totalCount / normalized.pageSize));
-    const page = normalized.page <= totalPages ? normalized.page : 1;
-    const offset = (page - 1) * normalized.pageSize;
-    return {
-      items: projects.slice(offset, offset + normalized.pageSize),
-      page,
-      pageSize: normalized.pageSize,
-      totalCount,
-      totalPages,
-    };
-  },
-  async getProject(p) {
-    return requireProject(readDemoState(), p);
-  },
-  async createProject(name, description) {
-    return mutateDemoState((state) => {
-      const clean = normalizedName(name);
-      if (
-        state.projects.some((p) => p.name.toLowerCase() === clean.toLowerCase())
-      )
-        throw new Error("A project with this name already exists.");
-      const project: Project = {
-        id: id(),
-        name: clean,
-        description: description?.trim(),
-        color: "teal",
-        createdAtUtc: now(),
-      };
-      state.projects.unshift(project);
-      return project;
-    });
-  },
-  async renameProject(p, name) {
-    return mutateDemoState((state) => {
-      const project = requireProject(state, p);
-      const clean = normalizedName(name);
-      if (
-        state.projects.some(
-          (other) =>
-            other.id !== p && other.name.toLowerCase() === clean.toLowerCase(),
-        )
-      )
-        throw new Error("A project with this name already exists.");
-      project.name = clean;
-      return project;
-    });
-  },
-  async deleteProject(p) {
-    mutateDemoState((state) => {
-      requireProject(state, p);
-      const datasetIds = new Set(
-        state.datasets
-          .filter((d) => d.projectId === p)
-          .map((d) => d.dataset.id),
-      );
-      const dashboardIds = new Set(
-        state.dashboards.filter((d) => d.projectId === p).map((d) => d.id),
-      );
-      state.projects = state.projects.filter((item) => item.id !== p);
-      state.datasets = state.datasets.filter((item) => item.projectId !== p);
-      state.dashboards = state.dashboards.filter(
-        (item) => item.projectId !== p,
-      );
-      state.widgets = state.widgets.filter(
-        (item) => !dashboardIds.has(item.dashboardId),
-      );
-      for (const datasetId of datasetIds) delete state.recipes[datasetId];
-    });
-  },
-  async listDatasets(p, params) {
+  async listDatasets(params) {
     const state = readDemoState();
-    requireProject(state, p);
     const normalized = normalizeDatasetListParams(params);
     const term = normalized.search.toLowerCase();
     const datasets = state.datasets
-      .filter((item) => item.projectId === p)
       .map((item) => item.dataset)
       .filter(
         (dataset) =>
@@ -126,10 +46,9 @@ export const demoAdapter: DataAdapter = {
       totalPages,
     };
   },
-  async getDatasetsSummary(p) {
+  async getDatasetsSummary() {
     const state = readDemoState();
-    requireProject(state, p);
-    const datasets = state.datasets.filter((item) => item.projectId === p);
+    const datasets = state.datasets;
     const ready = datasets.filter(
       (item) => item.dataset.currentVersion !== null,
     );
@@ -142,19 +61,19 @@ export const demoAdapter: DataAdapter = {
       ),
     };
   },
-  async getDataset(p, d) {
-    return requireDataset(readDemoState(), p, d).dataset;
+  async getDataset(d) {
+    return requireDataset(readDemoState(), d).dataset;
   },
-  async getImportStatus(p, d) {
-    requireDataset(readDemoState(), p, d);
+  async getImportStatus(d) {
+    requireDataset(readDemoState(), d);
     return null;
   },
-  async getProfile(p, d) {
-    const item = requireDataset(readDemoState(), p, d);
+  async getProfile(d) {
+    const item = requireDataset(readDemoState(), d);
     return profileRows(item.dataset, item.columns, item.rows);
   },
-  async getDatasetRows(p, d, page, pageSize) {
-    const item = requireDataset(readDemoState(), p, d);
+  async getDatasetRows(d, page, pageSize) {
+    const item = requireDataset(readDemoState(), d);
 
     if (pageSize < 1 || pageSize > 100) {
       throw new Error("Page size must be between 1 and 100.");
@@ -177,14 +96,13 @@ export const demoAdapter: DataAdapter = {
       totalPages,
     };
   },
-  async importCsv(p, file) {
+  async importCsv(file) {
     if (!/\.csv$/i.test(file.name))
       throw new Error("Choose a .csv file to import.");
     if (file.size > 10 * 1024 * 1024)
       throw new Error("The local demo supports files up to 10 MB.");
     const { columns, rows } = parseCsv(await file.text());
     return mutateDemoState((state) => {
-      requireProject(state, p);
       const dataset: Dataset = {
         id: id(),
         name: normalizedName(file.name.replace(/\.csv$/i, ""), 200),
@@ -197,13 +115,13 @@ export const demoAdapter: DataAdapter = {
           columnCount: columns.length,
         },
       };
-      state.datasets.unshift({ projectId: p, dataset, columns, rows });
+      state.datasets.unshift({ dataset, columns, rows });
       return { datasetId: dataset.id };
     });
   },
-  async deleteDataset(p, d) {
+  async deleteDataset(d) {
     mutateDemoState((state) => {
-      requireDataset(state, p, d);
+      requireDataset(state, d);
       const affectedDashboards = new Set<string>();
 
       for (const widget of state.widgets) {
@@ -220,20 +138,17 @@ export const demoAdapter: DataAdapter = {
       delete state.recipes[d];
     });
   },
-  async query(p, d, config) {
-    const item = requireDataset(readDemoState(), p, d);
+  async query(d, config) {
+    const item = requireDataset(readDemoState(), d);
     return queryRows(item.columns, item.rows, config);
   },
-  async listDashboards(p, params) {
+  async listDashboards(params) {
     const state = readDemoState();
-    requireProject(state, p);
-    const dashboards = state.dashboards
-      .filter((item) => item.projectId === p)
-      .sort(
-        (a, b) =>
-          b.createdAtUtc.localeCompare(a.createdAtUtc) ||
-          a.id.localeCompare(b.id),
-      );
+    const dashboards = state.dashboards.sort(
+      (a, b) =>
+        b.createdAtUtc.localeCompare(a.createdAtUtc) ||
+        a.id.localeCompare(b.id),
+    );
     const normalized = normalizePagination(params);
     const totalCount = dashboards.length;
     const totalPages = Math.max(1, Math.ceil(totalCount / normalized.pageSize));
@@ -241,9 +156,8 @@ export const demoAdapter: DataAdapter = {
     const offset = (page - 1) * normalized.pageSize;
     const items = dashboards
       .slice(offset, offset + normalized.pageSize)
-      .map(({ id, projectId, name, createdAtUtc }) => ({
+      .map(({ id, name, createdAtUtc }) => ({
         id,
-        projectId,
         name,
         createdAtUtc,
       }));
@@ -255,17 +169,16 @@ export const demoAdapter: DataAdapter = {
       totalPages,
     };
   },
-  async getDashboard(p, d) {
-    return requireDashboard(readDemoState(), p, d);
+  async getDashboard(d) {
+    return requireDashboard(readDemoState(), d);
   },
-  async getDashboardEditorState(p, d) {
+  async getDashboardEditorState(d) {
     const state = readDemoState();
-    const dashboard = requireDashboard(state, p, d);
+    const dashboard = requireDashboard(state, d);
 
     return {
       dashboard: {
         id: dashboard.id,
-        projectId: dashboard.projectId,
         name: dashboard.name,
         revision: dashboard.revision,
       },
@@ -277,12 +190,10 @@ export const demoAdapter: DataAdapter = {
         })),
     };
   },
-  async createDashboard(p, name) {
+  async createDashboard(name) {
     return mutateDemoState((state) => {
-      requireProject(state, p);
       const dashboard = {
         id: id(),
-        projectId: p,
         name: normalizedName(name),
         revision: 0,
         createdAtUtc: now(),
@@ -291,21 +202,21 @@ export const demoAdapter: DataAdapter = {
       return dashboard;
     });
   },
-  async deleteDashboard(p, d) {
+  async deleteDashboard(d) {
     mutateDemoState((state) => {
-      requireDashboard(state, p, d);
+      requireDashboard(state, d);
       state.dashboards = state.dashboards.filter((item) => item.id !== d);
       state.widgets = state.widgets.filter((item) => item.dashboardId !== d);
     });
   },
-  async listWidgets(p, d) {
+  async listWidgets(d) {
     const state = readDemoState();
-    requireDashboard(state, p, d);
+    requireDashboard(state, d);
     return state.widgets.filter((item) => item.dashboardId === d);
   },
-  async widgetData(p, d, w) {
+  async widgetData(d, w) {
     const state = readDemoState();
-    requireDashboard(state, p, d);
+    requireDashboard(state, d);
     const widget = state.widgets.find(
       (item) => item.dashboardId === d && item.id === w,
     );
@@ -313,13 +224,13 @@ export const demoAdapter: DataAdapter = {
     if (widget.datasetId === null) {
       throw new Error("The chart source dataset is unavailable.");
     }
-    const data = requireDataset(state, p, widget.datasetId);
+    const data = requireDataset(state, widget.datasetId);
     return queryRows(data.columns, data.rows, widget);
   },
 
-  async updateDashboardWidgets(p, d, updates, expectedRevision) {
+  async updateDashboardWidgets(d, updates, expectedRevision) {
     return mutateDemoState((state) => {
-      const dashboard = requireDashboard(state, p, d);
+      const dashboard = requireDashboard(state, d);
 
       if (dashboard.revision !== expectedRevision) {
         throw new Error("Dashboard revision conflict.");
@@ -390,7 +301,7 @@ export const demoAdapter: DataAdapter = {
           if (existing?.datasetId === null) {
             throw new Error("Reconnecting a detached widget is not supported.");
           }
-          const dataset = requireDataset(state, p, update.datasetId);
+          const dataset = requireDataset(state, update.datasetId);
 
           queryRows(dataset.columns, dataset.rows, {
             groupByColumn,

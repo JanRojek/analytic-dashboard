@@ -55,7 +55,7 @@ export default function RegisterPage() {
   function demo() {
     try {
       startDemo();
-      navigate("/projects");
+      navigate("/data");
     } catch {
       setError(
         "Browser storage is unavailable. Allow local storage to open the demo.",

@@ -1,5 +1,5 @@
 ﻿import { Button } from "@mantine/core";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import {
   EmptyState,
@@ -17,30 +17,27 @@ import { DatasetSelect } from "../../data/components/DatasetSelect";
 import { ExplorationWorkspace } from "../components/ExplorationWorkspace";
 
 export function ExplorePage() {
-  const { projectId = "" } = useParams();
   const { mode, session } = useSession();
   const [params, setParams] = useSearchParams();
 
-  const scope = editorScope(mode, session?.user.id || "", projectId);
+  const scope = editorScope(mode, session?.user.id || "");
   const draft = readExploration(scope);
   const selected = params.get("dataset") || draft?.datasetId;
-  const datasets = useDatasets(projectId, { readyOnly: true }, !selected);
+  const datasets = useDatasets({ readyOnly: true }, !selected);
   const datasetId =
     selected ||
     datasets.data?.items.find((item) => item.currentVersion)?.id ||
     "";
-  const detail = useDataset(projectId, datasetId, Boolean(datasetId));
+  const detail = useDataset(datasetId, Boolean(datasetId));
   const dataset = detail.data;
   const datasetSelector = (
     <DatasetSelect
-      projectId={projectId}
       value={datasetId || null}
       onChange={(id) => setParams({ dataset: id })}
     />
   );
 
   const profile = useDatasetProfile(
-    projectId,
     dataset?.id ?? "",
     Boolean(dataset?.currentVersion),
   );
@@ -74,7 +71,7 @@ export function ExplorePage() {
             title="Choose a ready dataset"
             description="Browse the dataset pages above, or import a new source. Datasets still being imported cannot be explored yet."
             action={
-              <Button component={Link} to={`/projects/${projectId}/data`}>
+              <Button component={Link} to={`/data`}>
                 Go to data <Icon name="arrow" />
               </Button>
             }
@@ -87,7 +84,7 @@ export function ExplorePage() {
       ) : (
         <ExplorationWorkspace
           key={`${scope}:${dataset.id}:${dataset.currentVersion?.id}`}
-          projectId={projectId}
+
           scope={scope}
           dataset={dataset}
           datasetSelector={datasetSelector}

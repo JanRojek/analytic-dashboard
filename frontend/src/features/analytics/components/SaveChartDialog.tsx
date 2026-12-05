@@ -26,29 +26,26 @@ import {
 type SaveChartDialogProps = {
   opened: boolean;
   onClose: () => void;
-  projectId: string;
   input: WidgetInput;
 };
 
 export function SaveChartDialog({
   opened,
   onClose,
-  projectId,
   input,
 }: SaveChartDialogProps) {
-  const { adapter } = useSession();
+  const { adapter, cacheScope } = useSession();
   const navigate = useNavigate();
 
-  const createDashboard = useCreateDashboard(projectId);
+  const createDashboard = useCreateDashboard();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(24);
-  const dashboards = useDashboards(projectId, { page, pageSize }, opened);
+  const dashboards = useDashboards({ page, pageSize }, opened);
 
   const [target, setTarget] = useState<string | null>(null);
   const [name, setName] = useState("");
   const selected = useDashboard(
-    projectId,
     target ?? "",
     opened && Boolean(target && target !== "__new__"),
   );
@@ -76,12 +73,13 @@ export function SaveChartDialog({
       }
 
       try {
-        await appendChartToDashboard(adapter, projectId, dashboardId, input);
+        await appendChartToDashboard(adapter, dashboardId, input);
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           throw new Error(
             "This dashboard changed while the chart was being added. " +
               "Nothing was overwritten. Press Add chart again to retry with the latest state.",
+            { cause: error },
           );
         }
 
@@ -93,23 +91,23 @@ export function SaveChartDialog({
 
     onSuccess: (dashboardId) => {
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.editorState(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.editorState(cacheScope, dashboardId),
         refetchType: "none",
       });
 
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.widgets(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.widgets(cacheScope, dashboardId),
         refetchType: "none",
       });
 
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.detail(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
         refetchType: "none",
       });
 
       onClose();
 
-      navigate(`/projects/${projectId}/dashboards/${dashboardId}/edit`);
+      navigate(`/dashboards/${dashboardId}/edit`);
     },
   });
 

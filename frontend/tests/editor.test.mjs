@@ -21,7 +21,7 @@ function resetStorage() {
 
 test("editor restores a draft without exposing it in the saved presentation", () => {
   resetStorage();
-  const scope = editorScope("api", "owner", "project");
+  const scope = editorScope("api", "owner");
   const saved = {
     order: ["chart-a", "chart-b"],
     widths: { "chart-a": "half" },
@@ -61,15 +61,14 @@ test("editor restores a draft without exposing it in the saved presentation", ()
   assert.ok(readEditor(scope, "dashboard").document.savedAt);
 });
 
-test("browser edits remain isolated by mode, account, project and dashboard", () => {
+test("browser edits remain isolated by mode, account and dashboard", () => {
   resetStorage();
-  const scope = editorScope("demo", "owner", "project");
+  const scope = editorScope("demo", "owner");
   const draft = { order: ["chart"], widths: {}, overrides: {} };
   persistEditorDraft(scope, "dashboard", draft);
   for (const isolated of [
-    editorScope("api", "owner", "project"),
-    editorScope("demo", "other", "project"),
-    editorScope("demo", "owner", "other"),
+    editorScope("api", "owner"),
+    editorScope("demo", "other"),
   ]) {
     assert.deepEqual(readEditor(isolated, "dashboard").document.order, []);
   }
@@ -80,7 +79,7 @@ test("browser edits remain isolated by mode, account, project and dashboard", ()
 
 test("a damaged draft falls back to saved work and malformed overrides cannot replace widget identity", () => {
   resetStorage();
-  const scope = editorScope("demo", "owner", "project");
+  const scope = editorScope("demo", "owner");
   saveEditor(scope, "dashboard", {
     order: ["chart"],
     widths: {},

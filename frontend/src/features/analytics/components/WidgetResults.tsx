@@ -5,13 +5,7 @@ import type { Widget } from "../../../data/types";
 import { useChartData } from "../hooks";
 import { ResultsTable } from "./ResultsTable";
 
-export function WidgetResults({
-  widget,
-  projectId,
-}: {
-  widget: Widget;
-  projectId: string;
-}) {
+export function WidgetResults({ widget }: { widget: Widget }) {
   const config = {
     groupByColumn: widget.groupByColumn,
     measureColumn: widget.measureColumn,
@@ -19,7 +13,6 @@ export function WidgetResults({
   };
 
   const results = useChartData(
-    projectId,
     widget.datasetId ?? "",
     config,
     widget.datasetId !== null,

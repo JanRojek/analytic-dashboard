@@ -23,15 +23,11 @@ function toWidgetUpdate(widget: Widget): DashboardWidgetUpdate {
 
 export async function appendChartToDashboard(
   adapter: DataAdapter,
-  projectId: string,
   dashboardId: string,
   input: WidgetInput,
   options: { widgetId?: string; layout?: WidgetLayout } = {},
 ) {
-  const snapshot = await adapter.getDashboardEditorState(
-    projectId,
-    dashboardId,
-  );
+  const snapshot = await adapter.getDashboardEditorState(dashboardId);
 
   const updates: DashboardWidgetUpdate[] = [
     ...snapshot.widgets.map(toWidgetUpdate),
@@ -43,7 +39,6 @@ export async function appendChartToDashboard(
   ];
 
   return adapter.updateDashboardWidgets(
-    projectId,
     dashboardId,
     updates,
     snapshot.dashboard.revision,

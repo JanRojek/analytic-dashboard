@@ -14,7 +14,7 @@ import {
   TextInput,
 } from "@mantine/core";
 
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { Icon } from "../../../components/Icon";
 
@@ -33,8 +33,6 @@ import type { Dataset } from "../../../data/types";
 import { number, date } from "../formatters";
 
 export function DataPage() {
-  const { projectId = "" } = useParams();
-
   const [importOpen, setImportOpen] = useState(false);
   const [deleting, setDeleting] = useState<Dataset | null>(null);
 
@@ -48,11 +46,10 @@ export function DataPage() {
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const searching = search !== debouncedSearch;
   const datasets = useDatasets(
-    projectId,
     { ...pagination, search: debouncedSearch, readyOnly },
     !searching,
   );
-  const summary = useDatasetsSummary(projectId);
+  const summary = useDatasetsSummary();
   const result = datasets.data;
 
   useEffect(() => {
@@ -85,7 +82,7 @@ export function DataPage() {
       return next;
     });
   }
-  const remove = useDeleteDataset(projectId);
+  const remove = useDeleteDataset();
 
   function changeFilter(name: "search" | "readyOnly", value: string) {
     setParams(
@@ -116,7 +113,7 @@ export function DataPage() {
   return (
     <div className="page-content data-page">
       <PageHeading
-        eyebrow="YOUR PROJECT'S FOUNDATION"
+        eyebrow="YOUR DATA LIBRARY"
         title="Data"
         description="Bring your data together. Understand it before you build with it."
         actions={
@@ -161,13 +158,13 @@ export function DataPage() {
           </h2>
           <p>
             {summary.data ? number.format(summary.data.totalRows) : "—"} rows
-            across your project
+            across your account
           </p>
         </div>
         <div className="data-preview-controls">
           <TextInput
             placeholder="Search datasets…"
-            aria-label="Search project datasets"
+            aria-label="Search datasets"
             value={search}
             onChange={(event) =>
               changeFilter("search", event.currentTarget.value)
@@ -230,7 +227,7 @@ export function DataPage() {
             <div
               className="data-table-scroll"
               tabIndex={0}
-              aria-label="Project datasets"
+              aria-label="Datasets"
             >
               <table className="data-table datasets-table">
                 <thead>
@@ -250,7 +247,7 @@ export function DataPage() {
                     <tr key={dataset.id}>
                       <td>
                         <Link
-                          to={`/projects/${projectId}/data/${dataset.id}`}
+                          to={`/data/${dataset.id}`}
                           className="dataset-name-link"
                         >
                           <span className="data-file-symbol">
@@ -298,14 +295,14 @@ export function DataPage() {
                           <Menu.Dropdown>
                             <Menu.Item
                               component={Link}
-                              to={`/projects/${projectId}/data/${dataset.id}`}
+                              to={`/data/${dataset.id}`}
                               leftSection={<Icon name="eye" size={16} />}
                             >
                               Inspect dataset
                             </Menu.Item>
                             <Menu.Item
                               component={Link}
-                              to={`/projects/${projectId}/explore?dataset=${dataset.id}`}
+                              to={`/explore?dataset=${dataset.id}`}
                               disabled={!dataset.currentVersion}
                               leftSection={<Icon name="chart" size={16} />}
                             >
@@ -366,13 +363,12 @@ export function DataPage() {
             </div>
           </div>
           <p className="data-footnote">
-            <Icon name="lock" size={14} /> Datasets belong to this project and
+            <Icon name="lock" size={14} /> Datasets belong to your account and
             can power multiple dashboards.
           </p>
         </>
       )}
       <ImportDataDialog
-        projectId={projectId}
         opened={importOpen}
         onClose={() => setImportOpen(false)}
       />

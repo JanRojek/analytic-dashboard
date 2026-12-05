@@ -3,12 +3,12 @@
 import { DatasetWorkspace } from "../components/DatasetWorkspace";
 
 export function DatasetPage() {
-  const { projectId = "", datasetId = "" } = useParams();
+  const { datasetId = "" } = useParams();
 
   return (
     <DatasetWorkspace
-      key={`${projectId}:${datasetId}`}
-      projectId={projectId}
+      key={`${datasetId}`}
+
       datasetId={datasetId}
     />
   );

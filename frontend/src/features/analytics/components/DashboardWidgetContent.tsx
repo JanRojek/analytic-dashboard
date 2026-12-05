@@ -8,7 +8,6 @@ import { WidgetChart } from "./WidgetChart";
 
 type DashboardWidgetContentProps = {
   widget: Widget;
-  projectId: string;
   editing: boolean;
   selected: boolean;
   onSelect: (widgetId: string) => void;
@@ -17,7 +16,6 @@ type DashboardWidgetContentProps = {
 
 export const DashboardWidgetContent = memo(function DashboardWidgetContent({
   widget,
-  projectId,
   editing,
   selected,
   onSelect,
@@ -54,7 +52,7 @@ export const DashboardWidgetContent = memo(function DashboardWidgetContent({
         ) : null}
       </div>
 
-      <WidgetChart widget={widget} projectId={projectId} fillHeight />
+      <WidgetChart widget={widget} fillHeight />
     </>
   );
 });

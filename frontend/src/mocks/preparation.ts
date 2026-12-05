@@ -13,8 +13,8 @@ export const mockPreparation = {
       state.recipes[datasetId] = structuredClone(steps);
     });
   },
-  preview(projectId: string, datasetId: string, steps: TransformStep[]) {
-    const source = requireDataset(readDemoState(), projectId, datasetId);
+  preview(datasetId: string, steps: TransformStep[]) {
+    const source = requireDataset(readDemoState(), datasetId);
     return profileRows(
       source.dataset,
       source.columns,
@@ -22,7 +22,6 @@ export const mockPreparation = {
     );
   },
   async applyRecipe(
-    projectId: string,
     datasetId: string,
     steps: TransformStep[],
   ): Promise<Dataset> {
@@ -31,7 +30,7 @@ export const mockPreparation = {
         "Add a preparation step before creating a prepared dataset.",
       );
     return mutateDemoState((state) => {
-      const source = requireDataset(state, projectId, datasetId);
+      const source = requireDataset(state, datasetId);
       const rows = transformRows(source.columns, source.rows, steps);
       if (!rows.length)
         throw new Error(
@@ -51,7 +50,6 @@ export const mockPreparation = {
         },
       };
       state.datasets.unshift({
-        projectId,
         dataset,
         columns: [...source.columns],
         rows,

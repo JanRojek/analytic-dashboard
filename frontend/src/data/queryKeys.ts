@@ -1,70 +1,63 @@
 type Id = string | number | undefined;
 
 export const queryKeys = {
-  projects: {
-    all: ["projects"] as const,
-    page: (page: number, pageSize: number) =>
-      ["projects", page, pageSize] as const,
-    detail: (projectId: Id) => ["project", projectId] as const,
-  },
-
   datasets: {
-    list: (projectId: Id) => ["datasets", projectId] as const,
+    list: (scope: string) => ["datasets", scope] as const,
 
     page: (
-      projectId: Id,
+      scope: string,
       page: number,
       pageSize: number,
       search = "",
       readyOnly = false,
-    ) => ["datasets", projectId, page, pageSize, search, readyOnly] as const,
+    ) => ["datasets", scope, page, pageSize, search, readyOnly] as const,
 
-    summary: (projectId: Id) => ["datasets", projectId, "summary"] as const,
+    summary: (scope: string) => ["datasets", scope, "summary"] as const,
 
-    detail: (projectId: Id, datasetId: Id) =>
-      ["dataset", projectId, datasetId] as const,
+    detail: (scope: string, datasetId: Id) =>
+      ["dataset", scope, datasetId] as const,
 
-    importStatus: (projectId: Id, datasetId: Id) =>
-      ["import-status", projectId, datasetId] as const,
+    importStatus: (scope: string, datasetId: Id) =>
+      ["import-status", scope, datasetId] as const,
 
-    profile: (projectId: Id, datasetId: Id) =>
-      ["profile", projectId, datasetId] as const,
+    profile: (scope: string, datasetId: Id) =>
+      ["profile", scope, datasetId] as const,
 
-    rows: (projectId: Id, datasetId: Id, page: number, pageSize: number) =>
-      ["dataset-rows", projectId, datasetId, page, pageSize] as const,
+    rows: (scope: string, datasetId: Id, page: number, pageSize: number) =>
+      ["dataset-rows", scope, datasetId, page, pageSize] as const,
 
-    preparedPreview: (projectId: Id, datasetId: Id, steps: unknown) =>
-      ["prepared-preview", projectId, datasetId, steps] as const,
+    preparedPreview: (scope: string, datasetId: Id, steps: unknown) =>
+      ["prepared-preview", scope, datasetId, steps] as const,
   },
 
   dashboards: {
-    list: (projectId: Id) => ["dashboards", projectId] as const,
+    list: (scope: string) => ["dashboards", scope] as const,
 
-    page: (projectId: Id, page: number, pageSize: number) =>
-      ["dashboards", projectId, page, pageSize] as const,
+    page: (scope: string, page: number, pageSize: number) =>
+      ["dashboards", scope, page, pageSize] as const,
 
-    detail: (projectId: Id, dashboardId: Id) =>
-      ["dashboard", projectId, dashboardId] as const,
+    detail: (scope: string, dashboardId: Id) =>
+      ["dashboard", scope, dashboardId] as const,
 
-    widgets: (projectId: Id, dashboardId: Id) =>
-      ["widgets", projectId, dashboardId] as const,
+    widgets: (scope: string, dashboardId: Id) =>
+      ["widgets", scope, dashboardId] as const,
 
-    editorState: (projectId: Id, dashboardId: Id) =>
-      ["dashboard-editor-state", projectId, dashboardId] as const,
+    editorState: (scope: string, dashboardId: Id) =>
+      ["dashboard-editor-state", scope, dashboardId] as const,
 
-    widgetData: (projectId: Id, dashboardId: Id, widgetId: Id) =>
-      ["widget-data", projectId, dashboardId, widgetId] as const,
+    widgetData: (scope: string, dashboardId: Id, widgetId: Id) =>
+      ["widget-data", scope, dashboardId, widgetId] as const,
   },
 
   analytics: {
-    chartData: (projectId: Id, datasetId: Id, config: unknown) =>
-      ["chart-data", projectId, datasetId, config] as const,
+    chartData: (scope: string, datasetId: Id, config: unknown) =>
+      ["chart-data", scope, datasetId, config] as const,
 
     exploration: (
-      projectId: Id,
+      scope: string,
       datasetId: Id,
       versionId: Id,
       config: unknown,
-    ) => ["exploration", projectId, datasetId, versionId, config] as const,
+    ) => ["exploration", scope, datasetId, versionId, config] as const,
   },
 } as const;

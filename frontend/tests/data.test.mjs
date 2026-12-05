@@ -153,9 +153,9 @@ test("preparation is ordered and never mutates the original rows", () => {
 test("demo mutations persist across reads and failed writes retain the old state", () => {
   const storage = memoryStorage();
   mutateDemoState((state) => {
-    state.projects[0].name = "Saved project";
+    state.dashboards[0].name = "Saved dashboard";
   }, storage);
-  assert.equal(readDemoState(storage).projects[0].name, "Saved project");
+  assert.equal(readDemoState(storage).dashboards[0].name, "Saved dashboard");
   const before = storage.getItem(DEMO_STORAGE_KEY);
   const fullStorage = {
     ...storage,
@@ -166,12 +166,25 @@ test("demo mutations persist across reads and failed writes retain the old state
   assert.throws(
     () =>
       mutateDemoState((state) => {
-        state.projects[0].name = "Unsaved project";
+        state.dashboards[0].name = "Unsaved dashboard";
       }, fullStorage),
     /previous workspace is unchanged/,
   );
   assert.equal(storage.getItem(DEMO_STORAGE_KEY), before);
-  assert.equal(readDemoState(storage).projects[0].name, "Saved project");
+  assert.equal(readDemoState(storage).dashboards[0].name, "Saved dashboard");
+});
+
+test("the new demo storage format ignores legacy data and leaves other keys intact", () => {
+  const storage = memoryStorage();
+  storage.setItem("aperture.demo.v1", "{legacy data}");
+  storage.setItem("aperture:api:owner:editor", "saved draft");
+  mutateDemoState((state) => {
+    state.dashboards[0].name = "Updated demo";
+  }, storage);
+  assert.equal(readDemoState(storage).dashboards[0].name, "Updated demo");
+  assert.equal(readDemoState(storage).version, 2);
+  assert.equal(storage.getItem("aperture.demo.v1"), "{legacy data}");
+  assert.equal(storage.getItem("aperture:api:owner:editor"), "saved draft");
 });
 
 test("corrupt persisted data is reported without silently replacing user work", () => {
@@ -188,18 +201,8 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
     value: memoryStorage(),
   });
   try {
-    const project = await demoAdapter.createProject(
-      "Portfolio workspace",
-      "Created during the journey test",
-    );
-    const imported = await demoAdapter.importCsv(
-      project.id,
-      createSampleFile(),
-    );
-    const profile = await demoAdapter.getProfile(
-      project.id,
-      imported.datasetId,
-    );
+    const imported = await demoAdapter.importCsv(createSampleFile());
+    const profile = await demoAdapter.getProfile(imported.datasetId);
     assert.equal(profile.rowCount, 240);
     const steps = [
       {
@@ -212,110 +215,87 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
     mockPreparation.saveRecipe(imported.datasetId, steps);
     assert.deepEqual(mockPreparation.getRecipe(imported.datasetId), steps);
     const prepared = await mockPreparation.applyRecipe(
-      project.id,
       imported.datasetId,
       steps,
     );
     assert.notEqual(prepared.id, imported.datasetId);
     assert.equal(
-      (await demoAdapter.getProfile(project.id, prepared.id)).columns.find(
+      (await demoAdapter.getProfile(prepared.id)).columns.find(
         (column) => column.name === "region",
       ).nullCount,
       0,
     );
     assert.equal(
-      (
-        await demoAdapter.getProfile(project.id, imported.datasetId)
-      ).columns.find((column) => column.name === "region").nullCount,
+      (await demoAdapter.getProfile(imported.datasetId)).columns.find(
+        (column) => column.name === "region",
+      ).nullCount,
       7,
     );
-    const dashboard = await demoAdapter.createDashboard(
-      project.id,
-      "A new perspective",
-    );
-    const snapshot = await demoAdapter.getDashboardEditorState(
-        project.id,
-        dashboard.id,
-    );
+    const dashboard = await demoAdapter.createDashboard("A new perspective");
+    const snapshot = await demoAdapter.getDashboardEditorState(dashboard.id);
 
     const widgetId = crypto.randomUUID();
 
     await demoAdapter.updateDashboardWidgets(
-        project.id,
-        dashboard.id,
-        [
-          ...snapshot.widgets.map((item) => ({
-            widgetId: item.id,
-            datasetId: item.datasetId,
-            type: item.type,
-            title: item.title,
-            groupByColumn: item.groupByColumn,
-            measureColumn: item.measureColumn,
-            aggregation: item.aggregation,
-            layout: item.layout,
-          })),
-          {
-            widgetId,
-            datasetId: prepared.id,
-            type: "BarChart",
-            title: "Revenue by region",
-            groupByColumn: "region",
-            measureColumn: "revenue",
-            aggregation: "Sum",
-            layout: { x: 0, y: 0, width: 6, height: 14 },
-          },
-        ],
-        snapshot.dashboard.revision,
+      dashboard.id,
+      [
+        ...snapshot.widgets.map((item) => ({
+          widgetId: item.id,
+          datasetId: item.datasetId,
+          type: item.type,
+          title: item.title,
+          groupByColumn: item.groupByColumn,
+          measureColumn: item.measureColumn,
+          aggregation: item.aggregation,
+          layout: item.layout,
+        })),
+        {
+          widgetId,
+          datasetId: prepared.id,
+          type: "BarChart",
+          title: "Revenue by region",
+          groupByColumn: "region",
+          measureColumn: "revenue",
+          aggregation: "Sum",
+          layout: { x: 0, y: 0, width: 6, height: 14 },
+        },
+      ],
+      snapshot.dashboard.revision,
     );
 
-    const widget = (await demoAdapter.listWidgets(project.id, dashboard.id))
-        .find((item) => item.id === widgetId);
+    const widget = (await demoAdapter.listWidgets(dashboard.id)).find(
+      (item) => item.id === widgetId,
+    );
 
     assert.ok(widget);
-    const chartData = await demoAdapter.widgetData(
-      project.id,
-      dashboard.id,
-      widget.id,
-    );
+    const chartData = await demoAdapter.widgetData(dashboard.id, widget.id);
     assert.ok(
       chartData.some((item) => item.label === "Unassigned" && item.value > 0),
     );
     assert.equal(
-      (await demoAdapter.listWidgets(project.id, dashboard.id))[0].id,
+      (await demoAdapter.listWidgets(dashboard.id))[0].id,
       widget.id,
     );
-    await assert.rejects(
-      demoAdapter.getDataset("p-retail", prepared.id),
-      /not found/,
-    );
-    const dashboardBefore = await demoAdapter.getDashboard(
-        project.id,
-        dashboard.id,
-    );
+    assert.equal((await demoAdapter.getDataset(prepared.id)).id, prepared.id);
+    const dashboardBefore = await demoAdapter.getDashboard(dashboard.id);
 
-    const widgetBefore = (
-        await demoAdapter.listWidgets(project.id, dashboard.id)
-    ).find((item) => item.id === widget.id);
+    const widgetBefore = (await demoAdapter.listWidgets(dashboard.id)).find(
+      (item) => item.id === widget.id,
+    );
 
     assert.ok(widgetBefore);
 
-    await demoAdapter.deleteDataset(project.id, prepared.id);
+    await demoAdapter.deleteDataset(prepared.id);
 
-    await assert.rejects(
-        demoAdapter.getDataset(project.id, prepared.id),
-        /not found/,
-    );
+    await assert.rejects(demoAdapter.getDataset(prepared.id), /not found/);
 
-    assert.equal((await demoAdapter.listDatasets(project.id)).totalCount, 1);
+    assert.equal((await demoAdapter.listDatasets()).totalCount, 3);
 
-    const dashboardAfter = await demoAdapter.getDashboard(
-        project.id,
-        dashboard.id,
-    );
+    const dashboardAfter = await demoAdapter.getDashboard(dashboard.id);
 
     assert.equal(dashboardAfter.revision, dashboardBefore.revision + 1);
 
-    const widgetsAfter = await demoAdapter.listWidgets(project.id, dashboard.id);
+    const widgetsAfter = await demoAdapter.listWidgets(dashboard.id);
 
     assert.equal(widgetsAfter.length, 1);
 
@@ -333,39 +313,34 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
     assert.deepEqual(detachedWidget.layout, widgetBefore.layout);
 
     await assert.rejects(
-        demoAdapter.widgetData(project.id, dashboard.id, widget.id),
-        /source dataset is unavailable/,
+      demoAdapter.widgetData(dashboard.id, widget.id),
+      /source dataset is unavailable/,
     );
 
     const beforeRemoval = await demoAdapter.getDashboardEditorState(
-        project.id,
-        dashboard.id,
+      dashboard.id,
     );
 
     await demoAdapter.updateDashboardWidgets(
-        project.id,
-        dashboard.id,
-        beforeRemoval.widgets
-            .filter((item) => item.id !== widget.id)
-            .map((item) => ({
-              widgetId: item.id,
-              datasetId: item.datasetId,
-              type: item.type,
-              title: item.title,
-              groupByColumn: item.groupByColumn,
-              measureColumn: item.measureColumn,
-              aggregation: item.aggregation,
-              layout: item.layout,
-            })),
-        beforeRemoval.dashboard.revision,
+      dashboard.id,
+      beforeRemoval.widgets
+        .filter((item) => item.id !== widget.id)
+        .map((item) => ({
+          widgetId: item.id,
+          datasetId: item.datasetId,
+          type: item.type,
+          title: item.title,
+          groupByColumn: item.groupByColumn,
+          measureColumn: item.measureColumn,
+          aggregation: item.aggregation,
+          layout: item.layout,
+        })),
+      beforeRemoval.dashboard.revision,
     );
 
-    assert.equal(
-        (await demoAdapter.listWidgets(project.id, dashboard.id)).length,
-        0,
-    );
-    await demoAdapter.deleteProject(project.id);
-    await assert.rejects(demoAdapter.getProject(project.id), /not found/);
+    assert.equal((await demoAdapter.listWidgets(dashboard.id)).length, 0);
+    await demoAdapter.deleteDashboard(dashboard.id);
+    await assert.rejects(demoAdapter.getDashboard(dashboard.id), /not found/);
   } finally {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
     else delete globalThis.localStorage;

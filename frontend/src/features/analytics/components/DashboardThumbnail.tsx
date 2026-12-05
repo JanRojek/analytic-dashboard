@@ -7,18 +7,12 @@ import { editorScope, readEditor } from "../../../mocks/editor";
 import { orderedWidgets } from "../dashboardUtils";
 import { WidgetChart } from "./WidgetChart";
 
-export function DashboardThumbnail({
-  projectId,
-  dashboardId,
-}: {
-  projectId: string;
-  dashboardId: string;
-}) {
+export function DashboardThumbnail({ dashboardId }: { dashboardId: string }) {
   const { mode, session } = useSession();
-  const widgets = useDashboardWidgets(projectId, dashboardId);
+  const widgets = useDashboardWidgets(dashboardId);
 
   const saved = readEditor(
-    editorScope(mode, session?.user.id || "", projectId),
+    editorScope(mode, session?.user.id || ""),
     dashboardId,
     false,
   ).document;
@@ -48,7 +42,7 @@ export function DashboardThumbnail({
           {ordered.slice(0, 2).map((widget) => (
             <div key={widget.id}>
               <span className="thumbnail-chart-title">{widget.title}</span>
-              <WidgetChart widget={widget} projectId={projectId} compact />
+              <WidgetChart widget={widget} compact />
             </div>
           ))}
         </div>

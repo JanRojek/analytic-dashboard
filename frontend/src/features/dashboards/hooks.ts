@@ -5,116 +5,101 @@ import { queryKeys } from "../../data/queryKeys";
 import { normalizePagination } from "../../data/pagination";
 import type { DashboardWidgetUpdate, PaginationParams } from "../../data/types";
 
-export function useDashboards(
-  projectId: string,
-  params: PaginationParams = {},
-  enabled = true,
-) {
-  const { adapter } = useSession();
+export function useDashboards(params: PaginationParams = {}, enabled = true) {
+  const { adapter, cacheScope } = useSession();
   const pagination = normalizePagination(params);
 
   return useQuery({
     queryKey: queryKeys.dashboards.page(
-      projectId,
+      cacheScope,
       pagination.page,
       pagination.pageSize,
     ),
-    queryFn: () => adapter.listDashboards(projectId, pagination),
-    enabled: enabled && Boolean(projectId),
+    queryFn: () => adapter.listDashboards(pagination),
+    enabled,
   });
 }
 
-export function useDashboard(
-  projectId: string,
-  dashboardId: string,
-  enabled = true,
-) {
-  const { adapter } = useSession();
+export function useDashboard(dashboardId: string, enabled = true) {
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.dashboards.detail(projectId, dashboardId),
-    queryFn: () => adapter.getDashboard(projectId, dashboardId),
-    enabled: enabled && Boolean(projectId && dashboardId),
+    queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
+    queryFn: () => adapter.getDashboard(dashboardId),
+    enabled: enabled && Boolean(dashboardId),
   });
 }
 
-export function useDashboardEditorState(
-  projectId: string,
-  dashboardId: string,
-) {
-  const { adapter } = useSession();
+export function useDashboardEditorState(dashboardId: string) {
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.dashboards.editorState(projectId, dashboardId),
-    queryFn: () => adapter.getDashboardEditorState(projectId, dashboardId),
-    enabled: Boolean(projectId && dashboardId),
+    queryKey: queryKeys.dashboards.editorState(cacheScope, dashboardId),
+    queryFn: () => adapter.getDashboardEditorState(dashboardId),
+    enabled: Boolean(dashboardId),
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 }
 
-export function useDashboardWidgets(
-  projectId: string,
-  dashboardId: string | undefined,
-) {
-  const { adapter } = useSession();
+export function useDashboardWidgets(dashboardId: string | undefined) {
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.dashboards.widgets(projectId, dashboardId),
-    queryFn: () => adapter.listWidgets(projectId, dashboardId!),
+    queryKey: queryKeys.dashboards.widgets(cacheScope, dashboardId),
+    queryFn: () => adapter.listWidgets(dashboardId!),
     enabled: Boolean(dashboardId),
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.status === 404) && failureCount < 1,
   });
 }
 
-export function useCreateDashboard(projectId: string) {
-  const { adapter } = useSession();
+export function useCreateDashboard() {
+  const { adapter, cacheScope } = useSession();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (name: string) => adapter.createDashboard(projectId, name),
+    mutationFn: (name: string) => adapter.createDashboard(name),
 
     onSuccess: async (dashboard) => {
       queryClient.setQueryData(
-        queryKeys.dashboards.detail(projectId, dashboard.id),
+        queryKeys.dashboards.detail(cacheScope, dashboard.id),
         dashboard,
       );
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.list(projectId),
+        queryKey: queryKeys.dashboards.list(cacheScope),
       });
     },
   });
 }
 
-export function useDeleteDashboard(projectId: string) {
-  const { adapter } = useSession();
+export function useDeleteDashboard() {
+  const { adapter, cacheScope } = useSession();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (dashboardId: string) =>
-      adapter.deleteDashboard(projectId, dashboardId),
+    mutationFn: (dashboardId: string) => adapter.deleteDashboard(dashboardId),
 
     onSuccess: async (_, dashboardId) => {
       queryClient.removeQueries({
-        queryKey: queryKeys.dashboards.detail(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
       });
       queryClient.removeQueries({
-        queryKey: queryKeys.dashboards.widgets(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.widgets(cacheScope, dashboardId),
       });
       queryClient.removeQueries({
-        queryKey: queryKeys.dashboards.editorState(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.editorState(cacheScope, dashboardId),
       });
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.list(projectId),
+        queryKey: queryKeys.dashboards.list(cacheScope),
       });
     },
   });
 }
 
-export function useUpdateDashboardWidgets(projectId: string) {
-  const { adapter } = useSession();
+export function useUpdateDashboardWidgets() {
+  const { adapter, cacheScope } = useSession();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -127,20 +112,15 @@ export function useUpdateDashboardWidgets(projectId: string) {
       updates: DashboardWidgetUpdate[];
       expectedRevision: number;
     }) =>
-      adapter.updateDashboardWidgets(
-        projectId,
-        dashboardId,
-        updates,
-        expectedRevision,
-      ),
+      adapter.updateDashboardWidgets(dashboardId, updates, expectedRevision),
 
     onSuccess: (_, { dashboardId }) => {
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.detail(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
       });
 
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.widgets(projectId, dashboardId),
+        queryKey: queryKeys.dashboards.widgets(cacheScope, dashboardId),
       });
     },
   });

@@ -19,7 +19,7 @@ import type { DraftWidget } from "../draftWidgets";
 import { QueryFields } from "./QueryFields";
 
 type DraftChartInspectorProps = {
-  dashboard: Pick<Dashboard, "id" | "projectId">;
+  dashboard: Pick<Dashboard, "id">;
   draft: DraftWidget;
   layout: WidgetLayout;
   onChange: (patch: Partial<DraftWidget>) => void;
@@ -35,15 +35,10 @@ export function DraftChartInspector({
   onDiscard,
   onCreated,
 }: DraftChartInspectorProps) {
-  const { adapter, mode } = useSession();
+  const { adapter, mode, cacheScope } = useSession();
   const queryClient = useQueryClient();
-  const dataset = useDataset(
-    dashboard.projectId,
-    draft.datasetId ?? "",
-    Boolean(draft.datasetId),
-  );
+  const dataset = useDataset(draft.datasetId ?? "", Boolean(draft.datasetId));
   const profile = useDatasetProfile(
-    dashboard.projectId,
     draft.datasetId ?? "",
     Boolean(draft.datasetId),
   );
@@ -77,11 +72,7 @@ export function DraftChartInspector({
         layout,
       };
 
-      const result = await adapter.query(
-        dashboard.projectId,
-        draft.datasetId,
-        query,
-      );
+      const result = await adapter.query(draft.datasetId, query);
 
       if (!result.length) {
         throw new Error(
@@ -99,26 +90,23 @@ export function DraftChartInspector({
       };
 
       if (mode === "demo") {
-        await appendChartToDashboard(
-          adapter,
-          dashboard.projectId,
-          dashboard.id,
-          input,
-          { widgetId, layout },
-        );
+        await appendChartToDashboard(adapter, dashboard.id, input, {
+          widgetId,
+          layout,
+        });
 
         await Promise.all([
           queryClient.invalidateQueries({
-            queryKey: queryKeys.dashboards.widgets(
-              dashboard.projectId,
+            queryKey: queryKeys.dashboards.editorState(
+              cacheScope,
               dashboard.id,
             ),
           }),
           queryClient.invalidateQueries({
-            queryKey: queryKeys.dashboards.detail(
-              dashboard.projectId,
-              dashboard.id,
-            ),
+            queryKey: queryKeys.dashboards.widgets(cacheScope, dashboard.id),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.dashboards.detail(cacheScope, dashboard.id),
           }),
         ]);
       }
@@ -142,7 +130,6 @@ export function DraftChartInspector({
       <span className="inspector-label">Data &amp; question</span>
 
       <DatasetSelect
-        projectId={dashboard.projectId}
         value={draft.datasetId}
         disabled={create.isPending}
         onChange={(datasetId) => {

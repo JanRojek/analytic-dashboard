@@ -21,8 +21,8 @@ export interface ExplorationDraft extends QueryConfig {
   type: WidgetInput["type"];
   title: string;
 }
-export function editorScope(mode: DataMode, userId: string, projectId: string) {
-  return `aperture:${mode}:${userId}:${projectId}`;
+export function editorScope(mode: DataMode, userId: string) {
+  return `aperture:v2:${mode}:${userId}`;
 }
 const emptyDocument = (): EditorDocument => ({
   order: [],

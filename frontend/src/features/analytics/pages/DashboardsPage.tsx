@@ -10,12 +10,7 @@ import {
   Select,
   TextInput,
 } from "@mantine/core";
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearchParams,
-} from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   EmptyState,
@@ -37,7 +32,6 @@ import {
 import { DashboardThumbnail } from "../components/DashboardThumbnail";
 
 export function DashboardsPage() {
-  const { projectId = "" } = useParams();
   const { mode, session } = useSession();
   const navigate = useNavigate();
   const [createOpen, setCreateOpen] = useState(false);
@@ -49,7 +43,7 @@ export function DashboardsPage() {
     page: Number(params.get("page") ?? 1),
     pageSize: Number(params.get("pageSize") ?? 24),
   });
-  const dashboards = useDashboards(projectId, pagination);
+  const dashboards = useDashboards(pagination);
   const result = dashboards.data;
 
   useEffect(() => {
@@ -82,8 +76,8 @@ export function DashboardsPage() {
       return next;
     });
   }
-  const create = useCreateDashboard(projectId);
-  const remove = useDeleteDashboard(projectId);
+  const create = useCreateDashboard();
+  const remove = useDeleteDashboard();
   const filtered =
     dashboards.data?.items.filter((item) =>
       item.name.toLowerCase().includes(search.toLowerCase()),
@@ -157,13 +151,10 @@ export function DashboardsPage() {
           {filtered.map((dashboard) => (
             <article className="dashboard-card" key={dashboard.id}>
               <Link
-                to={`/projects/${projectId}/dashboards/${dashboard.id}/edit`}
+                to={`/dashboards/${dashboard.id}/edit`}
                 className="dashboard-card-link"
               >
-                <DashboardThumbnail
-                  projectId={projectId}
-                  dashboardId={dashboard.id}
-                />
+                <DashboardThumbnail dashboardId={dashboard.id} />
                 <div className="dashboard-card-info">
                   <span className="dashboard-card-icon">
                     <Icon name="dashboard" />
@@ -194,14 +185,14 @@ export function DashboardsPage() {
                 <Menu.Dropdown>
                   <Menu.Item
                     component={Link}
-                    to={`/projects/${projectId}/dashboards/${dashboard.id}/view`}
+                    to={`/dashboards/${dashboard.id}/view`}
                     leftSection={<Icon name="eye" size={16} />}
                   >
                     View dashboard
                   </Menu.Item>
                   <Menu.Item
                     component={Link}
-                    to={`/projects/${projectId}/dashboards/${dashboard.id}/edit`}
+                    to={`/dashboards/${dashboard.id}/edit`}
                     leftSection={<Icon name="edit" size={16} />}
                   >
                     Edit dashboard
@@ -279,16 +270,14 @@ export function DashboardsPage() {
             if (name.trim())
               create.mutate(name.trim(), {
                 onSuccess: (dashboard) => {
-                  navigate(
-                    `/projects/${projectId}/dashboards/${dashboard.id}/edit`,
-                  );
+                  navigate(`/dashboards/${dashboard.id}/edit`);
                 },
               });
           }}
         >
           <p className="muted">
             Give your dashboard a purpose. You can add charts from any dataset
-            in this project.
+            in your workspace.
           </p>
           <TextInput
             label="Dashboard name"
@@ -350,7 +339,7 @@ export function DashboardsPage() {
                   onSuccess: () => {
                     try {
                       removeEditor(
-                        editorScope(mode, session?.user.id || "", projectId),
+                        editorScope(mode, session?.user.id || ""),
                         dashboard.id,
                       );
                     } catch {

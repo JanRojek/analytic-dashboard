@@ -8,7 +8,6 @@ import type {
   DatasetRowsPage,
   DatasetSummary,
   PagedResult,
-  Project,
   QueryItem,
   User,
   Widget,
@@ -32,7 +31,7 @@ export function subscribeToSessionExpiry(listener: () => void): () => void {
 
 function reportSessionExpiry(path: string): void {
   if (
-    !path.startsWith("/projects") &&
+    !/^\/(?:datasets|dashboards)(?:\/|\?|$)/.test(path) &&
     path !== "/auth/me" &&
     path !== "/auth/logout"
   )
@@ -70,13 +69,22 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  sessionSignal?: AbortSignal,
+): Promise<T> {
+  sessionSignal?.throwIfAborted();
+  const timeout = options.signal ?? AbortSignal.timeout(30_000);
+  const signal = sessionSignal
+    ? AbortSignal.any([timeout, sessionSignal])
+    : timeout;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       ...options,
       credentials: "include",
-      signal: options.signal ?? AbortSignal.timeout(30_000),
+      signal,
       headers: {
         ...(options.body instanceof FormData
           ? {}
@@ -85,6 +93,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       },
     });
   } catch (error) {
+    sessionSignal?.throwIfAborted();
     if (error instanceof Error && error.name === "TimeoutError")
       throw new ApiError(
         "The server took too long to respond. Please try again.",
@@ -95,8 +104,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       0,
     );
   }
+  sessionSignal?.throwIfAborted();
   if (!response.ok) {
-    if (response.status === 401) reportSessionExpiry(path);
     const problem = (await response.json().catch(() => null)) as {
       detail?: string;
       title?: string;
@@ -105,6 +114,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       expectedRevision?: unknown;
       currentRevision?: unknown;
     } | null;
+    sessionSignal?.throwIfAborted();
+    if (response.status === 401) reportSessionExpiry(path);
     const validation = problem?.errors
       ? Object.values(problem.errors).flat().join(" ")
       : "";
@@ -134,28 +145,30 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   if (response.status === 204) return undefined as T;
 
-  return (await response.json()) as T;
+  const result = (await response.json()) as T;
+  sessionSignal?.throwIfAborted();
+  return result;
 }
 
 const json = (body: unknown, method = "POST"): RequestInit => ({
   method,
   body: JSON.stringify(body),
 });
-const projectPath = (id: string) => `/projects/${encodeURIComponent(id)}`;
-const datasetPath = (p: string, d?: string) =>
-  `${projectPath(p)}/datasets${d ? `/${encodeURIComponent(d)}` : ""}`;
-const dashboardPath = (p: string, d?: string) =>
-  `${projectPath(p)}/dashboards${d ? `/${encodeURIComponent(d)}` : ""}`;
-const widgetsPath = (p: string, d: string, w?: string) =>
-  `${dashboardPath(p, d)}/widgets${w ? `/${encodeURIComponent(w)}` : ""}`;
+const datasetPath = (id: string) => "/datasets/" + encodeURIComponent(id);
+const dashboardPath = (id: string) => "/dashboards/" + encodeURIComponent(id);
+const widgetsPath = (dashboardId: string, widgetId?: string) =>
+  dashboardPath(dashboardId) +
+  "/widgets" +
+  (widgetId ? "/" + encodeURIComponent(widgetId) : "");
 
 export const authApi = {
   login: (email: string, password: string, rememberMe: boolean) =>
     request<void>("/auth/login", json({ email, password, rememberMe })),
-  me: () => request<User>("/auth/me"),
+  me: (signal?: AbortSignal) => request<User>("/auth/me", {}, signal),
   register: (displayName: string, email: string, password: string) =>
     request<User>("/auth/register", json({ displayName, email, password })),
-  logout: () => request<void>("/auth/logout", { method: "POST" }),
+  logout: (signal?: AbortSignal) =>
+    request<void>("/auth/logout", { method: "POST" }, signal),
   confirmEmail: (userId: string, token: string) =>
     request<void>("/auth/confirm-email", json({ userId, token })),
   registrationStatus: () =>
@@ -170,7 +183,7 @@ export const authApi = {
     request<void>("/auth/reset-password", json({ userId, token, newPassword })),
 };
 
-// Flat HTTP response: projectId and widget.dashboardId are implied by the route.
+// Flat HTTP response: widget dashboardId is supplied by the enclosing snapshot.
 type GetDashboardEditorStateResponse = {
   dashboardId: string;
   name: string;
@@ -178,108 +191,100 @@ type GetDashboardEditorStateResponse = {
   widgets: Omit<DashboardEditorState["widgets"][number], "dashboardId">[];
 };
 
-export const apiAdapter: DataAdapter = {
-  listProjects(params) {
-    const { page, pageSize } = normalizePagination(params);
-    return request<PagedResult<Project>>(
-      `/projects?page=${page}&pageSize=${pageSize}`,
-    );
-  },
-  getProject: (p) => request<Project>(projectPath(p)),
-  createProject: (name) => request<Project>("/projects", json({ name })),
-  renameProject: (p, name) =>
-    request<Project>(projectPath(p), json({ name }, "PATCH")),
-  deleteProject: (p) => request<void>(projectPath(p), { method: "DELETE" }),
-  listDatasets(p, params) {
-    const { page, pageSize, search, readyOnly } =
-      normalizeDatasetListParams(params);
-    const query = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-    });
-    if (search) query.set("search", search);
-    if (readyOnly) query.set("readyOnly", "true");
-    return request<PagedResult<Dataset>>(`${datasetPath(p)}?${query}`);
-  },
-  getDatasetsSummary: (p) =>
-    request<DatasetSummary>(`${datasetPath(p)}/summary`),
-  getDataset: (p, d) => request<Dataset>(datasetPath(p, d)),
-  getImportStatus: (p, d) =>
-    request<ImportStatus>(`${datasetPath(p, d)}/import-status`),
-  getProfile: (p, d) => request<DatasetProfile>(`${datasetPath(p, d)}/profile`),
-  getDatasetRows: (p, d, page, pageSize) =>
-    request<DatasetRowsPage>(
-      `${datasetPath(p, d)}/rows?page=${page}&pageSize=${pageSize}`,
-    ),
-  async importCsv(p, file) {
-    const body = new FormData();
-    body.append("file", file);
-    return request<{
-      datasetId: string;
-      datasetVersionId: string;
-      importJobId: string;
-    }>(`${datasetPath(p)}/import/csv`, {
-      method: "POST",
-      body,
-      signal: AbortSignal.timeout(5 * 60_000),
-      headers: {
-        "X-Aperture-Request": "fetch",
-      },
-    });
-  },
-  deleteDataset: (p, d) =>
-    request<void>(datasetPath(p, d), { method: "DELETE" }),
-  async query(p, d, config) {
-    return (
-      await request<{ items: QueryItem[] }>(
-        `${datasetPath(p, d)}/query`,
-        json(config),
-      )
-    ).items;
-  },
-  listDashboards(p, params) {
-    const { page, pageSize } = normalizePagination(params);
-    return request<PagedResult<DashboardListItem>>(
-      `${dashboardPath(p)}?page=${page}&pageSize=${pageSize}`,
-    );
-  },
-  getDashboard: (p, d) => request<Dashboard>(dashboardPath(p, d)),
-  async getDashboardEditorState(p, d) {
-    const response = await request<GetDashboardEditorStateResponse>(
-      `${dashboardPath(p, d)}/editor-state`,
-    );
+export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
+  const send = <T>(path: string, options?: RequestInit) =>
+    request<T>(path, options, sessionSignal);
 
-    return {
-      dashboard: {
-        id: response.dashboardId,
-        projectId: p,
-        name: response.name,
-        revision: response.revision,
-      },
-      widgets: response.widgets.map((widget) => ({
-        ...widget,
-        dashboardId: response.dashboardId,
-      })),
-    };
-  },
-  async createDashboard(p, name) {
-    const result = await request<{ id: string }>(
-      dashboardPath(p),
-      json({ name }),
-    );
-    return request<Dashboard>(dashboardPath(p, result.id));
-  },
-  deleteDashboard: (p, d) =>
-    request<void>(dashboardPath(p, d), { method: "DELETE" }),
-  listWidgets: (p, d) => request<Widget[]>(widgetsPath(p, d)),
-  updateDashboardWidgets: (p, d, updates, expectedRevision) =>
-    request<UpdateDashboardWidgetsResponse>(
-      widgetsPath(p, d),
-      json({ widgets: updates, expectedRevision }, "PUT"),
-    ),
-  async widgetData(p, d, w) {
-    return (
-      await request<{ items: QueryItem[] }>(`${widgetsPath(p, d, w)}/data`)
-    ).items;
-  },
-};
+  return {
+    listDatasets(params) {
+      const { page, pageSize, search, readyOnly } =
+        normalizeDatasetListParams(params);
+      const query = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (search) query.set("search", search);
+      if (readyOnly) query.set("readyOnly", "true");
+      return send<PagedResult<Dataset>>(`/datasets?${query}`);
+    },
+    getDatasetsSummary: () => send<DatasetSummary>(`/datasets/summary`),
+    getDataset: (datasetId) => send<Dataset>(datasetPath(datasetId)),
+    getImportStatus: (datasetId) =>
+      send<ImportStatus>(`${datasetPath(datasetId)}/import-status`),
+    getProfile: (datasetId) =>
+      send<DatasetProfile>(`${datasetPath(datasetId)}/profile`),
+    getDatasetRows: (datasetId, page, pageSize) =>
+      send<DatasetRowsPage>(
+        `${datasetPath(datasetId)}/rows?page=${page}&pageSize=${pageSize}`,
+      ),
+    async importCsv(file) {
+      const body = new FormData();
+      body.append("file", file);
+      return send<{
+        datasetId: string;
+        datasetVersionId: string;
+        importJobId: string;
+      }>(`/datasets/import/csv`, {
+        method: "POST",
+        body,
+        signal: AbortSignal.timeout(5 * 60_000),
+        headers: {
+          "X-Aperture-Request": "fetch",
+        },
+      });
+    },
+    deleteDataset: (datasetId) =>
+      send<void>(datasetPath(datasetId), { method: "DELETE" }),
+    async query(datasetId, config) {
+      return (
+        await send<{ items: QueryItem[] }>(
+          `${datasetPath(datasetId)}/query`,
+          json(config),
+        )
+      ).items;
+    },
+    listDashboards(params) {
+      const { page, pageSize } = normalizePagination(params);
+      return send<PagedResult<DashboardListItem>>(
+        `/dashboards?page=${page}&pageSize=${pageSize}`,
+      );
+    },
+    getDashboard: (dashboardId) => send<Dashboard>(dashboardPath(dashboardId)),
+    async getDashboardEditorState(dashboardId) {
+      const response = await send<GetDashboardEditorStateResponse>(
+        `${dashboardPath(dashboardId)}/editor-state`,
+      );
+
+      return {
+        dashboard: {
+          id: response.dashboardId,
+          name: response.name,
+          revision: response.revision,
+        },
+        widgets: response.widgets.map((widget) => ({
+          ...widget,
+          dashboardId: response.dashboardId,
+        })),
+      };
+    },
+    async createDashboard(name) {
+      const result = await send<{ id: string }>("/dashboards", json({ name }));
+      return send<Dashboard>(dashboardPath(result.id));
+    },
+    deleteDashboard: (dashboardId) =>
+      send<void>(dashboardPath(dashboardId), { method: "DELETE" }),
+    listWidgets: (dashboardId) => send<Widget[]>(widgetsPath(dashboardId)),
+    updateDashboardWidgets: (dashboardId, updates, expectedRevision) =>
+      send<UpdateDashboardWidgetsResponse>(
+        widgetsPath(dashboardId),
+        json({ widgets: updates, expectedRevision }, "PUT"),
+      ),
+    async widgetData(dashboardId, widgetId) {
+      return (
+        await send<{ items: QueryItem[] }>(
+          `${widgetsPath(dashboardId, widgetId)}/data`,
+        )
+      ).items;
+    },
+  };
+}

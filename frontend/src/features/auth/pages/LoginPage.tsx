@@ -45,14 +45,14 @@ export default function LoginPage() {
       }
 
       signIn(await authApi.me());
-      navigate("/projects");
+      navigate("/data");
     });
   }
 
   function demo() {
     try {
       startDemo();
-      navigate("/projects");
+      navigate("/data");
     } catch {
       setError(
         "Browser storage is unavailable. Allow local storage to open the demo.",

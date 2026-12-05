@@ -7,6 +7,7 @@ export type SessionContextValue = {
   session: Session | null;
   mode: SessionMode;
   adapter: DataAdapter;
+  cacheScope: string;
   loading: boolean;
   restorationError: Error | null;
   retrySession: () => void;

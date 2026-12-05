@@ -11,11 +11,9 @@ const DEMO_CSV_MAX_SIZE = 10 * 1024 * 1024;
 const API_CSV_MAX_SIZE = 256 * 1024 * 1024;
 
 export function ImportDataDialog({
-  projectId,
   opened,
   onClose,
 }: {
-  projectId: string;
   opened: boolean;
   onClose: () => void;
 }) {
@@ -33,7 +31,7 @@ export function ImportDataDialog({
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const mutation = useImportDataset(projectId);
+  const mutation = useImportDataset();
 
   function importDataset() {
     if (!file || !name.trim()) return;
@@ -49,7 +47,7 @@ export function ImportDataDialog({
         onClose();
         setFile(null);
         setPreview(null);
-        navigate(`/projects/${projectId}/data/${result.datasetId}`);
+        navigate(`/data/${result.datasetId}`);
       },
     });
   }
@@ -137,7 +135,7 @@ export function ImportDataDialog({
     <Modal
       opened={opened}
       onClose={close}
-      title="Add data to your project"
+      title="Add data to your workspace"
       size="lg"
       centered
       closeOnClickOutside={!mutation.isPending}
@@ -157,7 +155,7 @@ export function ImportDataDialog({
         <p className="data-muted">
           {file
             ? mode === "demo"
-              ? "A quick look before your data becomes part of the project."
+              ? "A quick look before your data becomes part of your workspace."
               : "Your data preview and profile will be ready after the server processes the file."
             : "Start with a CSV. We’ll identify your columns and prepare a profile automatically."}
         </p>
@@ -304,7 +302,7 @@ export function ImportDataDialog({
           <span>
             {mode === "demo"
               ? "Demo workspace: your file is processed and saved in this browser."
-              : "Your file will be uploaded to your private project."}
+              : "Your file will be uploaded to your private workspace."}
           </span>
         </div>
         <div className="dialog-footer">

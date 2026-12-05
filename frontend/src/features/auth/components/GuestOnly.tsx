@@ -11,7 +11,7 @@ export function GuestOnly({ children }: GuestOnlyProps) {
   const { session } = useSession();
 
   if (session) {
-    return <Navigate to="/projects" replace />;
+    return <Navigate to="/data" replace />;
   }
 
   return children;

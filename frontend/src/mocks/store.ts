@@ -1,7 +1,7 @@
 import { createSeed } from "./seed.ts";
 import type { DemoState, StoredDataset } from "./seed.ts";
 
-export const DEMO_STORAGE_KEY = "aperture.demo.v1";
+export const DEMO_STORAGE_KEY = "aperture.demo.v2";
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -20,8 +20,7 @@ export function readDemoState(storage: StorageLike = localStorage): DemoState {
   try {
     const state = JSON.parse(saved) as DemoState;
     if (
-      state.version !== 1 ||
-      !Array.isArray(state.projects) ||
+      state.version !== 2 ||
       !Array.isArray(state.datasets) ||
       !Array.isArray(state.widgets) ||
       !Array.isArray(state.dashboards) ||
@@ -69,39 +68,18 @@ export function mutateDemoState<T>(
   return result;
 }
 
-export function requireProject(state: DemoState, projectId: string) {
-  const project = state.projects.find((item) => item.id === projectId);
-  if (!project)
-    throw new Error(
-      "This project was not found. Return to Projects to choose a workspace.",
-    );
-  return project;
-}
-
 export function requireDataset(
   state: DemoState,
-  projectId: string,
   datasetId: string,
 ): StoredDataset {
-  requireProject(state, projectId);
-  const found = state.datasets.find(
-    (item) => item.projectId === projectId && item.dataset.id === datasetId,
-  );
-  if (!found) throw new Error("This dataset was not found in the project.");
+  const found = state.datasets.find((item) => item.dataset.id === datasetId);
+  if (!found) throw new Error("This dataset was not found.");
   return found;
 }
 
-export function requireDashboard(
-  state: DemoState,
-  projectId: string,
-  dashboardId: string,
-) {
-  requireProject(state, projectId);
-  const dashboard = state.dashboards.find(
-    (item) => item.projectId === projectId && item.id === dashboardId,
-  );
-  if (!dashboard)
-    throw new Error("This dashboard was not found in the project.");
+export function requireDashboard(state: DemoState, dashboardId: string) {
+  const dashboard = state.dashboards.find((item) => item.id === dashboardId);
+  if (!dashboard) throw new Error("This dashboard was not found.");
   return dashboard;
 }
 

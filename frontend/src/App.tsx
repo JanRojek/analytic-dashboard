@@ -8,18 +8,10 @@ import {
 } from "react";
 import { GuestOnly } from "./features/auth/components/GuestOnly";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import AppLayout, { ProjectWorkspace } from "./layout/AppLayout.tsx";
+import AppLayout from "./layout/AppLayout.tsx";
 import { useSession } from "./session/SessionContext";
 import { EmptyState, ErrorState, LoadingState } from "./components/Feedback";
 import { Button } from "@mantine/core";
-
-const ProjectsPage = lazy(
-  () => import("./features/projects/pages/ProjectsPage.tsx"),
-);
-
-const ProjectOverviewPage = lazy(
-  () => import("./features/projects/pages/ProjectOverviewPage.tsx"),
-);
 
 const LoginPage = lazy(() => import("./features/auth/pages/LoginPage"));
 
@@ -62,8 +54,14 @@ const DashboardViewPage = lazy(async () => ({
 }));
 
 function ProtectedWorkspace() {
-  const { session, loading, restorationError, retrySession, clearSession } =
-    useSession();
+  const {
+    session,
+    cacheScope,
+    loading,
+    restorationError,
+    retrySession,
+    clearSession,
+  } = useSession();
   if (loading) return <LoadingState label="Restoring your workspace…" />;
   if (restorationError)
     return (
@@ -78,7 +76,11 @@ function ProtectedWorkspace() {
         </Button>
       </div>
     );
-  return session ? <Outlet /> : <Navigate to="/login" replace />;
+  return session ? (
+    <Outlet key={cacheScope} />
+  ) : (
+    <Navigate to="/login" replace />
+  );
 }
 class ApplicationBoundary extends Component<
   { children: ReactNode },
@@ -102,8 +104,8 @@ class ApplicationBoundary extends Component<
         title="Let’s get you back on track."
         description="This view could not be displayed. Your saved work is still in place."
         action={
-          <Button onClick={() => window.location.assign("/projects")}>
-            Return to projects
+          <Button onClick={() => window.location.assign("/data")}>
+            Return to Data
           </Button>
         }
       />
@@ -126,7 +128,7 @@ export default function App() {
       <RoutePosition />
       <Suspense fallback={<LoadingState label="Opening your workspace…" />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/projects" replace />} />
+          <Route path="/" element={<Navigate to="/data" replace />} />
 
           <Route
             path="login"
@@ -161,21 +163,17 @@ export default function App() {
 
           <Route element={<ProtectedWorkspace />}>
             <Route element={<AppLayout />}>
-              <Route path="projects" element={<ProjectsPage />} />
-              <Route path="projects/:projectId" element={<ProjectWorkspace />}>
-                <Route index element={<ProjectOverviewPage />} />
-                <Route path="data" element={<DataPage />} />
-                <Route path="data/:datasetId" element={<DatasetPage />} />
-                <Route path="explore" element={<ExplorePage />} />
-                <Route path="dashboards" element={<DashboardsPage />} />
-              </Route>
+              <Route path="data" element={<DataPage />} />
+              <Route path="data/:datasetId" element={<DatasetPage />} />
+              <Route path="explore" element={<ExplorePage />} />
+              <Route path="dashboards" element={<DashboardsPage />} />
             </Route>
             <Route
-              path="projects/:projectId/dashboards/:dashboardId/edit"
+              path="dashboards/:dashboardId/edit"
               element={<DashboardEditorPage />}
             />
             <Route
-              path="projects/:projectId/dashboards/:dashboardId/view"
+              path="dashboards/:dashboardId/view"
               element={<DashboardViewPage />}
             />
           </Route>
@@ -184,10 +182,10 @@ export default function App() {
             element={
               <EmptyState
                 title="This page wandered off."
-                description="Head back to your projects to find your bearings."
+                description="Head back to your workspace to find your bearings."
                 action={
-                  <Button component="a" href="/projects">
-                    Back to projects
+                  <Button component="a" href="/data">
+                    Back to Data
                   </Button>
                 }
               />

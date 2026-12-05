@@ -27,13 +27,11 @@ import { ResultsTable } from "./ResultsTable";
 import { SaveChartDialog } from "./SaveChartDialog";
 
 export function ExplorationWorkspace({
-  projectId,
   scope,
   dataset,
   datasetSelector,
   profile,
 }: {
-  projectId: string;
   scope: string;
   dataset: Dataset;
   datasetSelector: ReactNode;
@@ -63,7 +61,6 @@ export function ExplorationWorkspace({
   const [saving, setSaving] = useState(false);
   const [storageError, setStorageError] = useState("");
   const results = useExplorationResults(
-    projectId,
     dataset.id,
     dataset.currentVersion?.id,
     run,
@@ -239,7 +236,7 @@ export function ExplorationWorkspace({
       <SaveChartDialog
         opened={saving}
         onClose={() => setSaving(false)}
-        projectId={projectId}
+
         input={{ ...config, title }}
       />
     </>

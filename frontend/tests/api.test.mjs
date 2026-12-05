@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  apiAdapter,
+  createApiAdapter,
   authApi,
   ApiError,
   subscribeToSessionExpiry,
 } from "../src/data/api.ts";
 
+const apiAdapter = createApiAdapter();
 const user = {
   id: "user-id",
   displayName: "Test Analyst",
@@ -130,8 +131,8 @@ test("only protected-request 401 responses report expired sessions", async () =>
           );
         assert.equal(expired, 0);
         for (const action of [
-          () => apiAdapter.listProjects(),
-          () => apiAdapter.getDataset("project-id", "dataset-id"),
+          () => apiAdapter.listDashboards(),
+          () => apiAdapter.getDataset("dataset-id"),
           () => authApi.me(),
           () => authApi.logout(),
         ])
@@ -187,7 +188,7 @@ test("network failures, timeouts and server errors reject without expiring sessi
       },
       async () => {
         await assert.rejects(
-          apiAdapter.listProjects(),
+          apiAdapter.listDashboards(),
           (error) =>
             error instanceof ApiError &&
             error.status === 0 &&
@@ -213,7 +214,7 @@ test("network failures, timeouts and server errors reject without expiring sessi
       async () => new Response("<html>Unavailable</html>", { status: 503 }),
       async () => {
         await assert.rejects(
-          apiAdapter.listProjects(),
+          apiAdapter.listDashboards(),
           (error) =>
             error instanceof ApiError &&
             error.status === 503 &&
@@ -231,16 +232,16 @@ test("validation problems preserve useful backend messages", async () => {
   await withFetch(
     async () =>
       jsonResponse(
-        { errors: { Name: ["Project name cannot be empty."] } },
+        { errors: { Name: ["Dashboard name cannot be empty."] } },
         400,
       ),
     async () => {
       await assert.rejects(
-        apiAdapter.createProject(""),
+        apiAdapter.createDashboard(""),
         (error) =>
           error instanceof ApiError &&
           error.status === 400 &&
-          error.message === "Project name cannot be empty.",
+          error.message === "Dashboard name cannot be empty.",
       );
     },
   );
@@ -257,24 +258,22 @@ test("CSV import preserves multipart boundaries and accepted job identifiers", a
   };
   await withFetch(
     async (url, options) => {
-      assert.equal(url, "/api/projects/project-id/datasets/import/csv");
+      assert.equal(url, "/api/datasets/import/csv");
       assert.equal(options.method, "POST");
       assert.equal(options.credentials, "include");
       assert.ok(options.body instanceof FormData);
       assert.equal(options.body.get("file").name, file.name);
       assert.equal(options.headers["Content-Type"], undefined);
+      assert.equal(options.headers["X-Aperture-Request"], "fetch");
       return jsonResponse(accepted, 202);
     },
     async () => {
-      assert.deepEqual(
-        await apiAdapter.importCsv("project-id", file),
-        accepted,
-      );
+      assert.deepEqual(await apiAdapter.importCsv(file), accepted);
     },
   );
 });
 
-test("project pagination and query results are mapped from actual API responses", async () => {
+test("dashboard pagination and query results are mapped from actual API responses", async () => {
   const requested = [];
   const page = {
     items: [{ id: "one", name: "First", createdAtUtc: "2026-11-26T00:00:00Z" }],
@@ -295,9 +294,9 @@ test("project pagination and query results are mapped from actual API responses"
       return jsonResponse({ items: [{ label: "Europe", value: 42 }] });
     },
     async () => {
-      assert.deepEqual(await apiAdapter.listProjects(), page);
+      assert.deepEqual(await apiAdapter.listDashboards(), page);
       assert.deepEqual(
-        await apiAdapter.query("project-id", "dataset-id", {
+        await apiAdapter.query("dataset-id", {
           groupByColumn: "region",
           measureColumn: "revenue",
           aggregation: "Sum",
@@ -307,7 +306,47 @@ test("project pagination and query results are mapped from actual API responses"
     },
   );
   assert.deepEqual(requested, [
-    "/api/projects?page=1&pageSize=24",
-    "/api/projects/project-id/datasets/dataset-id/query",
+    "/api/dashboards?page=1&pageSize=24",
+    "/api/datasets/dataset-id/query",
   ]);
+});
+
+test("responses from an ended session cannot populate the next session or report expiry", async () => {
+  const ended = new AbortController();
+  const oldAdapter = createApiAdapter(ended.signal);
+  const nextAdapter = createApiAdapter(new AbortController().signal);
+  const pending = [];
+  let expired = 0;
+  const unsubscribe = subscribeToSessionExpiry(() => expired++);
+  try {
+    await withFetch(
+      async (url, options) =>
+        new Promise((resolve) => pending.push({ url, options, resolve })),
+      async () => {
+        const lateData = oldAdapter.getDataset("old");
+        const lateUnauthorized = oldAdapter.listDashboards();
+        assert.equal(pending.length, 2);
+        ended.abort();
+        const newData = nextAdapter.getDataset("new");
+        assert.equal(pending.length, 3);
+        assert.ok(
+          pending.slice(0, 2).every(({ options }) => options.signal.aborted),
+        );
+        assert.equal(pending[2].options.signal.aborted, false);
+        pending[0].resolve(jsonResponse({ id: "old" }));
+        pending[1].resolve(jsonResponse({}, 401));
+        pending[2].resolve(jsonResponse({ id: "new" }));
+        await assert.rejects(lateData, { name: "AbortError" });
+        await assert.rejects(lateUnauthorized, { name: "AbortError" });
+        await assert.rejects(oldAdapter.getDataset("old"), {
+          name: "AbortError",
+        });
+        assert.deepEqual(await newData, { id: "new" });
+        assert.equal(expired, 0);
+        assert.equal(pending.length, 3);
+      },
+    );
+  } finally {
+    unsubscribe();
+  }
 });

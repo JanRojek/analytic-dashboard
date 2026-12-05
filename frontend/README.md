@@ -1,6 +1,6 @@
 # Aperture frontend
 
-A project-centered analytics prototype for **Analytic Dashboard**, built with React, TypeScript, Vite, Mantine, React Router, and TanStack Query.
+An account-scoped analytics application for **Analytic Dashboard**, built with React, TypeScript, Vite, Mantine, React Router, and TanStack Query.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ npm run dev
 
 Open [the frontend](http://127.0.0.1:5173). On the sign-in screen, choose **Explore the demo workspace**. No backend or account is required for this explicit demo.
 
-Open **Retail performance** to inspect its seeded dataset and dashboard, or create a project. **Add data → Try it with sample data** supplies a real CSV. Continue through data quality, local preparation, Explore, and the dashboard editor/presentation.
+Open **Data** to browse the seeded datasets and **Dashboards** to open the seeded Retail overview. **Add data → Try it with sample data** supplies a real CSV. Continue through data quality, local preparation, Explore, and the dashboard editor/presentation.
 
 ```sh
 npm run build
@@ -46,17 +46,15 @@ dotnet run --project backend/src/AnalyticDashboard.Api --launch-profile https
 
 Run that command from the repository root with the existing backend prerequisites configured. The committed backend origin is `https://localhost:1234`; without the override, confirmation and password-reset links target that older address. Backend configuration and services were not modified by the frontend implementation.
 
-During review the API and SMTP ports were not running, so a complete live login/import journey remains unverified.
-
 ## Where behavior lives
 
 - `src/data/types.ts`, `adapter.ts`, and `api.ts`: shared contracts and real API access.
 - `src/mocks/`: sample data, local adapter, CSV/profile/query/preparation logic, and editor persistence.
-- `src/components/SessionProvider.tsx`: explicit demo/connected sessions and expiry recovery.
-- `src/pages/`: project, authentication, dataset, analytics, and dashboard experiences.
+- `src/session/SessionProvider.tsx`: explicit demo/connected sessions and expiry recovery.
+- `src/features/`: authentication, dataset, analytics, and dashboard experiences.
 
 Demo data and changes persist in this browser. Preparation creates a copy of the full source dataset. Import preview accepts CSV with headers, up to **10 MB / 20,000 rows** in either mode. Dataset browsing shows ten preview rows; profile and demo calculations use all rows.
 
-In connected mode, creating or deleting dashboards/charts immediately uses the backend. **Layout, existing-chart edits, and exploration drafts remain browser-local** and are labeled accordingly. Save the editor to update its presentation layout and configuration. Presentation uses current widget records and dataset versions; it is not a frozen published snapshot. Clearing site storage deletes local drafts/data; it does not delete server projects.
+In connected mode, dashboard edits are saved through the backend with revision checks. Exploration drafts and recovery snapshots are scoped to this browser, mode, and account. Presentation uses current widget records and dataset versions. Clearing site storage removes local drafts and demo data only.
 
 Read the [frontend concept](../docs/frontend-concept.md) and [frontend/backend gaps](../FRONTEND_BACKEND_GAPS.md) for product decisions and remaining integration boundaries.

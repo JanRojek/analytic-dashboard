@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getAdapter } from "../data/adapter";
 import { ApiError, authApi, subscribeToSessionExpiry } from "../data/api";
@@ -57,13 +64,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const [restoreAttempt, setRestoreAttempt] = useState(0);
 
+  const [boundary, setBoundary] = useState(() => ({
+    controller: new AbortController(),
+    generation: 0,
+  }));
+  const currentBoundary = useRef(boundary);
+
+  const resetSessionRequests = useCallback(() => {
+    const previous = currentBoundary.current;
+    const next = {
+      controller: new AbortController(),
+      generation: previous.generation + 1,
+    };
+    currentBoundary.current = next;
+    previous.controller.abort();
+    queryClient.clear();
+    setBoundary(next);
+  }, [queryClient]);
+
   const clearSession = useCallback(() => {
     clearStoredMode();
-    queryClient.clear();
+    resetSessionRequests();
     setSession(null);
     setRestorationError(null);
     setLoading(false);
-  }, [queryClient]);
+  }, [resetSessionRequests]);
 
   useEffect(
     () =>
@@ -78,12 +103,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (readStoredMode() === "demo") return;
 
-    let active = true;
+    const restore = new AbortController();
+    const signal = AbortSignal.any([
+      restore.signal,
+      currentBoundary.current.controller.signal,
+    ]);
 
     authApi
-      .me()
+      .me(signal)
       .then((user) => {
-        if (!active) return;
+        if (signal.aborted) return;
 
         setSession({
           mode: "api",
@@ -93,7 +122,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setRestorationError(null);
       })
       .catch((error: unknown) => {
-        if (!active) return;
+        if (signal.aborted) return;
 
         if (error instanceof ApiError && error.status === 401) {
           clearSession();
@@ -107,19 +136,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         );
       })
       .finally(() => {
-        if (active) {
+        if (!signal.aborted) {
           setLoading(false);
         }
       });
 
     return () => {
-      active = false;
+      restore.abort();
     };
   }, [clearSession, restoreAttempt]);
 
   function enterDemo() {
     storeDemoMode();
-    queryClient.clear();
+    resetSessionRequests();
     setRestorationError(null);
     setLoading(false);
 
@@ -131,7 +160,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   function enterApi(user: User) {
     clearStoredMode();
-    queryClient.clear();
+    resetSessionRequests();
     setRestorationError(null);
     setLoading(false);
 
@@ -142,25 +171,35 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
+    const signal = currentBoundary.current.controller.signal;
     if (session?.mode === "api") {
       try {
-        await authApi.logout();
+        await authApi.logout(signal);
       } catch (error) {
+        if (signal.aborted) return;
         if (!(error instanceof ApiError && error.status === 401)) {
           throw error;
         }
       }
     }
 
-    clearSession();
+    if (!signal.aborted) clearSession();
   }
+
+  const mode = session?.mode ?? "api";
+  const adapter = useMemo(
+    () => getAdapter(mode, boundary.controller.signal),
+    [mode, boundary],
+  );
+  const cacheScope = [mode, session?.user.id, boundary.generation].join(":");
 
   return (
     <SessionContext.Provider
       value={{
         session,
-        mode: session?.mode || "api",
-        adapter: getAdapter(session?.mode || "api"),
+        mode,
+        adapter,
+        cacheScope,
         loading,
         restorationError,
         clearSession,

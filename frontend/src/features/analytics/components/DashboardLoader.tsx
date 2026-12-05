@@ -7,12 +7,12 @@ import { useDashboardEditorState } from "../../dashboards/hooks";
 import { DashboardWorkspace } from "./DashboardWorkspace";
 
 export function DashboardLoader({ editing }: { editing: boolean }) {
-  const { projectId = "", dashboardId = "" } = useParams();
+  const { dashboardId = "" } = useParams();
 
   return (
     <DashboardLoaderContent
-      key={`${projectId}:${dashboardId}:${editing}`}
-      projectId={projectId}
+      key={`${dashboardId}:${editing}`}
+
       dashboardId={dashboardId}
       editing={editing}
     />
@@ -20,15 +20,13 @@ export function DashboardLoader({ editing }: { editing: boolean }) {
 }
 
 function DashboardLoaderContent({
-  projectId,
   dashboardId,
   editing,
 }: {
-  projectId: string;
   dashboardId: string;
   editing: boolean;
 }) {
-  const editorState = useDashboardEditorState(projectId, dashboardId);
+  const editorState = useDashboardEditorState(dashboardId);
 
   // Cached data may be stale. On each Edit/Preview mount wait until a new
   // snapshot has been fetched before constructing an editor history.
@@ -45,7 +43,7 @@ function DashboardLoaderContent({
     return (
       <main className="canvas-loading">
         <Brand />
-        <Link className="text-link" to={`/projects/${projectId}/dashboards`}>
+        <Link className="text-link" to={`/dashboards`}>
           Back to dashboards
         </Link>
         <ErrorState

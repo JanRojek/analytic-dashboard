@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 export function Brand({ light = false }: { light?: boolean }) {
   return (
     <Link
-      to="/projects"
+      to="/data"
       className={`brand ${light ? "brand-light" : ""}`}
       aria-label="Aperture home"
     >

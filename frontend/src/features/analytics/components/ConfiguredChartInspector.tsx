@@ -8,7 +8,6 @@ import { InspectorQuery } from "./InspectorQuery";
 
 type Props = {
   widget: Widget;
-  projectId: string;
   saveCompleted: boolean;
   onChange: (patch: Partial<WidgetInput>, groupId?: string) => void;
   onOpenDataset: () => void;
@@ -18,7 +17,6 @@ type Props = {
 
 export function ConfiguredChartInspector({
   widget,
-  projectId,
   saveCompleted,
   onChange,
   onOpenDataset,
@@ -91,7 +89,7 @@ export function ConfiguredChartInspector({
         <InspectorQuery
           key={widget.id}
           widget={widget}
-          projectId={projectId}
+
           onChange={onChange}
           onOpenDataset={onOpenDataset}
         />

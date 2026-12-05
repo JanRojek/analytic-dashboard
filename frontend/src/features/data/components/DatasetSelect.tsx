@@ -6,12 +6,10 @@ import { ErrorState } from "../../../components/Feedback";
 import { useDataset, useDatasets } from "../hooks";
 
 export function DatasetSelect({
-  projectId,
   value,
   onChange,
   disabled = false,
 }: {
-  projectId: string;
   value: string | null;
   onChange: (datasetId: string) => void;
   disabled?: boolean;
@@ -21,11 +19,10 @@ export function DatasetSelect({
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const searching = search !== debouncedSearch;
   const datasets = useDatasets(
-    projectId,
     { page, search: debouncedSearch, readyOnly: true },
     !searching,
   );
-  const selected = useDataset(projectId, value ?? "", Boolean(value));
+  const selected = useDataset(value ?? "", Boolean(value));
   const items = searching ? [] : (datasets.data?.items ?? []);
   const options =
     selected.data && !items.some((item) => item.id === selected.data.id)
@@ -39,7 +36,7 @@ export function DatasetSelect({
         placeholder={
           datasets.isPending ? "Loading datasets…" : "Choose a dataset"
         }
-        description="Search all ready datasets in this project."
+        description="Search all ready datasets in your workspace."
         searchable
         filter={({ options }) => options}
         nothingFoundMessage={
@@ -86,7 +83,7 @@ export function DatasetSelect({
         <p className="analytics-note">
           {debouncedSearch.trim()
             ? "No ready datasets match this search."
-            : "No ready datasets are available in this project yet."}
+            : "No ready datasets are available in your workspace yet."}
         </p>
       )}
       {search && (

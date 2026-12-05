@@ -59,7 +59,7 @@ export function RegistrationPending({ email }: RegistrationPendingProps) {
           }
 
           signIn(user);
-          navigate("/projects");
+          navigate("/data");
         } catch (e) {
           if (cancelled) {
             return;

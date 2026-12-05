@@ -8,13 +8,6 @@ export interface User {
   displayName: string;
   createdAtUtc: string;
 }
-export interface Project {
-  id: string;
-  name: string;
-  createdAtUtc: string;
-  description?: string;
-  color?: string;
-}
 export interface DatasetVersion {
   id: string;
   versionNumber: number;
@@ -94,7 +87,6 @@ export interface DatasetProfile {
 }
 export interface DashboardListItem {
   id: string;
-  projectId: string;
   name: string;
   createdAtUtc: string;
 }
@@ -103,10 +95,7 @@ export interface Dashboard extends DashboardListItem {
   revision: number;
 }
 
-export type EditorDashboard = Pick<
-  Dashboard,
-  "id" | "projectId" | "name" | "revision"
->;
+export type EditorDashboard = Pick<Dashboard, "id" | "name" | "revision">;
 
 export interface DashboardEditorState {
   dashboard: EditorDashboard;
@@ -160,54 +149,29 @@ export interface TransformStep {
 }
 
 export interface DataAdapter {
-  listProjects(params?: PaginationParams): Promise<PagedResult<Project>>;
-  getProject(projectId: string): Promise<Project>;
-  createProject(name: string, description?: string): Promise<Project>;
-  renameProject(projectId: string, name: string): Promise<Project>;
-  deleteProject(projectId: string): Promise<void>;
-  listDatasets(
-    projectId: string,
-    params?: DatasetListParams,
-  ): Promise<PagedResult<Dataset>>;
-  getDatasetsSummary(projectId: string): Promise<DatasetSummary>;
-  getDataset(projectId: string, datasetId: string): Promise<Dataset>;
-  getImportStatus(
-    projectId: string,
-    datasetId: string,
-  ): Promise<ImportStatus | null>;
-  getProfile(projectId: string, datasetId: string): Promise<DatasetProfile>;
+  listDatasets(params?: DatasetListParams): Promise<PagedResult<Dataset>>;
+  getDatasetsSummary(): Promise<DatasetSummary>;
+  getDataset(datasetId: string): Promise<Dataset>;
+  getImportStatus(datasetId: string): Promise<ImportStatus | null>;
+  getProfile(datasetId: string): Promise<DatasetProfile>;
   getDatasetRows(
-    projectId: string,
     datasetId: string,
     page: number,
     pageSize: number,
   ): Promise<DatasetRowsPage>;
-  importCsv(projectId: string, file: File): Promise<{ datasetId: string }>;
-  deleteDataset(projectId: string, datasetId: string): Promise<void>;
-  query(
-    projectId: string,
-    datasetId: string,
-    config: QueryConfig,
-  ): Promise<QueryItem[]>;
+  importCsv(file: File): Promise<{ datasetId: string }>;
+  deleteDataset(datasetId: string): Promise<void>;
+  query(datasetId: string, config: QueryConfig): Promise<QueryItem[]>;
   listDashboards(
-    projectId: string,
     params?: PaginationParams,
   ): Promise<PagedResult<DashboardListItem>>;
-  getDashboard(projectId: string, dashboardId: string): Promise<Dashboard>;
-  getDashboardEditorState(
-    projectId: string,
-    dashboardId: string,
-  ): Promise<DashboardEditorState>;
-  createDashboard(projectId: string, name: string): Promise<Dashboard>;
-  deleteDashboard(projectId: string, dashboardId: string): Promise<void>;
-  listWidgets(projectId: string, dashboardId: string): Promise<Widget[]>;
-  widgetData(
-    projectId: string,
-    dashboardId: string,
-    widgetId: string,
-  ): Promise<QueryItem[]>;
+  getDashboard(dashboardId: string): Promise<Dashboard>;
+  getDashboardEditorState(dashboardId: string): Promise<DashboardEditorState>;
+  createDashboard(name: string): Promise<Dashboard>;
+  deleteDashboard(dashboardId: string): Promise<void>;
+  listWidgets(dashboardId: string): Promise<Widget[]>;
+  widgetData(dashboardId: string, widgetId: string): Promise<QueryItem[]>;
   updateDashboardWidgets(
-    projectId: string,
     dashboardId: string,
     updates: DashboardWidgetUpdate[],
     expectedRevision: number,

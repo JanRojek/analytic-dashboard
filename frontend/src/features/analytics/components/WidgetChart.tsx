@@ -7,12 +7,10 @@ import { useChartData } from "../hooks";
 
 export function WidgetChart({
   widget,
-  projectId,
   compact = false,
   fillHeight = false,
 }: {
   widget: Widget;
-  projectId: string;
   compact?: boolean;
   fillHeight?: boolean;
 }) {
@@ -23,7 +21,6 @@ export function WidgetChart({
   };
 
   const data = useChartData(
-    projectId,
     widget.datasetId ?? "",
     config,
     Boolean(widget.datasetId),

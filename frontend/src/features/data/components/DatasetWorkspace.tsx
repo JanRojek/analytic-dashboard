@@ -39,23 +39,16 @@ const completeness = (profile: DatasetProfile) =>
       )
     : 100;
 
-export function DatasetWorkspace({
-  projectId,
-  datasetId,
-}: {
-  projectId: string;
-  datasetId: string;
-}) {
+export function DatasetWorkspace({ datasetId }: { datasetId: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const dataset = useDataset(projectId, datasetId);
+  const { mode, cacheScope } = useSession();
+  const dataset = useDataset(datasetId);
   const importStatus = useImportStatus(
-    projectId,
     datasetId,
     Boolean(dataset.data && !dataset.data.currentVersion),
   );
   const profile = useDatasetProfile(
-    projectId,
     datasetId,
     Boolean(dataset.data?.currentVersion),
   );
@@ -64,19 +57,18 @@ export function DatasetWorkspace({
     if (importStatus.data?.status !== "Completed") return;
 
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.datasets.detail(projectId, datasetId),
+      queryKey: queryKeys.datasets.detail(cacheScope, datasetId),
     });
 
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.datasets.list(projectId),
+      queryKey: queryKeys.datasets.list(cacheScope),
     });
-  }, [importStatus.data?.status, queryClient, projectId, datasetId]);
+  }, [importStatus.data?.status, queryClient, cacheScope, datasetId]);
 
   const [activeField, setActiveField] = useState<string | null>(null);
   const field = profile.data?.columns.find(
     (column) => column.name === activeField,
   );
-  const { mode } = useSession();
   const [steps, setSteps] = useState<TransformStep[]>(() =>
     mode === "demo" ? mockPreparation.getRecipe(datasetId) : [],
   );
@@ -87,7 +79,6 @@ export function DatasetWorkspace({
   const hasPreparedPreview = mode === "demo" && steps.length > 0;
 
   const datasetRows = useDatasetRows(
-    projectId,
     datasetId,
     page,
     pageSize,
@@ -100,26 +91,26 @@ export function DatasetWorkspace({
   }
 
   const preparedPreview = useQuery({
-    queryKey: queryKeys.datasets.preparedPreview(projectId, datasetId, steps),
-    queryFn: () => mockPreparation.preview(projectId, datasetId, steps),
+    queryKey: queryKeys.datasets.preparedPreview(cacheScope, datasetId, steps),
+    queryFn: () => mockPreparation.preview(datasetId, steps),
     enabled: mode === "demo" && steps.length > 0,
   });
 
   const apply = useMutation({
-    mutationFn: () => mockPreparation.applyRecipe(projectId, datasetId, steps),
+    mutationFn: () => mockPreparation.applyRecipe(datasetId, steps),
 
     onSuccess: async (dataset) => {
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.datasets.list(projectId),
+        queryKey: queryKeys.datasets.list(cacheScope),
       });
 
-      navigate(`/projects/${projectId}/data/${dataset.id}`);
+      navigate(`/data/${dataset.id}`);
     },
   });
 
   return (
     <div className="page-content data-page dataset-page">
-      <Link className="data-back-link" to={`/projects/${projectId}/data`}>
+      <Link className="data-back-link" to={`/data`}>
         <Icon name="back" size={15} /> All data
       </Link>
       {dataset.isPending ? (
@@ -142,7 +133,7 @@ export function DatasetWorkspace({
             actions={
               <Button
                 component={Link}
-                to={`/projects/${projectId}/explore?dataset=${datasetId}`}
+                to={`/explore?dataset=${datasetId}`}
                 disabled={!dataset.data.currentVersion}
                 leftSection={<Icon name="chart" size={17} />}
               >

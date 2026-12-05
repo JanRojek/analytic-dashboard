@@ -2,22 +2,19 @@ import type {
   Dashboard,
   DataRow,
   Dataset,
-  Project,
   TransformStep,
   User,
   Widget,
 } from "../data/types.ts";
 
 export interface StoredDataset {
-  projectId: string;
   dataset: Dataset;
   columns: string[];
   rows: DataRow[];
 }
 
 export interface DemoState {
-  version: 1;
-  projects: Project[];
+  version: 2;
   datasets: StoredDataset[];
   dashboards: Dashboard[];
   widgets: Widget[];
@@ -91,41 +88,14 @@ export function createSeed(): DemoState {
   const createdAtUtc = "2026-09-17T11:30:00Z";
 
   return {
-    version: 1,
-    projects: [
-      {
-        id: "p-retail",
-        name: "Retail performance",
-        description:
-          "From daily transactions to the bigger picture. Explore revenue, regions, and the products driving growth.",
-        color: "teal",
-        createdAtUtc: "2026-09-16T09:00:00Z",
-      },
-      {
-        id: "p-customer",
-        name: "Customer experience",
-        description:
-          "Understand satisfaction and make every customer conversation count.",
-        color: "blue",
-        createdAtUtc: "2026-09-12T09:00:00Z",
-      },
-      {
-        id: "p-operations",
-        name: "Operations",
-        description: "A fresh workspace for your next question.",
-        color: "violet",
-        createdAtUtc: "2026-09-10T09:00:00Z",
-      },
-    ],
+    version: 2,
     datasets: [
       {
-        projectId: "p-retail",
         dataset: retail,
         columns: Object.keys(retailRows[0]),
         rows: retailRows,
       },
       {
-        projectId: "p-customer",
         dataset: customer,
         columns: Object.keys(customerRows[0]),
         rows: customerRows,
@@ -134,7 +104,6 @@ export function createSeed(): DemoState {
     dashboards: [
       {
         id: "b-retail",
-        projectId: "p-retail",
         name: "Retail overview",
         revision: 0,
         createdAtUtc,

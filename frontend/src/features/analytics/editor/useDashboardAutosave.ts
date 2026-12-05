@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../../data/api";
+import { useSession } from "../../../session/SessionContext";
 import { queryKeys } from "../../../data/queryKeys";
 import type { DashboardEditorState } from "../../../data/types";
 import { useUpdateDashboardWidgets } from "../../dashboards/hooks";
@@ -16,12 +17,11 @@ import type { EditorSnapshot } from "./editorState";
 const AUTOSAVE_DELAY_MS = 800;
 
 export type DashboardAutosaveStatus =
-    "saved" | "pending" | "saving" | "invalid" | "error" | "conflict";
+  "saved" | "pending" | "saving" | "invalid" | "error" | "conflict";
 
 type DashboardAutosaveOptions = {
   enabled: boolean;
   suspend: boolean;
-  projectId: string;
   dashboardId: string;
   draftKey: string;
   snapshot: EditorSnapshot;
@@ -31,12 +31,11 @@ type DashboardAutosaveOptions = {
 };
 
 const CONFLICT_MESSAGE =
-    "This dashboard has a newer server version. Automatic saving has stopped to prevent overwriting it. Unsaved local edits have not been discarded.";
+  "This dashboard has a newer server version. Automatic saving has stopped to prevent overwriting it. Unsaved local edits have not been discarded.";
 
 export function useDashboardAutosave({
   enabled,
   suspend,
-  projectId,
   dashboardId,
   draftKey,
   snapshot,
@@ -44,19 +43,20 @@ export function useDashboardAutosave({
   serverRevision,
   hasRecoveredDraft,
 }: DashboardAutosaveOptions) {
-  const mutation = useUpdateDashboardWidgets(projectId);
+  const { cacheScope } = useSession();
+  const mutation = useUpdateDashboardWidgets();
   const queryClient = useQueryClient();
   const mutateRef = useRef(mutation.mutateAsync);
   mutateRef.current = mutation.mutateAsync;
 
   const initialConflict =
-      enabled && hasRecoveredDraft && baseRevision !== serverRevision;
+    enabled && hasRecoveredDraft && baseRevision !== serverRevision;
 
   const [status, setStatus] = useState<DashboardAutosaveStatus>(() =>
-      initialConflict ? "conflict" : hasRecoveredDraft ? "pending" : "saved",
+    initialConflict ? "conflict" : hasRecoveredDraft ? "pending" : "saved",
   );
   const [error, setError] = useState<string | null>(() =>
-      initialConflict ? CONFLICT_MESSAGE : null,
+    initialConflict ? CONFLICT_MESSAGE : null,
   );
 
   const mountedRef = useRef(false);
@@ -69,7 +69,7 @@ export function useDashboardAutosave({
   latestSnapshotRef.current = snapshot;
   const observedSnapshotRef = useRef(snapshot);
   const acknowledgedSnapshotRef = useRef<EditorSnapshot | null>(
-      hasRecoveredDraft ? null : snapshot,
+    hasRecoveredDraft ? null : snapshot,
   );
   const revisionRef = useRef(baseRevision);
   const serverRevisionRef = useRef(serverRevision);
@@ -101,10 +101,10 @@ export function useDashboardAutosave({
     }
 
     if (
-        !enabledRef.current ||
-        suspendedRef.current ||
-        blockedRef.current ||
-        !pendingRef.current
+      !enabledRef.current ||
+      suspendedRef.current ||
+      blockedRef.current ||
+      !pendingRef.current
     ) {
       return;
     }
@@ -117,11 +117,11 @@ export function useDashboardAutosave({
 
   executeSaveRef.current = async () => {
     if (
-        !enabledRef.current ||
-        suspendedRef.current ||
-        blockedRef.current ||
-        savingRef.current ||
-        !pendingRef.current
+      !enabledRef.current ||
+      suspendedRef.current ||
+      blockedRef.current ||
+      savingRef.current ||
+      !pendingRef.current
     ) {
       return;
     }
@@ -131,12 +131,12 @@ export function useDashboardAutosave({
     const updates = toDashboardWidgetUpdates(submittedSnapshot);
 
     if (
-        updates.some(
-            (widget) =>
-                !widget.title.trim() ||
-                !widget.groupByColumn ||
-                !widget.measureColumn,
-        )
+      updates.some(
+        (widget) =>
+          !widget.title.trim() ||
+          !widget.groupByColumn ||
+          !widget.measureColumn,
+      )
     ) {
       setStatus("invalid");
       setError("Complete every chart's title, group and measure to save.");
@@ -160,8 +160,8 @@ export function useDashboardAutosave({
       // A stale in-flight GET must not overwrite an acknowledged PUT.
       // Update revision AND widgets as one React Query cache value.
       const editorStateKey = queryKeys.dashboards.editorState(
-          projectId,
-          dashboardId,
+        cacheScope,
+        dashboardId,
       );
       try {
         await queryClient.cancelQueries({
@@ -169,7 +169,7 @@ export function useDashboardAutosave({
           exact: true,
         });
         const cachedState =
-            queryClient.getQueryData<DashboardEditorState>(editorStateKey);
+          queryClient.getQueryData<DashboardEditorState>(editorStateKey);
         if (cachedState?.dashboard.revision === revisionAtSubmission) {
           queryClient.setQueryData<DashboardEditorState>(editorStateKey, {
             dashboard: { ...cachedState.dashboard, revision: result.revision },
@@ -186,17 +186,17 @@ export function useDashboardAutosave({
 
       // Another server snapshot may have arrived while our PUT was in flight.
       if (
-          blockedRef.current ||
-          (serverRevisionRef.current !== revisionAtSubmission &&
-              serverRevisionRef.current !== result.revision)
+        blockedRef.current ||
+        (serverRevisionRef.current !== revisionAtSubmission &&
+          serverRevisionRef.current !== result.revision)
       ) {
         blockedRef.current = true;
         pendingRef.current = true;
         try {
           persistEditorSnapshotDraft(
-              draftKey,
-              latestSnapshotRef.current,
-              result.revision,
+            draftKey,
+            latestSnapshotRef.current,
+            result.revision,
           );
         } catch {
           // Local recovery failure must not replace the confirmed server save outcome.
@@ -216,15 +216,15 @@ export function useDashboardAutosave({
         try {
           const stored = readEditorSnapshotDraft(draftKey);
           const belongsToThisSession =
-              stored?.baseRevision === revisionAtSubmission &&
-              JSON.stringify(stored.snapshot) === JSON.stringify(latestSnapshot);
+            stored?.baseRevision === revisionAtSubmission &&
+            JSON.stringify(stored.snapshot) === JSON.stringify(latestSnapshot);
 
           if (belongsToThisSession) {
             if (hasNewerChanges) {
               persistEditorSnapshotDraft(
-                  draftKey,
-                  latestSnapshot,
-                  result.revision,
+                draftKey,
+                latestSnapshot,
+                result.revision,
               );
             } else {
               clearEditorSnapshotDraft(draftKey);
@@ -246,7 +246,7 @@ export function useDashboardAutosave({
       } catch {
         setStatus("error");
         setError(
-            "The server saved your changes, but local recovery could not be updated.",
+          "The server saved your changes, but local recovery could not be updated.",
         );
         return;
       }
@@ -256,8 +256,8 @@ export function useDashboardAutosave({
 
       if (hasNewerChanges) {
         const remainingDelay = Math.max(
-            0,
-            AUTOSAVE_DELAY_MS - (Date.now() - lastEditAtRef.current),
+          0,
+          AUTOSAVE_DELAY_MS - (Date.now() - lastEditAtRef.current),
         );
         schedule(remainingDelay);
       }
@@ -265,11 +265,11 @@ export function useDashboardAutosave({
       if (!mountedRef.current) return;
 
       const revisionConflict =
-          cause instanceof ApiError &&
-          cause.status === 409 &&
-          (cause.code === "revision_conflict" ||
-              (typeof cause.expectedRevision === "number" &&
-                  typeof cause.currentRevision === "number"));
+        cause instanceof ApiError &&
+        cause.status === 409 &&
+        (cause.code === "revision_conflict" ||
+          (typeof cause.expectedRevision === "number" &&
+            typeof cause.currentRevision === "number"));
 
       if (revisionConflict) {
         blockForConflict();
@@ -279,9 +279,9 @@ export function useDashboardAutosave({
       } else {
         setStatus("error");
         setError(
-            cause instanceof Error
-                ? cause.message
-                : "The dashboard could not be saved.",
+          cause instanceof Error
+            ? cause.message
+            : "The dashboard could not be saved.",
         );
       }
     } finally {
@@ -325,8 +325,8 @@ export function useDashboardAutosave({
 
     if (pendingRef.current && !blockedRef.current) {
       const remainingDelay = Math.max(
-          0,
-          AUTOSAVE_DELAY_MS - (Date.now() - lastEditAtRef.current),
+        0,
+        AUTOSAVE_DELAY_MS - (Date.now() - lastEditAtRef.current),
       );
       schedule(remainingDelay);
     }
@@ -348,9 +348,9 @@ export function useDashboardAutosave({
     lastEditAtRef.current = Date.now();
 
     if (
-        !savingRef.current &&
-        !blockedRef.current &&
-        acknowledgedSnapshotRef.current === snapshot
+      !savingRef.current &&
+      !blockedRef.current &&
+      acknowledgedSnapshotRef.current === snapshot
     ) {
       pendingRef.current = false;
       schedule(0);

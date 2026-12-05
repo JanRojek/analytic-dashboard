@@ -4,51 +4,52 @@ import { queryKeys } from "../../data/queryKeys";
 import type { QueryConfig } from "../../data/types";
 
 export function useChartData(
-  projectId: string,
   datasetId: string,
   config: QueryConfig,
   enabled = true,
 ) {
-  const { adapter } = useSession();
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.analytics.chartData(projectId, datasetId, config),
-    queryFn: () => adapter.query(projectId, datasetId, config),
+    queryKey: queryKeys.analytics.chartData(cacheScope, datasetId, config),
+    queryFn: () => adapter.query(datasetId, config),
     enabled,
   });
 }
 
 export function useExplorationResults(
-  projectId: string,
   datasetId: string,
   versionId: string | undefined,
   config: QueryConfig,
   enabled = true,
 ) {
-  const { adapter } = useSession();
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
     queryKey: queryKeys.analytics.exploration(
-      projectId,
+      cacheScope,
       datasetId,
       versionId,
       config,
     ),
-    queryFn: () => adapter.query(projectId, datasetId, config),
+    queryFn: () => adapter.query(datasetId, config),
     enabled,
   });
 }
 
 export function useWidgetData(
-  projectId: string,
   dashboardId: string | undefined,
   widgetId: string | undefined,
 ) {
-  const { adapter } = useSession();
+  const { adapter, cacheScope } = useSession();
 
   return useQuery({
-    queryKey: queryKeys.dashboards.widgetData(projectId, dashboardId, widgetId),
-    queryFn: () => adapter.widgetData(projectId, dashboardId!, widgetId!),
+    queryKey: queryKeys.dashboards.widgetData(
+      cacheScope,
+      dashboardId,
+      widgetId,
+    ),
+    queryFn: () => adapter.widgetData(dashboardId!, widgetId!),
     enabled: Boolean(dashboardId && widgetId),
   });
 }
