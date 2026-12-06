@@ -7,9 +7,17 @@ import {
   type ReactNode,
 } from "react";
 import { GuestOnly } from "./features/auth/components/GuestOnly";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import {
+  matchPath,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import AppLayout from "./layout/AppLayout.tsx";
 import { useSession } from "./session/SessionContext";
+import { SessionProvider } from "./session/SessionProvider";
 import { EmptyState, ErrorState, LoadingState } from "./components/Feedback";
 import { Button } from "@mantine/core";
 
@@ -122,7 +130,7 @@ function RoutePosition() {
   }, [pathname]);
   return null;
 }
-export default function App() {
+function ApplicationRoutes() {
   return (
     <ApplicationBoundary>
       <RoutePosition />
@@ -194,5 +202,27 @@ export default function App() {
         </Routes>
       </Suspense>
     </ApplicationBoundary>
+  );
+}
+
+const ComponentPlayground = import.meta.env.DEV
+  ? lazy(() => import("./dev/ComponentPlayground"))
+  : null;
+
+export default function App() {
+  const { pathname } = useLocation();
+
+  if (ComponentPlayground && matchPath("/dev/components", pathname)) {
+    return (
+      <AppLayout showAccount={false}>
+        <ComponentPlayground />
+      </AppLayout>
+    );
+  }
+
+  return (
+    <SessionProvider>
+      <ApplicationRoutes />
+    </SessionProvider>
   );
 }

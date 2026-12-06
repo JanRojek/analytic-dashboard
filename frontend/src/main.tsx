@@ -7,7 +7,6 @@ import {
   type MantineColorsTuple,
 } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SessionProvider } from "./session/SessionProvider";
 
 import "@mantine/core/styles.css";
 import "./global.css";
@@ -123,9 +122,7 @@ createRoot(document.getElementById("root")!).render(
     <MantineProvider theme={theme} forceColorScheme="light">
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <SessionProvider>
-            <App />
-          </SessionProvider>
+          <App />
         </BrowserRouter>
       </QueryClientProvider>
     </MantineProvider>

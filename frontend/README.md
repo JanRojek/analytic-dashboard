@@ -23,6 +23,10 @@ npm test
 
 Tests exercise CSV parsing, profile/query semantics, preparation, browser persistence and failure handling, the local analytical journey at the adapter level, editor draft recovery, and API request/error contracts. These automated tests do not run a browser or a live backend. The build emits `dist/`; `npm run preview` serves that output locally. A deployed build needs an equivalent same-origin `/api` reverse proxy and SPA route fallback.
 
+## Component Playground
+
+With the Vite development server running, open `/dev/components` on the same origin. The examples run without a backend session and keep changes only while the page is open.
+
 ## Connect to the existing backend
 
 Sign-in and registration forms use real authentication. Failures never enter the demo automatically. The development proxy sends `/api/*` to `https://localhost:7208`, removing `/api`; cookies are included and cookie paths are rewritten to `/` so registration cookies reach the proxied auth routes. Certificate verification is disabled only for this local development proxy.

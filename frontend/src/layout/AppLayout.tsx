@@ -1,11 +1,10 @@
-import { Suspense, useRef, useState, useCallback } from "react";
-import { Alert, Menu } from "@mantine/core";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Suspense, useRef, useState, useCallback, type ReactNode } from "react";
+import { Alert } from "@mantine/core";
+import { NavLink, Outlet } from "react-router-dom";
 
 import { Brand } from "../components/Brand";
 import { LoadingState } from "../components/Feedback";
-import { Icon } from "../components/Icon";
-import { useSession } from "../session/SessionContext";
+import { WorkspaceAccountMenu } from "./WorkspaceAccountMenu";
 
 import "./styles/app-shell.css";
 
@@ -17,9 +16,13 @@ const sections = [
 
 export type RegisterNavigationGuard = (guard: () => boolean) => () => void;
 
-export default function AppLayout() {
-  const { mode, session, signOut } = useSession();
-  const navigate = useNavigate();
+export default function AppLayout({
+  children,
+  showAccount = true,
+}: {
+  children?: ReactNode;
+  showAccount?: boolean;
+}) {
   const navigationGuard = useRef<(() => boolean) | null>(null);
   const registerNavigationGuard = useCallback<RegisterNavigationGuard>(
     (guard) => {
@@ -31,28 +34,7 @@ export default function AppLayout() {
     [],
   );
   const [signOutError, setSignOutError] = useState("");
-  const user = session?.user;
-  const initials =
-    user?.displayName
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0])
-      .join("")
-      .toUpperCase() || "A";
-
-  function leaveSession() {
-    if (navigationGuard.current?.() === false) return;
-
-    setSignOutError("");
-    void signOut()
-      .then(() => navigate("/login"))
-      .catch((error: unknown) =>
-        setSignOutError(
-          error instanceof Error ? error.message : "Unable to sign out.",
-        ),
-      );
-  }
+  const canLeave = () => navigationGuard.current?.() !== false;
 
   return (
     <div className="app-shell">
@@ -73,7 +55,7 @@ export default function AppLayout() {
           )
             return;
 
-          if (navigationGuard.current?.() === false) event.preventDefault();
+          if (!canLeave()) event.preventDefault();
         }}
       >
         <Brand />
@@ -86,43 +68,9 @@ export default function AppLayout() {
           ))}
         </nav>
 
-        <Menu position="bottom-end" shadow="md" width={240}>
-          <Menu.Target>
-            <button
-              type="button"
-              className="workspace-account"
-              aria-label="Open account menu"
-            >
-              <span className="workspace-avatar" aria-hidden="true">
-                {initials}
-              </span>
-              <Icon name="down" size={12} />
-            </button>
-          </Menu.Target>
-
-          <Menu.Dropdown>
-            {mode === "demo" ? (
-              <>
-                <Menu.Label>Demo workspace</Menu.Label>
-                <Menu.Label>Changes are saved in this browser.</Menu.Label>
-              </>
-            ) : (
-              <>
-                {user?.displayName && (
-                  <Menu.Label>{user.displayName}</Menu.Label>
-                )}
-                {user?.email && <Menu.Label>{user.email}</Menu.Label>}
-              </>
-            )}
-            <Menu.Divider />
-            <Menu.Item
-              leftSection={<Icon name="logout" size={15} />}
-              onClick={leaveSession}
-            >
-              {mode === "demo" ? "Exit demo" : "Sign out"}
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
+        {showAccount && (
+          <WorkspaceAccountMenu canLeave={canLeave} onError={setSignOutError} />
+        )}
       </header>
 
       <main id="main-content" tabIndex={-1}>
@@ -137,7 +85,7 @@ export default function AppLayout() {
           </Alert>
         )}
         <Suspense fallback={<LoadingState label="Opening your workspace…" />}>
-          <Outlet context={registerNavigationGuard} />
+          {children ?? <Outlet context={registerNavigationGuard} />}
         </Suspense>
       </main>
     </div>
