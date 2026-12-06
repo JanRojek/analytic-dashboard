@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useId, type ComponentType } from "react";
 
-import { controlSizes } from "./controlTheme";
+import { controlSizes } from "../theme/controls";
 
 type IconExample = readonly [label: string, Symbol: ComponentType<LucideProps>];
 
@@ -124,10 +124,8 @@ function IconGrid({ icons }: { icons: readonly IconExample[] }) {
       {icons.map(([label, Symbol]) => (
         <li key={label}>
           <div className="pg-icon-row" aria-hidden="true">
-            {controlSizes.map((size) => (
-              <span key={size} data-control-size={size}>
-                <Symbol size="var(--pg-icon-size)" strokeWidth={1.75} />
-              </span>
+            {Object.values(controlSizes).map(({ icon }) => (
+              <Symbol key={icon} size={icon} strokeWidth={1.75} />
             ))}
           </div>
           <span>{label}</span>

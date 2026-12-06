@@ -1,9 +1,10 @@
 import { Suspense, useRef, useState, useCallback, type ReactNode } from "react";
-import { Alert } from "@mantine/core";
+import { Alert, MantineThemeProvider } from "@mantine/core";
 import { NavLink, Outlet } from "react-router-dom";
 
 import { Brand } from "../components/Brand";
 import { LoadingState } from "../components/Feedback";
+import { workspaceControlsTheme } from "../theme/controls";
 import { WorkspaceAccountMenu } from "./WorkspaceAccountMenu";
 
 import "./styles/app-shell.css";
@@ -37,57 +38,62 @@ export default function AppLayout({
   const canLeave = () => navigationGuard.current?.() !== false;
 
   return (
-    <div className="app-shell">
-      <a className="skip-link" href="#main-content">
-        Skip to content
-      </a>
+    <MantineThemeProvider theme={workspaceControlsTheme}>
+      <div className="app-shell">
+        <a className="skip-link" href="#main-content">
+          Skip to content
+        </a>
 
-      <header
-        className="workspace-topbar"
-        onClickCapture={(event) => {
-          if (
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey ||
-            !(event.target instanceof Element) ||
-            !event.target.closest("a[href]")
-          )
-            return;
+        <header
+          className="workspace-topbar"
+          onClickCapture={(event) => {
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey ||
+              !(event.target instanceof Element) ||
+              !event.target.closest("a[href]")
+            )
+              return;
 
-          if (!canLeave()) event.preventDefault();
-        }}
-      >
-        <Brand />
+            if (!canLeave()) event.preventDefault();
+          }}
+        >
+          <Brand />
 
-        <nav className="workspace-topbar-nav" aria-label="Main navigation">
-          {sections.map(({ path, label }) => (
-            <NavLink key={path} to={path} className="workspace-topbar-link">
-              {label}
-            </NavLink>
-          ))}
-        </nav>
+          <nav className="workspace-topbar-nav" aria-label="Main navigation">
+            {sections.map(({ path, label }) => (
+              <NavLink key={path} to={path} className="workspace-topbar-link">
+                {label}
+              </NavLink>
+            ))}
+          </nav>
 
-        {showAccount && (
-          <WorkspaceAccountMenu canLeave={canLeave} onError={setSignOutError} />
-        )}
-      </header>
+          {showAccount && (
+            <WorkspaceAccountMenu
+              canLeave={canLeave}
+              onError={setSignOutError}
+            />
+          )}
+        </header>
 
-      <main id="main-content" tabIndex={-1}>
-        {signOutError && (
-          <Alert
-            color="red"
-            role="alert"
-            withCloseButton
-            onClose={() => setSignOutError("")}
-          >
-            {signOutError}
-          </Alert>
-        )}
-        <Suspense fallback={<LoadingState label="Opening your workspace…" />}>
-          {children ?? <Outlet context={registerNavigationGuard} />}
-        </Suspense>
-      </main>
-    </div>
+        <main id="main-content" tabIndex={-1}>
+          {signOutError && (
+            <Alert
+              color="red"
+              role="alert"
+              withCloseButton
+              onClose={() => setSignOutError("")}
+            >
+              {signOutError}
+            </Alert>
+          )}
+          <Suspense fallback={<LoadingState label="Opening your workspace…" />}>
+            {children ?? <Outlet context={registerNavigationGuard} />}
+          </Suspense>
+        </main>
+      </div>
+    </MantineThemeProvider>
   );
 }

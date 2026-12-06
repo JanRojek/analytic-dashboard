@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   ActionIcon,
   Button,
-  MantineThemeProvider,
   NumberInput,
   PasswordInput,
   Select,
@@ -12,62 +11,73 @@ import {
 } from "@mantine/core";
 import { ChevronDown, Eye, EyeOff, Plus, Search, Trash2 } from "lucide-react";
 
-import { controlSizes, controlTheme } from "./controlTheme";
 import { IconGallery } from "./IconGallery";
 
 import "./playground.css";
 
-const buttonTones = [
-  ["primary", "Primary"],
-  ["secondary", "Secondary"],
+const controlSizes = [
+  ["S", "sm"],
+  ["M", "md"],
+  ["L", "lg"],
+] as const;
+
+type ControlSize = (typeof controlSizes)[number][1];
+
+const buttonVariants = [
+  ["filled", "Primary"],
+  ["light", "Secondary"],
   ["outline", "Outline"],
   ["subtle", "Subtle"],
   ["destructive", "Destructive"],
 ] as const;
 
-const iconSize = "var(--pg-icon-size)";
-const sectionWidth =
-  "calc(var(--pg-control-padding) + var(--pg-icon-size) + var(--pg-space-8))";
+const iconSize = "var(--aperture-control-icon)";
 
 const fields = [
   [
     "TextInput",
-    (label) => <TextInput aria-label={label} placeholder="Dataset name" />,
+    (label, size) => (
+      <TextInput aria-label={label} size={size} placeholder="Dataset name" />
+    ),
   ],
   [
     "Search input",
-    (label) => (
+    (label, size) => (
       <TextInput
         aria-label={label}
+        size={size}
         type="search"
         placeholder="Search datasets"
         leftSection={<Search size={iconSize} strokeWidth={1.75} />}
-        leftSectionWidth={sectionWidth}
       />
     ),
   ],
   [
     "NumberInput",
-    (label) => <NumberInput aria-label={label} placeholder="24" min={0} />,
+    (label, size) => (
+      <NumberInput aria-label={label} size={size} placeholder="24" min={0} />
+    ),
   ],
   [
     "Select",
-    (label) => (
+    (label, size) => (
       <Select
         aria-label={label}
+        size={size}
         placeholder="Choose a format"
         data={["CSV", "Excel", "JSON"]}
         rightSection={<ChevronDown size={iconSize} strokeWidth={1.75} />}
         rightSectionPointerEvents="none"
-        rightSectionWidth={sectionWidth}
+        rightSectionWidth="var(--aperture-control-section-width)"
       />
     ),
   ],
   [
     "Textarea",
-    (label) => (
+    (label, size) => (
       <Textarea
         aria-label={label}
+        size={size}
         placeholder="Describe this dataset"
         autosize
         minRows={2}
@@ -76,9 +86,10 @@ const fields = [
   ],
   [
     "PasswordInput",
-    (label) => (
+    (label, size) => (
       <PasswordInput
         aria-label={label}
+        size={size}
         placeholder="Example password"
         autoComplete="off"
         visibilityToggleButtonProps={{
@@ -91,7 +102,7 @@ const fields = [
       />
     ),
   ],
-] satisfies [string, (label: string) => ReactNode][];
+] satisfies [string, (label: string, size: ControlSize) => ReactNode][];
 
 function ExampleMatrix({
   label,
@@ -106,9 +117,9 @@ function ExampleMatrix({
         <thead>
           <tr>
             <th scope="col">Example</th>
-            {controlSizes.map((size) => (
+            {controlSizes.map(([label, size]) => (
               <th key={size} scope="col">
-                {size}
+                {label}
               </th>
             ))}
           </tr>
@@ -138,17 +149,18 @@ function Buttons() {
     <section className="pg-section" aria-labelledby="pg-buttons">
       <h2 id="pg-buttons">Buttons</h2>
       <ExampleMatrix label="Button variants and sizes">
-        {buttonTones.map(([tone, label]) => (
-          <tr key={tone}>
-            <th scope="row">{label}</th>
-            {controlSizes.map((size) => (
-              <td key={size} data-control-size={size}>
+        {buttonVariants.map(([variant, name]) => (
+          <tr key={variant}>
+            <th scope="row">{name}</th>
+            {controlSizes.map(([label, size]) => (
+              <td key={size}>
                 <Button
-                  data-tone={tone}
+                  variant={variant}
+                  size={size}
                   leftSection={<Plus size={iconSize} strokeWidth={1.75} />}
-                  onClick={() => setLastAction(label + " · " + size)}
+                  onClick={() => setLastAction(name + " · " + label)}
                 >
-                  {label}
+                  {name}
                 </Button>
               </td>
             ))}
@@ -156,25 +168,25 @@ function Buttons() {
         ))}
         <tr>
           <th scope="row">Icon buttons</th>
-          {controlSizes.map((size) => (
-            <td key={size} data-control-size={size}>
+          {controlSizes.map(([label, size]) => (
+            <td key={size}>
               <div className="pg-inline">
                 <Tooltip label="Add resource">
                   <ActionIcon
-                    className="pg-button pg-icon-button"
-                    data-tone="secondary"
-                    aria-label={"Add resource · " + size}
-                    onClick={() => setLastAction("Add resource · " + size)}
+                    size={size}
+                    variant="light"
+                    aria-label={"Add resource · " + label}
+                    onClick={() => setLastAction("Add resource · " + label)}
                   >
                     <Plus size={iconSize} strokeWidth={1.75} />
                   </ActionIcon>
                 </Tooltip>
                 <Tooltip label="Delete resource">
                   <ActionIcon
-                    className="pg-button pg-icon-button"
-                    data-tone="outline"
-                    aria-label={"Delete resource · " + size}
-                    onClick={() => setLastAction("Delete resource · " + size)}
+                    size={size}
+                    variant="outline"
+                    aria-label={"Delete resource · " + label}
+                    onClick={() => setLastAction("Delete resource · " + label)}
                   >
                     <Trash2 size={iconSize} strokeWidth={1.75} />
                   </ActionIcon>
@@ -187,31 +199,19 @@ function Buttons() {
 
       <h3>Button states</h3>
       <div className="pg-inline">
-        <Button data-tone="primary" onClick={() => setLastAction("Default")}>
-          Default
-        </Button>
-        <Button
-          data-tone="primary"
-          data-preview="hover"
-          onClick={() => setLastAction("Hover")}
-        >
+        <Button onClick={() => setLastAction("Default")}>Default</Button>
+        <Button data-preview="hover" onClick={() => setLastAction("Hover")}>
           Hover
         </Button>
-        <Button
-          data-tone="primary"
-          data-preview="focus"
-          onClick={() => setLastAction("Focus")}
-        >
+        <Button data-preview="focus" onClick={() => setLastAction("Focus")}>
           Focus
         </Button>
-        <Button data-tone="primary" disabled>
-          Disabled
-        </Button>
-        <Button data-tone="primary" loading aria-label="Loading example">
+        <Button disabled>Disabled</Button>
+        <Button loading aria-label="Loading example">
           Loading
         </Button>
         <Button
-          data-tone="secondary"
+          variant="light"
           loading={loading}
           onClick={() => setLoading(true)}
         >
@@ -235,10 +235,8 @@ function Inputs() {
         {fields.map(([name, render]) => (
           <tr key={name}>
             <th scope="row">{name}</th>
-            {controlSizes.map((size) => (
-              <td key={size} data-control-size={size}>
-                {render(name + " · " + size)}
-              </td>
+            {controlSizes.map(([label, size]) => (
+              <td key={size}>{render(name + " · " + label, size)}</td>
             ))}
           </tr>
         ))}
@@ -250,12 +248,12 @@ function Inputs() {
         <TextInput
           label="Hover"
           placeholder="Dataset name"
-          className="pg-preview-hover"
+          data-preview="hover"
         />
         <TextInput
           label="Focus"
           placeholder="Dataset name"
-          className="pg-preview-focus"
+          data-preview="focus"
         />
         <TextInput
           label="Invalid"
@@ -272,13 +270,11 @@ function Inputs() {
 
 export default function ComponentPlayground() {
   return (
-    <MantineThemeProvider theme={controlTheme}>
-      <div className="page-content component-playground">
-        <h1>Component Playground</h1>
-        <Buttons />
-        <Inputs />
-        <IconGallery />
-      </div>
-    </MantineThemeProvider>
+    <div className="page-content component-playground">
+      <h1>Component Playground</h1>
+      <Buttons />
+      <Inputs />
+      <IconGallery />
+    </div>
   );
 }

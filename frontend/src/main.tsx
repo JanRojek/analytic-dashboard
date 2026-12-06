@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import "@mantine/core/styles.css";
 import "./global.css";
+import "./theme/controls.css";
 
 import "./features/data/styles/data-main.css";
 import "./features/data/styles/data-list.css";
@@ -27,6 +28,7 @@ import "./features/analytics/styles/analytics-workspace.css";
 import "./features/analytics/styles/analytics-responsive.css";
 
 import App from "./App";
+import { legacyControls } from "./theme/controls";
 
 const ink: MantineColorsTuple = [
   "#f5f5f4",
@@ -67,35 +69,7 @@ const theme = createTheme({
   cursorType: "pointer",
   fontSizes: { xs: "11px", sm: "13px", md: "14px", lg: "16px", xl: "20px" },
   components: {
-    Button: {
-      defaultProps: { size: "sm" },
-      styles: { root: { fontWeight: 550, height: 38 }, inner: { gap: 7 } },
-    },
-    TextInput: {
-      styles: {
-        label: { fontWeight: 550, marginBottom: 6, fontSize: 13 },
-        input: { height: 40, fontSize: 13 },
-      },
-    },
-    PasswordInput: {
-      styles: {
-        label: { fontWeight: 550, marginBottom: 6, fontSize: 13 },
-        input: { minHeight: 40 },
-        innerInput: { fontSize: 13 },
-      },
-    },
-    Select: {
-      styles: {
-        label: { fontWeight: 550, marginBottom: 6, fontSize: 13 },
-        input: { height: 38, fontSize: 13 },
-      },
-    },
-    Textarea: {
-      styles: {
-        label: { fontWeight: 550, marginBottom: 6, fontSize: 13 },
-        input: { fontSize: 13 },
-      },
-    },
+    ...legacyControls,
     Modal: {
       defaultProps: {
         overlayProps: { backgroundOpacity: 0.25, blur: 2 },

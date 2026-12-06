@@ -1,0 +1,70 @@
+:root {
+  --aperture-space-4: 4px;
+  --aperture-space-8: 8px;
+  --aperture-space-12: 12px;
+  --aperture-space-16: 16px;
+  --aperture-space-24: 24px;
+  --aperture-space-32: 32px;
+  --aperture-space-48: 48px;
+  --aperture-control-height-sm: 32px;
+  --aperture-control-height-md: 40px;
+  --aperture-control-height-lg: 44px;
+  --aperture-input-focus: 0 0 0 3px #dce5d8;
+  --aperture-control-radius: var(--mantine-radius-default);
+}
+
+.aperture-button:is(:disabled, [data-disabled]):not([data-loading]) {
+  background: var(--mantine-color-ink-0);
+  border-color: var(--line);
+  color: var(--mantine-color-ink-4);
+}
+
+.aperture-button:is(:focus-visible, [data-preview="focus"]) {
+  outline: var(--aperture-button-focus);
+  outline-offset: 2px;
+}
+
+.aperture-button {
+  --aperture-button-focus: 2px solid var(--accent);
+}
+
+.aperture-input {
+  border-color: var(--mantine-color-ink-2);
+}
+
+.aperture-input:where(
+  :is(:hover, [data-preview="hover"]):not(:disabled, [data-disabled])
+) {
+  border-color: var(--muted);
+}
+
+.aperture-input:is(:focus-within, [data-preview="focus"]) {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: var(--aperture-input-focus);
+  outline: var(--aperture-forced-focus-outline, none);
+  outline-offset: 2px;
+}
+
+:is(
+  .aperture-input[data-error],
+  [data-error] .aperture-input,
+  .aperture-input[aria-invalid="true"]
+) {
+  border-color: var(--mantine-color-error);
+}
+
+.aperture-input-section[data-position="left"] {
+  justify-content: flex-start;
+  padding-inline-start: var(--input-padding);
+}
+
+@media (forced-colors: active) {
+  .aperture-button {
+    --aperture-button-focus: 2px solid Highlight;
+  }
+
+  :root {
+    --aperture-forced-focus-outline: 2px solid Highlight;
+  }
+}

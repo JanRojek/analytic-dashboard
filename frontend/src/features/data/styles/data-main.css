@@ -1,4 +1,4 @@
-﻿.data-page {
+.data-page {
   --data-ink: #263a30;
   --data-muted: #758078;
   --data-line: #e3e8e1;
@@ -135,9 +135,8 @@
   text-underline-offset: 3px;
 }
 
-.data-page button:focus-visible,
-.import-dialog button:focus-visible,
-.data-page a:focus-visible {
+.data-page :is(button, a):focus-visible:not(.aperture-button),
+.import-dialog button:focus-visible:not(.aperture-button) {
   outline: 2px solid #28634f;
   outline-offset: 3px;
 }
