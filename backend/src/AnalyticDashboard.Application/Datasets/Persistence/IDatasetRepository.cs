@@ -1,22 +1,13 @@
+using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Datasets.GetDatasets;
 using AnalyticDashboard.Domain.Entities;
 
 namespace AnalyticDashboard.Application.Datasets.Persistence;
 
 public interface IDatasetRepository
 {
-    Task<int> CountByOwnerAsync(
-        Guid ownerId,
-        string? search,
-        bool readyOnly,
-        CancellationToken cancellationToken
-    );
-
-    Task<IReadOnlyList<Dataset>> GetPageByOwnerAsync(
-        Guid ownerId,
-        string? search,
-        bool readyOnly,
-        int skip,
-        int take,
+    Task<PagedResult<GetDatasetsItem>> GetPageByOwnerAsync(
+        GetDatasetsQuery query,
         CancellationToken cancellationToken
     );
 

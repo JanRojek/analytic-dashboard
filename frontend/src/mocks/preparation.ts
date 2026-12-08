@@ -51,6 +51,7 @@ export const mockPreparation = {
       };
       state.datasets.unshift({
         dataset,
+        datasetType: "Prepared",
         columns: [...source.columns],
         rows,
       });

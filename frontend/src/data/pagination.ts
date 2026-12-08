@@ -1,7 +1,8 @@
 import type { DatasetListParams, PaginationParams } from "./types.ts";
 
-export const DEFAULT_PAGE_SIZE = 24;
-export const MAX_PAGE_SIZE = 96;
+export const DEFAULT_PAGE_SIZE = 25;
+export const MAX_PAGE_SIZE = 100;
+export const COLLECTION_PAGE_SIZES = [10, 25, 50, 100];
 
 export function normalizePagination({
   page = 1,
@@ -24,5 +25,7 @@ export function normalizeDatasetListParams(
     ...normalizePagination(params),
     search: params.search?.trim() ?? "",
     readyOnly: params.readyOnly ?? false,
+    statuses: [...new Set(params.statuses)].sort(),
+    sort: params.sort ?? "Newest",
   };
 }

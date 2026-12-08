@@ -133,18 +133,44 @@ public static class DatasetEndpoints
             int page = PaginationRequest.DefaultPage,
             int pageSize = PaginationRequest.DefaultPageSize,
             string? search = null,
-            bool readyOnly = false) =>
+            bool readyOnly = false,
+            [FromQuery(Name = "status")] string[]? statuses = null,
+            string sort = nameof(DatasetSort.Newest)) =>
         {
             if (!user.TryGetUserId(out var ownerId))
             {
                 return Results.Unauthorized();
             }
 
+            if (!TryParseNamedValue(sort, out DatasetSort datasetSort))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["sort"] = [$"Allowed values: {string.Join(", ", Enum.GetNames<DatasetSort>())}."]
+                });
+            }
+
+            var readiness = new List<DatasetReadiness>();
+            foreach (var status in statuses ?? [])
+            {
+                if (!TryParseNamedValue(status, out DatasetReadiness value))
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["status"] = [$"Allowed values: {string.Join(", ", Enum.GetNames<DatasetReadiness>())}."]
+                    });
+                }
+
+                readiness.Add(value);
+            }
+
             var query = new GetDatasetsQuery(
                 ownerId,
                 new PaginationRequest(page, pageSize),
                 search,
-                readyOnly
+                readyOnly,
+                readiness.ToArray(),
+                datasetSort
             );
 
             var result = await handler.HandleAsync(
@@ -159,7 +185,7 @@ public static class DatasetEndpoints
                         new GetDatasetsResponse(
                             success.Data.Items
                                 .Select(item =>
-                                    new DatasetResponse(
+                                    new DatasetListItemResponse(
                                         item.Id,
                                         item.Name,
                                         item.CreatedAtUtc,
@@ -171,7 +197,11 @@ public static class DatasetEndpoints
                                                 item.Version.OriginalFileName,
                                                 item.Version.RowCount,
                                                 item.Version.ColumnCount
-                                            )
+                                            ),
+                                        "CSV",
+                                        "Original",
+                                        item.Status,
+                                        item.LatestImportStatus
                                     )
                                 )
                                 .ToList(),
@@ -187,6 +217,7 @@ public static class DatasetEndpoints
         })
         .WithName("GetDatasets")
         .Produces<GetDatasetsResponse>()
+        .ProducesValidationProblem()
         .Produces(StatusCodes.Status401Unauthorized);
 
         datasets.MapGet("/{datasetId:guid}", async (
@@ -590,4 +621,9 @@ public static class DatasetEndpoints
 
         return app;
     }
+
+    private static bool TryParseNamedValue<TEnum>(string value, out TEnum result)
+        where TEnum : struct, Enum =>
+        Enum.TryParse(value, ignoreCase: true, out result)
+        && string.Equals(value, Enum.GetName(result), StringComparison.OrdinalIgnoreCase);
 }

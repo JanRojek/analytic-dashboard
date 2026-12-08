@@ -1,10 +1,14 @@
-﻿namespace AnalyticDashboard.Application.Datasets.GetDatasets;
+﻿using AnalyticDashboard.Domain.Entities;
+
+namespace AnalyticDashboard.Application.Datasets.GetDatasets;
 
 public sealed record GetDatasetsItem(
     Guid Id,
     string Name,
     DateTime CreatedAtUtc,
-    GetDatasetsItem.CurrentVersion? Version
+    GetDatasetsItem.CurrentVersion? Version,
+    DatasetReadiness Status,
+    ImportJobStatus? LatestImportStatus
 )
 {
     public sealed record CurrentVersion(

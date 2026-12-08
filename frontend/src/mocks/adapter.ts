@@ -1,4 +1,9 @@
-import type { DataAdapter, Dataset, Widget } from "../data/types.ts";
+import type {
+  DataAdapter,
+  Dataset,
+  DatasetListItem,
+  Widget,
+} from "../data/types.ts";
 import {
   normalizeDatasetListParams,
   normalizePagination,
@@ -22,17 +27,46 @@ export const demoAdapter: DataAdapter = {
     const normalized = normalizeDatasetListParams(params);
     const term = normalized.search.toLowerCase();
     const datasets = state.datasets
-      .map((item) => item.dataset)
+      .map(({ dataset, datasetType }): DatasetListItem => ({
+        ...dataset,
+        sourceFormat: "CSV",
+        datasetType: datasetType ?? "Original",
+        status: dataset.currentVersion ? "Ready" : "Unknown",
+        latestImportStatus: null,
+      }))
       .filter(
         (dataset) =>
-          (!normalized.readyOnly || dataset.currentVersion !== null) &&
+          (!normalized.readyOnly || dataset.status === "Ready") &&
+          (!normalized.statuses.length ||
+            normalized.statuses.includes(dataset.status)) &&
           dataset.name.toLowerCase().includes(term),
       )
-      .sort(
-        (a, b) =>
-          b.createdAtUtc.localeCompare(a.createdAtUtc) ||
-          a.id.localeCompare(b.id),
-      );
+      .sort((a, b) => {
+        const tie = a.id.localeCompare(b.id);
+        switch (normalized.sort) {
+          case "Oldest":
+            return a.createdAtUtc.localeCompare(b.createdAtUtc) || tie;
+          case "NameAscending":
+            return a.name.localeCompare(b.name) || tie;
+          case "NameDescending":
+            return b.name.localeCompare(a.name) || tie;
+          case "MostRows":
+          case "FewestRows": {
+            const aRows = a.currentVersion?.rowCount;
+            const bRows = b.currentVersion?.rowCount;
+            if (aRows === undefined) return bRows === undefined ? tie : 1;
+            if (bRows === undefined) return -1;
+
+            return (
+              (normalized.sort === "MostRows"
+                ? bRows - aRows
+                : aRows - bRows) || tie
+            );
+          }
+          case "Newest":
+            return b.createdAtUtc.localeCompare(a.createdAtUtc) || tie;
+        }
+      });
     const totalCount = datasets.length;
     const totalPages = Math.max(1, Math.ceil(totalCount / normalized.pageSize));
     const page = normalized.page <= totalPages ? normalized.page : 1;

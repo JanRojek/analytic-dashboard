@@ -9,6 +9,7 @@ import type {
 
 export interface StoredDataset {
   dataset: Dataset;
+  datasetType?: "Prepared";
   columns: string[];
   rows: DataRow[];
 }

@@ -30,21 +30,4 @@ public sealed class DatasetVersionRepository
                 cancellationToken
             );
     }
-
-    public async Task<IReadOnlyList<DatasetVersion>> GetByIdsAsync(
-        IReadOnlyCollection<Guid> versionIds,
-        CancellationToken cancellationToken)
-    {
-        if (versionIds.Count == 0)
-        {
-            return [];
-        }
-
-        return await _dbContext.DatasetVersions
-            .Where(version =>
-                versionIds.Contains(version.Id)
-            )
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-    }
 }

@@ -35,15 +35,15 @@ async function withDashboards(count, action) {
   }
 }
 
-for (const count of [0, 1, 24, 25, 121]) {
+for (const count of [0, 1, 25, 26, 121]) {
   test(`demo dashboards pagination reports correct totals for ${count} items`, async () => {
     await withDashboards(count, async ({ list }) => {
       const result = await list();
       assert.equal(result.page, 1);
-      assert.equal(result.pageSize, 24);
+      assert.equal(result.pageSize, 25);
       assert.equal(result.totalCount, count);
-      assert.equal(result.totalPages, Math.max(1, Math.ceil(count / 24)));
-      assert.equal(result.items.length, Math.min(count, 24));
+      assert.equal(result.totalPages, Math.max(1, Math.ceil(count / 25)));
+      assert.equal(result.items.length, Math.min(count, 25));
       assert.equal(
         new Set(result.items.map((item) => item.id)).size,
         result.items.length,
@@ -54,22 +54,22 @@ for (const count of [0, 1, 24, 25, 121]) {
 
 test(`demo dashboards pages are stable, disjoint and normalized`, async () => {
   await withDashboards(121, async ({ list, state }) => {
-    const first = await list({ pageSize: 96 });
-    const second = await list({ page: 2, pageSize: 96 });
-    assert.equal(first.items.length, 96);
-    assert.equal(second.items.length, 25);
-    assert.equal(second.items[0].id, `dashboards-096`);
+    const first = await list({ pageSize: 100 });
+    const second = await list({ page: 2, pageSize: 100 });
+    assert.equal(first.items.length, 100);
+    assert.equal(second.items.length, 21);
+    assert.equal(second.items[0].id, `dashboards-100`);
     assert.ok(
       first.items.every(
         (item) => !second.items.some((other) => other.id === item.id),
       ),
     );
-    assert.deepEqual(await list({ pageSize: 96 }), first);
+    assert.deepEqual(await list({ pageSize: 100 }), first);
     for (const page of [0, -1, 1.5, 3, 2147483648]) {
-      assert.equal((await list({ page, pageSize: 96 })).page, 1);
+      assert.equal((await list({ page, pageSize: 100 })).page, 1);
     }
-    for (const pageSize of [0, -1, 97, 100, 1.5, NaN, Infinity]) {
-      assert.equal((await list({ pageSize })).pageSize, 24);
+    for (const pageSize of [0, -1, 101, 125, 1.5, NaN, Infinity]) {
+      assert.equal((await list({ pageSize })).pageSize, 25);
     }
     state.dashboards[100].createdAtUtc = "2027-01-01T00:00:00Z";
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
@@ -83,7 +83,7 @@ test(`demo dashboards pages are stable, disjoint and normalized`, async () => {
 
 test("off-page details remain accessible and dashboard lists do not invent a revision", async () => {
   await withDashboards(121, async ({ list }) => {
-    const result = await list({ page: 2, pageSize: 96 });
+    const result = await list({ page: 2, pageSize: 100 });
     assert.ok(result.items.every((item) => !Object.hasOwn(item, "revision")));
     const detail = await demoAdapter.getDashboard("dashboards-120");
     assert.equal(detail.revision, 121);
@@ -92,15 +92,15 @@ test("off-page details remain accessible and dashboard lists do not invent a rev
 });
 
 test("demo dashboard mutations update totals and off-page resources", async () => {
-  await withDashboards(25, async ({ list }) => {
+  await withDashboards(26, async ({ list }) => {
     const created = await demoAdapter.createDashboard("New dashboard");
-    assert.equal((await list()).totalCount, 26);
+    assert.equal((await list()).totalCount, 27);
     await demoAdapter.deleteDashboard(created.id);
-    assert.equal((await list()).totalCount, 25);
+    assert.equal((await list()).totalCount, 26);
     await demoAdapter.deleteDashboard("dashboards-024");
     const normalized = await list({ page: 2 });
     assert.equal(normalized.page, 1);
-    assert.equal(normalized.totalCount, 24);
+    assert.equal(normalized.totalCount, 25);
     assert.equal(normalized.totalPages, 1);
   });
 });

@@ -6,6 +6,6 @@ public sealed record PaginationRequest(
 )
 {
     public const int DefaultPage = 1;
-    public const int DefaultPageSize = 24;
-    public const int MaxPageSize = 96;
+    public const int DefaultPageSize = 25;
+    public const int MaxPageSize = 100;
 }

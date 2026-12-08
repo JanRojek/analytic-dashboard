@@ -5,6 +5,8 @@ namespace AnalyticDashboard.Application.Datasets.GetDatasets;
 public sealed record GetDatasetsQuery(
     Guid OwnerId,
     PaginationRequest Pagination,
-    string? Search = null,
-    bool ReadyOnly = false
+    string? Search,
+    bool ReadyOnly,
+    DatasetReadiness[] Statuses,
+    DatasetSort Sort
 );

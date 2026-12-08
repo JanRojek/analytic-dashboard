@@ -1,8 +1,13 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 using AnalyticDashboard.Api.Contracts.Datasets;
+using AnalyticDashboard.Application.Datasets.GetDatasets;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,6 +15,11 @@ namespace AnalyticDashboard.IntegrationTests.Datasets;
 
 public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private readonly ApiFixture _fixture;
 
     private static CancellationToken CancellationToken =>
@@ -25,7 +35,9 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         int? page = null,
         int? pageSize = null,
         string? search = null,
-        bool? readyOnly = null)
+        bool? readyOnly = null,
+        string[]? statuses = null,
+        string? sort = null)
     {
         var queryParameters = new List<string>();
 
@@ -47,6 +59,18 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         if (readyOnly.HasValue)
         {
             queryParameters.Add($"readyOnly={readyOnly.Value.ToString().ToLowerInvariant()}");
+        }
+
+        if (statuses is not null)
+        {
+            queryParameters.AddRange(statuses.Select(status =>
+                $"status={Uri.EscapeDataString(status)}"
+            ));
+        }
+
+        if (sort is not null)
+        {
+            queryParameters.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         var url = "/datasets";
@@ -160,14 +184,18 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         int? page = null,
         int? pageSize = null,
         string? search = null,
-        bool? readyOnly = null)
+        bool? readyOnly = null,
+        string[]? statuses = null,
+        string? sort = null)
     {
         using var request = CreateGetRequest(
             userId,
             page,
             pageSize,
             search,
-            readyOnly
+            readyOnly,
+            statuses,
+            sort
         );
 
         using var response = await _fixture.Client.SendAsync(
@@ -182,6 +210,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 
         var result = await response.Content
             .ReadFromJsonAsync<GetDatasetsResponse>(
+                JsonOptions,
                 CancellationToken
             );
 
@@ -226,7 +255,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(3, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
 
@@ -263,7 +292,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 
         Assert.Empty(result.Items);
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(0, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
     }
@@ -300,8 +329,16 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
     }
 
-    [Fact]
-    public async Task GetDatasets_ShouldReturnDatasetsOrderedByCreatedAtUtcDescending()
+    [Theory]
+    [InlineData(null, 1, 2, 0)]
+    [InlineData("Oldest", 0, 2, 1)]
+    [InlineData("NameAscending", 0, 1, 2)]
+    [InlineData("NameDescending", 2, 1, 0)]
+    public async Task GetDatasets_ShouldReturnDatasetsInRequestedOrder(
+        string? sort,
+        int first,
+        int second,
+        int third)
     {
         var userId = Guid.NewGuid();
 
@@ -323,17 +360,13 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         var result = await GetSuccessfulResponseAsync(
-            userId
+            userId,
+            sort: sort
         );
 
         Assert.Equal(
-            new[]
-            {
-                datasets[1].Id,
-                datasets[2].Id,
-                datasets[0].Id
-            },
-            result.Items.Select(item => item.Id).ToArray()
+            new[] { datasets[first].Id, datasets[second].Id, datasets[third].Id },
+            result.Items.Select(item => item.Id)
         );
     }
 
@@ -501,7 +534,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         var userId = Guid.NewGuid();
 
-        var names = Enumerable.Range(1, 25)
+        var names = Enumerable.Range(1, 26)
             .Select(number => $"Dataset {number}")
             .ToArray();
 
@@ -519,16 +552,16 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             page: 2
         );
 
-        Assert.Equal(24, firstPage.Items.Count);
+        Assert.Equal(25, firstPage.Items.Count);
         Assert.Equal(1, firstPage.Page);
-        Assert.Equal(24, firstPage.PageSize);
-        Assert.Equal(25, firstPage.TotalCount);
+        Assert.Equal(25, firstPage.PageSize);
+        Assert.Equal(26, firstPage.TotalCount);
         Assert.Equal(2, firstPage.TotalPages);
 
         Assert.Single(secondPage.Items);
         Assert.Equal(2, secondPage.Page);
-        Assert.Equal(24, secondPage.PageSize);
-        Assert.Equal(25, secondPage.TotalCount);
+        Assert.Equal(25, secondPage.PageSize);
+        Assert.Equal(26, secondPage.TotalCount);
         Assert.Equal(2, secondPage.TotalPages);
 
         var returnedIds = firstPage.Items
@@ -536,7 +569,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             .Select(item => item.Id)
             .ToArray();
 
-        Assert.Equal(25, returnedIds.Distinct().Count());
+        Assert.Equal(26, returnedIds.Distinct().Count());
 
         Assert.Equivalent(
             expected: datasets.Select(dataset => dataset.Id),
@@ -549,7 +582,6 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(-100)]
-    [InlineData(97)]
     [InlineData(101)]
     [InlineData(200)]
     public async Task GetDatasets_ShouldNormalizePageSize_WhenPageSizeIsInvalid(
@@ -568,7 +600,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(1, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
 
@@ -589,10 +621,10 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 
         var result = await GetSuccessfulResponseAsync(
             userId,
-            pageSize: 96
+            pageSize: 100
         );
 
-        Assert.Equal(96, result.PageSize);
+        Assert.Equal(100, result.PageSize);
         Assert.Equal(1, result.Page);
         Assert.Equal(1, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
@@ -772,18 +804,180 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             (datasets[4], baseDate.AddHours(4))
         );
 
+        var excludedByStatus = new DatasetVersion(datasets[2].Id, 1, "sales.csv");
+        excludedByStatus.MarkReady("sales.parquet", 6, 2);
+        await AddVersionsAndSetCurrentAsync([excludedByStatus], (datasets[2], excludedByStatus));
+
         var result = await GetSuccessfulResponseAsync(
             userId,
             page: 2,
-            pageSize: 2,
-            search: "sales"
+            pageSize: 1,
+            search: " SaLeS ",
+            statuses: ["Unknown", "Failed"],
+            sort: "NameAscending"
         );
 
         Assert.Equal(2, result.Page);
-        Assert.Equal(2, result.PageSize);
-        Assert.Equal(3, result.TotalCount);
+        Assert.Equal(1, result.PageSize);
+        Assert.Equal(2, result.TotalCount);
         Assert.Equal(2, result.TotalPages);
         Assert.Equal(datasets[0].Id, Assert.Single(result.Items).Id);
+    }
+
+    [Theory]
+    [InlineData("sort", "999")]
+    [InlineData("sort", "MostIssues")]
+    [InlineData("status", "1")]
+    [InlineData("status", "Ready,Failed")]
+    [InlineData("status", "Completed")]
+    public async Task GetDatasets_ShouldRejectInvalidListParameters(string parameter, string value)
+    {
+        using var request = CreateGetRequest(
+            Guid.NewGuid(),
+            statuses: parameter == "status" ? [value] : null,
+            sort: parameter == "sort" ? value : null
+        );
+
+        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetDatasets_ShouldKeepPublishedVersionReadyWhenLatestImportFails()
+    {
+        var ownerId = Guid.NewGuid();
+        var datasets = await SeedDatasetsAsync(
+            ownerId,
+            "Pending",
+            "Importing",
+            "Failed",
+            "Ready",
+            "Unknown"
+        );
+        var otherDataset = Assert.Single(await SeedDatasetsAsync(Guid.NewGuid(), "Another pending"));
+
+        var pending = new DatasetVersion(datasets[0].Id, 1, "pending.csv");
+        var importing = new DatasetVersion(datasets[1].Id, 1, "importing.csv");
+        var failed = new DatasetVersion(datasets[2].Id, 1, "failed.csv");
+        var ready = new DatasetVersion(datasets[3].Id, 1, "ready.csv");
+        var failedUpdate = new DatasetVersion(datasets[3].Id, 2, "update.csv");
+        var foreign = new DatasetVersion(otherDataset.Id, 1, "foreign.csv");
+        ready.MarkReady("ready.parquet", 12, 3);
+        failed.MarkFailed();
+        failedUpdate.MarkFailed();
+
+        await AddVersionsAndSetCurrentAsync(
+            [pending, importing, failed, ready, failedUpdate, foreign],
+            (datasets[3], ready)
+        );
+
+        var pendingJob = new ImportJob(pending.Id, "pending.csv", "pending.csv");
+        var runningJob = new ImportJob(importing.Id, "importing.csv", "importing.csv");
+        var failedJob = new ImportJob(failed.Id, "failed.csv", "failed.csv");
+        var originalJob = new ImportJob(ready.Id, "ready.csv", "ready.csv");
+        var newerJob = new ImportJob(failedUpdate.Id, "update.csv", "update.csv");
+        var foreignJob = new ImportJob(foreign.Id, "foreign.csv", "foreign.csv");
+        failedJob.MarkFailed("Invalid CSV.");
+        newerJob.MarkFailed("Invalid CSV.");
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        dbContext.ImportJobs.AddRange(
+            pendingJob,
+            runningJob,
+            failedJob,
+            originalJob,
+            newerJob,
+            foreignJob
+        );
+        await dbContext.SaveChangesAsync(CancellationToken);
+        await dbContext.ImportJobs.Where(job => job.Id == runningJob.Id || job.Id == originalJob.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(
+                job => job.Status,
+                job => job.Id == runningJob.Id ? ImportJobStatus.Running : ImportJobStatus.Completed
+            ), CancellationToken);
+        await dbContext.ImportJobs.Where(job => job.Id == originalJob.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(
+                job => job.CreatedAtUtc, newerJob.CreatedAtUtc.AddMinutes(-1)
+            ), CancellationToken);
+
+        var result = await GetSuccessfulResponseAsync(ownerId);
+        var byId = result.Items.ToDictionary(item => item.Id);
+
+        Assert.Equal(5, result.TotalCount);
+        Assert.Equal(DatasetReadiness.Pending, byId[datasets[0].Id].Status);
+        Assert.Equal(ImportJobStatus.Pending, byId[datasets[0].Id].LatestImportStatus);
+        Assert.Equal(DatasetReadiness.Importing, byId[datasets[1].Id].Status);
+        Assert.Equal(ImportJobStatus.Running, byId[datasets[1].Id].LatestImportStatus);
+        Assert.Equal(DatasetReadiness.Failed, byId[datasets[2].Id].Status);
+        Assert.Equal(ImportJobStatus.Failed, byId[datasets[2].Id].LatestImportStatus);
+        Assert.Equal(DatasetReadiness.Unknown, byId[datasets[4].Id].Status);
+        Assert.Null(byId[datasets[4].Id].LatestImportStatus);
+
+        var item = byId[datasets[3].Id];
+        Assert.Equal(DatasetReadiness.Ready, item.Status);
+        Assert.Equal(ImportJobStatus.Failed, item.LatestImportStatus);
+        Assert.Equal("CSV", item.SourceFormat);
+        Assert.Equal("Original", item.DatasetType);
+        Assert.Equal(ready.Id, item.CurrentVersion?.Id);
+        Assert.Equal(12, item.CurrentVersion?.RowCount);
+        Assert.Equal(3, item.CurrentVersion?.ColumnCount);
+
+        var filtered = await GetSuccessfulResponseAsync(
+            ownerId,
+            statuses: ["Pending", "Failed"]
+        );
+        Assert.Equal(2, filtered.TotalCount);
+        Assert.DoesNotContain(filtered.Items, entry => entry.Id == otherDataset.Id);
+        Assert.Contains(filtered.Items, entry => entry.Id == datasets[0].Id);
+        Assert.Contains(filtered.Items, entry => entry.Id == datasets[2].Id);
+
+        var readyOnly = await GetSuccessfulResponseAsync(
+            ownerId,
+            readyOnly: true,
+            statuses: ["Ready", "Failed"]
+        );
+        Assert.Equal(item, Assert.Single(readyOnly.Items));
+        Assert.Equal(1, readyOnly.TotalCount);
+    }
+
+    [Theory]
+    [InlineData("MostRows", true)]
+    [InlineData("FewestRows", false)]
+    public async Task GetDatasets_ShouldSortByRowsBeforePagination_WithUnknownRowsLast(
+        string sort,
+        bool descending)
+    {
+        var ownerId = Guid.NewGuid();
+        var datasets = await SeedDatasetsAsync(ownerId, "Few rows", "Many rows", "Same rows", "No version");
+
+        var few = new DatasetVersion(datasets[0].Id, 1, "few.csv");
+        var many = new DatasetVersion(datasets[1].Id, 1, "many.csv");
+        var same = new DatasetVersion(datasets[2].Id, 1, "same.csv");
+        few.MarkReady("few.parquet", 1, 1);
+        many.MarkReady("many.parquet", 10, 1);
+        same.MarkReady("same.parquet", 10, 1);
+        await AddVersionsAndSetCurrentAsync(
+            [few, many, same],
+            (datasets[0], few),
+            (datasets[1], many),
+            (datasets[2], same)
+        );
+
+        var tied = new[] { datasets[1].Id, datasets[2].Id }.Order().ToArray();
+        Guid[] expected = descending
+            ? [.. tied, datasets[0].Id, datasets[3].Id]
+            : [datasets[0].Id, .. tied, datasets[3].Id];
+
+        var firstPage = await GetSuccessfulResponseAsync(ownerId, pageSize: 2, sort: sort);
+        var secondPage = await GetSuccessfulResponseAsync(ownerId, page: 2, pageSize: 2, sort: sort);
+
+        Assert.Equal(4, firstPage.TotalCount);
+        Assert.Equal(2, secondPage.Page);
+        Assert.Equal(2, secondPage.TotalPages);
+        Assert.Equal(expected, firstPage.Items.Concat(secondPage.Items).Select(item => item.Id));
+        Assert.Null(secondPage.Items[^1].CurrentVersion);
     }
 
     [Fact]
@@ -803,7 +997,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 
         Assert.Empty(result.Items);
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(0, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
     }

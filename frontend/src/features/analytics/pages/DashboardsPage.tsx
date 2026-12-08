@@ -1,5 +1,9 @@
 ﻿import { useEffect, useState } from "react";
-import { normalizePagination } from "../../../data/pagination";
+import {
+  COLLECTION_PAGE_SIZES,
+  DEFAULT_PAGE_SIZE,
+  normalizePagination,
+} from "../../../data/pagination";
 import {
   ActionIcon,
   Button,
@@ -41,7 +45,7 @@ export function DashboardsPage() {
   const [params, setParams] = useSearchParams();
   const pagination = normalizePagination({
     page: Number(params.get("page") ?? 1),
-    pageSize: Number(params.get("pageSize") ?? 24),
+    pageSize: Number(params.get("pageSize") ?? DEFAULT_PAGE_SIZE),
   });
   const dashboards = useDashboards(pagination);
   const result = dashboards.data;
@@ -245,7 +249,7 @@ export function DashboardsPage() {
               size="xs"
               w={145}
               value={String(result.pageSize)}
-              data={[...new Set([24, 48, 96, result.pageSize])]
+              data={[...new Set([...COLLECTION_PAGE_SIZES, result.pageSize])]
                 .sort((a, b) => a - b)
                 .map((size) => ({
                   value: String(size),

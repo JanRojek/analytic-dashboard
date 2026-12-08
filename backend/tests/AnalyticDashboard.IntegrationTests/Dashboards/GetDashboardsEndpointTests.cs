@@ -151,7 +151,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(3, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
 
@@ -183,7 +183,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
 
         Assert.Empty(result.Items);
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(0, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
     }
@@ -370,7 +370,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     public async Task GetDashboards_ShouldRespectDefaultPageSize()
     {
         var userId = Guid.NewGuid();
-        var names = Enumerable.Range(1, 25)
+        var names = Enumerable.Range(1, 26)
             .Select(number => $"Dashboard {number}")
             .ToArray();
 
@@ -379,16 +379,16 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         var firstPage = await GetSuccessfulResponseAsync(userId);
         var secondPage = await GetSuccessfulResponseAsync(userId, page: 2);
 
-        Assert.Equal(24, firstPage.Items.Count);
+        Assert.Equal(25, firstPage.Items.Count);
         Assert.Equal(1, firstPage.Page);
-        Assert.Equal(24, firstPage.PageSize);
-        Assert.Equal(25, firstPage.TotalCount);
+        Assert.Equal(25, firstPage.PageSize);
+        Assert.Equal(26, firstPage.TotalCount);
         Assert.Equal(2, firstPage.TotalPages);
 
         Assert.Single(secondPage.Items);
         Assert.Equal(2, secondPage.Page);
-        Assert.Equal(24, secondPage.PageSize);
-        Assert.Equal(25, secondPage.TotalCount);
+        Assert.Equal(25, secondPage.PageSize);
+        Assert.Equal(26, secondPage.TotalCount);
         Assert.Equal(2, secondPage.TotalPages);
 
         var returnedIds = firstPage.Items
@@ -396,7 +396,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             .Select(item => item.Id)
             .ToArray();
 
-        Assert.Equal(25, returnedIds.Distinct().Count());
+        Assert.Equal(26, returnedIds.Distinct().Count());
         Assert.Equivalent(
             expected: dashboards.Select(dashboard => dashboard.Id),
             actual: returnedIds,
@@ -408,7 +408,6 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(-100)]
-    [InlineData(97)]
     [InlineData(101)]
     [InlineData(200)]
     public async Task GetDashboards_ShouldNormalizePageSize_WhenPageSizeIsInvalid(
@@ -426,7 +425,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(1, result.Page);
-        Assert.Equal(24, result.PageSize);
+        Assert.Equal(25, result.PageSize);
         Assert.Equal(1, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
         Assert.Equal(dashboards[0].Id, Assert.Single(result.Items).Id);
@@ -443,11 +442,11 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
 
         var result = await GetSuccessfulResponseAsync(
             userId,
-            pageSize: 96
+            pageSize: 100
         );
 
         Assert.Equal(1, result.Page);
-        Assert.Equal(96, result.PageSize);
+        Assert.Equal(100, result.PageSize);
         Assert.Equal(1, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
         Assert.Equal(dashboards[0].Id, Assert.Single(result.Items).Id);

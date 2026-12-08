@@ -42,15 +42,15 @@ async function withDatasets(count, action) {
   }
 }
 
-for (const count of [0, 1, 24, 25, 121]) {
+for (const count of [0, 1, 25, 26, 121]) {
   test(`demo dataset pagination reports exact totals for ${count} datasets`, async () => {
     await withDatasets(count, async () => {
       const page = await demoAdapter.listDatasets();
       assert.equal(page.page, 1);
-      assert.equal(page.pageSize, 24);
+      assert.equal(page.pageSize, 25);
       assert.equal(page.totalCount, count);
-      assert.equal(page.totalPages, Math.max(1, Math.ceil(count / 24)));
-      assert.equal(page.items.length, Math.min(count, 24));
+      assert.equal(page.totalPages, Math.max(1, Math.ceil(count / 25)));
+      assert.equal(page.items.length, Math.min(count, 25));
       assert.equal(
         new Set(page.items.map((item) => item.id)).size,
         page.items.length,
@@ -60,18 +60,22 @@ for (const count of [0, 1, 24, 25, 121]) {
 }
 
 test("demo pages are disjoint, deterministic, and selected details remain available off-page", async () => {
-  await withDatasets(25, async () => {
+  await withDatasets(26, async () => {
     const first = await demoAdapter.listDatasets();
     const second = await demoAdapter.listDatasets({ page: 2 });
     assert.equal(second.page, 2);
     assert.equal(second.items.length, 1);
-    assert.equal(second.items[0].id, "dataset-024");
+    assert.equal(second.items[0].id, "dataset-025");
     assert.ok(first.items.every((item) => item.id !== second.items[0].id));
     assert.deepEqual(await demoAdapter.listDatasets(), first);
-    assert.deepEqual(
-      await demoAdapter.getDataset(second.items[0].id),
-      second.items[0],
-    );
+    const detail = await demoAdapter.getDataset(second.items[0].id);
+    assert.deepEqual(second.items[0], {
+      ...detail,
+      sourceFormat: "CSV",
+      datasetType: "Original",
+      status: "Ready",
+      latestImportStatus: null,
+    });
     await assert.rejects(
       demoAdapter.getDataset("missing-dataset"),
       /not found/,
@@ -80,11 +84,11 @@ test("demo pages are disjoint, deterministic, and selected details remain availa
 });
 
 test("normalization matches collection defaults and limits without changing valid sizes", async () => {
-  assert.deepEqual(normalizePagination(), { page: 1, pageSize: 24 });
-  for (const value of [0, -1, 97, 100, 1.5, NaN, Infinity]) {
-    assert.equal(normalizePagination({ pageSize: value }).pageSize, 24);
+  assert.deepEqual(normalizePagination(), { page: 1, pageSize: 25 });
+  for (const value of [0, -1, 101, 125, 1.5, NaN, Infinity]) {
+    assert.equal(normalizePagination({ pageSize: value }).pageSize, 25);
   }
-  for (const value of [1, 4, 24, 48, 96]) {
+  for (const value of [1, 4, 10, 25, 50, 100]) {
     assert.equal(normalizePagination({ pageSize: value }).pageSize, value);
   }
   for (const value of [0, -1, 1.5, NaN, Infinity, 2_147_483_648]) {
@@ -93,23 +97,23 @@ test("normalization matches collection defaults and limits without changing vali
   await withDatasets(121, async () => {
     const normalized = await demoAdapter.listDatasets({
       page: -2,
-      pageSize: 100,
+      pageSize: 101,
     });
     assert.equal(normalized.page, 1);
-    assert.equal(normalized.pageSize, 24);
-    assert.equal(normalized.totalPages, 6);
+    assert.equal(normalized.pageSize, 25);
+    assert.equal(normalized.totalPages, 5);
     const last = await demoAdapter.listDatasets({
       page: 2,
-      pageSize: 96,
+      pageSize: 100,
     });
-    assert.equal(last.items.length, 25);
+    assert.equal(last.items.length, 21);
     assert.equal(last.totalPages, 2);
     const outOfRange = await demoAdapter.listDatasets({
       page: 3,
-      pageSize: 96,
+      pageSize: 100,
     });
     assert.equal(outOfRange.page, 1);
-    assert.equal(outOfRange.items.length, 96);
+    assert.equal(outOfRange.items.length, 100);
   });
 });
 
@@ -124,7 +128,7 @@ test("API requests one dataset page and preserves server normalization and off-p
   const page = {
     items: [],
     page: 1,
-    pageSize: 24,
+    pageSize: 25,
     totalCount: 25,
     totalPages: 2,
   };
@@ -140,12 +144,17 @@ test("API requests one dataset page and preserves server normalization and off-p
   };
   try {
     assert.deepEqual(
-      await apiAdapter.listDatasets({ page: 99, pageSize: 100 }),
+      await apiAdapter.listDatasets({
+        page: 99,
+        pageSize: 101,
+        statuses: ["Ready", "Pending", "Ready"],
+        sort: "MostRows",
+      }),
       page,
     );
     assert.deepEqual(await apiAdapter.getDataset(selected.id), selected);
     assert.deepEqual(calls, [
-      "/api/datasets?page=99&pageSize=24",
+      "/api/datasets?page=99&pageSize=25&status=Pending&status=Ready&sort=MostRows",
       "/api/datasets/off-page",
     ]);
   } finally {
@@ -157,17 +166,27 @@ test("page cache entries remain distinct and list invalidation reaches every pag
   const client = new QueryClient();
   try {
     const keys = [
-      queryKeys.datasets.page("api:owner:1", 1, 24),
-      queryKeys.datasets.page("api:owner:1", 2, 24),
-      queryKeys.datasets.page("api:owner:1", 1, 96),
-      queryKeys.datasets.page("api:owner:1", 1, 24, "sales", false),
-      queryKeys.datasets.page("api:owner:1", 1, 24, "sales", true),
-      queryKeys.datasets.page("api:owner:1", 1, 24, "revenue", true),
+      queryKeys.datasets.page("api:owner:1", 1, 25),
+      queryKeys.datasets.page("api:owner:1", 2, 25),
+      queryKeys.datasets.page("api:owner:1", 1, 100),
+      queryKeys.datasets.page("api:owner:1", 1, 25, "sales", false),
+      queryKeys.datasets.page("api:owner:1", 1, 25, "sales", true),
+      queryKeys.datasets.page("api:owner:1", 1, 25, "revenue", true),
+      queryKeys.datasets.page("api:owner:1", 1, 25, "sales", true, ["Ready"]),
+      queryKeys.datasets.page(
+        "api:owner:1",
+        1,
+        25,
+        "sales",
+        true,
+        ["Ready"],
+        "MostRows",
+      ),
       queryKeys.datasets.summary("api:owner:1"),
     ];
     for (const [index, key] of keys.entries())
       client.setQueryData(key, { index });
-    const otherKey = queryKeys.datasets.page("api:other:1", 1, 24);
+    const otherKey = queryKeys.datasets.page("api:other:1", 1, 25);
     const detailKey = queryKeys.datasets.detail("api:owner:1", "off-page");
     client.setQueryData(otherKey, {});
     client.setQueryData(detailKey, {});
@@ -189,9 +208,11 @@ test("page cache entries remain distinct and list invalidation reaches every pag
 test("dataset filter normalization trims search and keeps the ready flag", () => {
   assert.deepEqual(normalizeDatasetListParams(), {
     page: 1,
-    pageSize: 24,
+    pageSize: 25,
     search: "",
     readyOnly: false,
+    statuses: [],
+    sort: "Newest",
   });
   assert.deepEqual(
     normalizeDatasetListParams({
@@ -199,8 +220,17 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
       pageSize: 48,
       search: "  Łódź  ",
       readyOnly: true,
+      statuses: ["Ready", "Pending", "Ready"],
+      sort: "MostRows",
     }),
-    { page: 2, pageSize: 48, search: "Łódź", readyOnly: true },
+    {
+      page: 2,
+      pageSize: 48,
+      search: "Łódź",
+      readyOnly: true,
+      statuses: ["Pending", "Ready"],
+      sort: "MostRows",
+    },
   );
   assert.equal(normalizeDatasetListParams({ search: "   " }).search, "");
 });
@@ -234,7 +264,7 @@ test("demo search finds an off-page dataset and empty results normalize to page 
 test("demo applies combined Unicode search and readiness before counting and paging", async () => {
   await withDatasets(60, async (state) => {
     state.datasets.forEach((item, index) => {
-      if (index >= 10) item.dataset.name = `Raport ŁÓDŹ ${index} 100%_`;
+      if (index >= 8) item.dataset.name = `Raport ŁÓDŹ ${index} 100%_`;
       if (index % 2 === 1) item.dataset.currentVersion = null;
     });
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
@@ -243,9 +273,9 @@ test("demo applies combined Unicode search and readiness before counting and pag
       search: "raport łódź",
       readyOnly: true,
     });
-    assert.equal(filtered.totalCount, 25);
+    assert.equal(filtered.totalCount, 26);
     assert.equal(filtered.totalPages, 2);
-    assert.equal(filtered.items.length, 24);
+    assert.equal(filtered.items.length, 25);
     assert.ok(filtered.items.every((item) => item.currentVersion !== null));
 
     const last = await demoAdapter.listDatasets({
@@ -265,11 +295,21 @@ test("demo applies combined Unicode search and readiness before counting and pag
     assert.equal(reset.page, 1);
     assert.deepEqual(reset.items, filtered.items);
 
-    const includingPending = await demoAdapter.listDatasets({
+    const includingUnknown = await demoAdapter.listDatasets({
       search: "100%_",
     });
-    assert.equal(includingPending.totalCount, 50);
-    assert.equal(includingPending.totalPages, 3);
+    assert.equal(includingUnknown.totalCount, 52);
+    assert.equal(includingUnknown.totalPages, 3);
+
+    const unknown = await demoAdapter.listDatasets({
+      search: "100%_",
+      statuses: ["Unknown", "Failed"],
+      sort: "NameDescending",
+      pageSize: 1,
+    });
+    assert.equal(unknown.totalCount, 26);
+    assert.equal(unknown.items[0].id, "dataset-009");
+    assert.equal(unknown.items[0].status, "Unknown");
     assert.equal(
       (await demoAdapter.listDatasets({ search: "missing%_" })).totalCount,
       0,
@@ -278,10 +318,10 @@ test("demo applies combined Unicode search and readiness before counting and pag
 });
 
 test("account summary includes off-page ready rows and ignores list filters", async () => {
-  await withDatasets(25, async (state) => {
+  await withDatasets(26, async (state) => {
     state.datasets.forEach((item, index) => {
       item.dataset.currentVersion =
-        index === 0 || index === 24
+        index === 0 || index === 25
           ? {
               ...item.dataset.currentVersion,
               rowCount: index === 0 ? 0 : 850000,
@@ -289,10 +329,11 @@ test("account summary includes off-page ready rows and ignores list filters", as
           : null;
     });
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
-    const expected = { totalCount: 25, readyCount: 2, totalRows: 850000 };
+    const expected = { totalCount: 26, readyCount: 2, totalRows: 850000 };
     assert.deepEqual(await demoAdapter.getDatasetsSummary(), expected);
 
-    await demoAdapter.listDatasets({ page: 2 });
+    const secondPage = await demoAdapter.listDatasets({ page: 2 });
+    assert.equal(secondPage.items[0].currentVersion.rowCount, 850000);
     await demoAdapter.listDatasets({
       search: "absent",
       readyOnly: true,

@@ -278,7 +278,7 @@ test("dashboard pagination and query results are mapped from actual API response
   const page = {
     items: [{ id: "one", name: "First", createdAtUtc: "2026-11-26T00:00:00Z" }],
     page: 1,
-    pageSize: 24,
+    pageSize: 25,
     totalCount: 25,
     totalPages: 2,
   };
@@ -306,7 +306,7 @@ test("dashboard pagination and query results are mapped from actual API response
     },
   );
   assert.deepEqual(requested, [
-    "/api/dashboards?page=1&pageSize=24",
+    "/api/dashboards?page=1&pageSize=25",
     "/api/datasets/dataset-id/query",
   ]);
 });

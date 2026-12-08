@@ -114,17 +114,17 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
   const page = {
     items: [ready],
     page: 2,
-    pageSize: 48,
+    pageSize: 50,
     totalCount: 55,
     totalPages: 2,
   };
-  const key = queryKeys.datasets.page(cacheScope, 2, 48, "Łódź", true);
+  const key = queryKeys.datasets.page(cacheScope, 2, 50, "Łódź", true);
   client.setQueryData(key, page);
   client.setQueryData(queryKeys.datasets.summary(cacheScope), summary);
   try {
     const html = render(h(DataPage), client, {
       path: "/data",
-      url: "/data?page=2&pageSize=48&search=%20Łódź%20&readyOnly=true",
+      url: "/data?page=2&pageSize=50&search=%20Łódź%20&readyOnly=true",
       adapter: {
         listDatasets: async (...args) => {
           calls.push(args);
@@ -141,13 +141,22 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
       exact: true,
     });
     assert.notEqual(summaryQuery.options.enabled, false);
-    assert.match(html, /48 per page/);
+    assert.match(html, /50 per page/);
     assert.doesNotMatch(html, /rows on this page|Filters the current page/);
     const query = client.getQueryCache().find({ queryKey: key, exact: true });
     assert.notEqual(query.options.enabled, false);
     await query.options.queryFn();
     assert.deepEqual(calls, [
-      [{ page: 2, pageSize: 48, search: "Łódź", readyOnly: true }],
+      [
+        {
+          page: 2,
+          pageSize: 50,
+          search: "Łódź",
+          readyOnly: true,
+          statuses: [],
+          sort: "Newest",
+        },
+      ],
     ]);
   } finally {
     client.clear();
@@ -157,11 +166,11 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
 test("empty search results keep search and clear-filter controls available", () => {
   const client = queryClient();
   client.setQueryData(
-    queryKeys.datasets.page(cacheScope, 1, 24, "missing", true),
+    queryKeys.datasets.page(cacheScope, 1, 25, "missing", true),
     {
       items: [],
       page: 1,
-      pageSize: 24,
+      pageSize: 25,
       totalCount: 0,
       totalPages: 1,
     },
@@ -193,11 +202,11 @@ test("source selector uses ready-only pages and loads an off-page selection by I
   const page = {
     items: [ready],
     page: 1,
-    pageSize: 24,
-    totalCount: 25,
+    pageSize: 25,
+    totalCount: 26,
     totalPages: 2,
   };
-  const key = queryKeys.datasets.page(cacheScope, 1, 24, "", true);
+  const key = queryKeys.datasets.page(cacheScope, 1, 25, "", true);
   const detailKey = queryKeys.datasets.detail(cacheScope, selected.id);
   client.setQueryData(key, page);
   client.setQueryData(detailKey, selected);
@@ -234,7 +243,17 @@ test("source selector uses ready-only pages and loads an off-page selection by I
       .find({ queryKey: detailKey, exact: true })
       .options.queryFn();
     assert.deepEqual(calls, [
-      ["list", { page: 1, pageSize: 24, search: "", readyOnly: true }],
+      [
+        "list",
+        {
+          page: 1,
+          pageSize: 25,
+          search: "",
+          readyOnly: true,
+          statuses: [],
+          sort: "Newest",
+        },
+      ],
       ["detail", "off-page"],
     ]);
   } finally {
@@ -250,10 +269,10 @@ test("source selector preserves a previously selected source that is not ready",
     name: "Pending source",
     currentVersion: null,
   };
-  client.setQueryData(queryKeys.datasets.page(cacheScope, 1, 24, "", true), {
+  client.setQueryData(queryKeys.datasets.page(cacheScope, 1, 25, "", true), {
     items: [],
     page: 1,
-    pageSize: 24,
+    pageSize: 25,
     totalCount: 0,
     totalPages: 1,
   });
@@ -280,9 +299,9 @@ test("source selector preserves a previously selected source that is not ready",
 test("import and delete hooks invalidate every filtered page and account summary", async () => {
   const client = queryClient();
   const keys = [
-    queryKeys.datasets.page(cacheScope, 1, 24),
-    queryKeys.datasets.page(cacheScope, 2, 48, "sales", true),
-    queryKeys.datasets.page(cacheScope, 1, 24, "revenue", false),
+    queryKeys.datasets.page(cacheScope, 1, 25),
+    queryKeys.datasets.page(cacheScope, 2, 50, "sales", true),
+    queryKeys.datasets.page(cacheScope, 1, 25, "revenue", false),
     queryKeys.datasets.summary(cacheScope),
   ];
   const otherKey = queryKeys.datasets.summary("api:other:1");
@@ -306,7 +325,7 @@ test("import and delete hooks invalidate every filtered page and account summary
         listDashboards: async () => ({
           items: [],
           page: 1,
-          pageSize: 24,
+          pageSize: 25,
           totalCount: 0,
           totalPages: 1,
         }),
@@ -339,10 +358,10 @@ test("import and delete hooks invalidate every filtered page and account summary
 
 test("dashboard library uses URL pages, server totals and account-level links", () => {
   const client = queryClient();
-  client.setQueryData(queryKeys.dashboards.page(cacheScope, 2, 24), {
+  client.setQueryData(queryKeys.dashboards.page(cacheScope, 2, 25), {
     page: 2,
-    pageSize: 24,
-    totalCount: 25,
+    pageSize: 25,
+    totalCount: 26,
     totalPages: 2,
     items: [
       {
@@ -355,12 +374,12 @@ test("dashboard library uses URL pages, server totals and account-level links", 
   try {
     const markup = render(h(DashboardsPage), client, {
       path: "/dashboards",
-      url: "/dashboards?page=2&pageSize=24",
+      url: "/dashboards?page=2&pageSize=25",
     });
     assert.match(markup, /Second page dashboard/);
-    assert.match(markup, /25 dashboards/);
+    assert.match(markup, /26 dashboards/);
     const listQuery = client.getQueryCache().find({
-      queryKey: queryKeys.dashboards.page(cacheScope, 2, 24),
+      queryKey: queryKeys.dashboards.page(cacheScope, 2, 25),
       exact: true,
     });
     assert.notEqual(listQuery.options.enabled, false);
@@ -419,8 +438,8 @@ test("dashboard mutations refresh all pages and isolate mode, account and sessio
     revision: 7,
   };
   const pages = [
-    queryKeys.dashboards.page(cacheScope, 1, 24),
-    queryKeys.dashboards.page(cacheScope, 2, 48),
+    queryKeys.dashboards.page(cacheScope, 1, 25),
+    queryKeys.dashboards.page(cacheScope, 2, 50),
   ];
   const detail = queryKeys.dashboards.detail(cacheScope, dashboard.id);
   const widgets = queryKeys.dashboards.widgets(cacheScope, dashboard.id);
@@ -429,7 +448,7 @@ test("dashboard mutations refresh all pages and isolate mode, account and sessio
     dashboard.id,
   );
   const isolated = ["api:other:1", "demo:owner:1", "api:owner:2"].map((scope) =>
-    queryKeys.dashboards.page(scope, 1, 24),
+    queryKeys.dashboards.page(scope, 1, 25),
   );
   let operations;
   function Mutations() {
@@ -475,8 +494,8 @@ test("delete dataset skips usage scans and invalidates dependent caches", async 
     "other-board",
   );
   const staleKeys = [
-    queryKeys.datasets.page(cacheScope, 1, 24),
-    queryKeys.datasets.page(cacheScope, 2, 48, "sales", true),
+    queryKeys.datasets.page(cacheScope, 1, 25),
+    queryKeys.datasets.page(cacheScope, 2, 50, "sales", true),
     queryKeys.datasets.summary(cacheScope),
     queryKeys.dashboards.detail(cacheScope, "board"),
     queryKeys.dashboards.editorState(cacheScope, "board"),
@@ -487,7 +506,7 @@ test("delete dataset skips usage scans and invalidates dependent caches", async 
     queryKeys.datasets.detail(cacheScope, "source"),
     queryKeys.datasets.profile(cacheScope, "source"),
     queryKeys.datasets.importStatus(cacheScope, "source"),
-    queryKeys.datasets.rows(cacheScope, "source", 1, 24),
+    queryKeys.datasets.rows(cacheScope, "source", 1, 25),
     queryKeys.datasets.preparedPreview(cacheScope, "source", []),
     queryKeys.analytics.chartData(cacheScope, "source", {}),
   ];

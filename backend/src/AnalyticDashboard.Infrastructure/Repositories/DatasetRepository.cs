@@ -1,6 +1,9 @@
+using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Datasets.GetDatasets;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace AnalyticDashboard.Infrastructure.Repositories;
@@ -16,8 +19,7 @@ public sealed class DatasetRepository : IDatasetRepository
 
     private IQueryable<Dataset> BuildListQuery(
         Guid ownerId,
-        string? search,
-        bool readyOnly)
+        string? search)
     {
         var query = _dbContext.Datasets
             .AsNoTracking()
@@ -37,54 +39,108 @@ public sealed class DatasetRepository : IDatasetRepository
             );
         }
 
-        if (readyOnly)
-        {
-            query = query.Where(dataset =>
-                dataset.CurrentVersionId.HasValue
-                && _dbContext.DatasetVersions.Any(version =>
-                    version.Id == dataset.CurrentVersionId.Value
-                    && version.DatasetId == dataset.Id
-                    && version.Status == DatasetVersionStatus.Ready
-                    && version.RowCount != null
-                    && version.ColumnCount != null
-                )
-            );
-        }
-
         return query;
     }
 
-    public async Task<int> CountByOwnerAsync(
-        Guid ownerId,
-        string? search,
-        bool readyOnly,
+    public async Task<PagedResult<GetDatasetsItem>> GetPageByOwnerAsync(
+        GetDatasetsQuery query,
         CancellationToken cancellationToken)
     {
-        return await BuildListQuery(
-            ownerId,
-            search,
-            readyOnly
-        ).CountAsync(cancellationToken);
-    }
+        var readyVersions = _dbContext.DatasetVersions.Where(version =>
+            version.Status == DatasetVersionStatus.Ready
+            && version.RowCount != null
+            && version.ColumnCount != null
+        );
 
-    public async Task<IReadOnlyList<Dataset>> GetPageByOwnerAsync(
-        Guid ownerId,
-        string? search,
-        bool readyOnly,
-        int skip,
-        int take,
-        CancellationToken cancellationToken)
-    {
-        return await BuildListQuery(
-            ownerId,
-            search,
-            readyOnly
-        )
-        .OrderByDescending(dataset => dataset.CreatedAtUtc)
-        .ThenBy(dataset => dataset.Id)
-        .Skip(skip)
-        .Take(take)
-        .ToListAsync(cancellationToken);
+        var eligibleDatasets =
+            from dataset in BuildListQuery(query.OwnerId, query.Search)
+            join version in readyVersions
+                on new { dataset.CurrentVersionId, DatasetId = dataset.Id }
+                equals new { CurrentVersionId = (Guid?)version.Id, version.DatasetId }
+                into currentVersions
+            from version in currentVersions.DefaultIfEmpty()
+            where !query.ReadyOnly || version != null
+            select new { Dataset = dataset, Version = version };
+
+        var datasets =
+            from item in eligibleDatasets
+            from latestJob in (
+                from job in _dbContext.ImportJobs.AsNoTracking()
+                join jobVersion in _dbContext.DatasetVersions
+                    on job.DatasetVersionId equals jobVersion.Id
+                where jobVersion.DatasetId == item.Dataset.Id
+                orderby job.CreatedAtUtc descending, job.Id descending
+                select job
+            ).Take(1).DefaultIfEmpty()
+            let latestImportStatus = latestJob == null
+                ? null
+                : (ImportJobStatus?)latestJob.Status
+            let status = item.Version != null
+                ? DatasetReadiness.Ready
+                : latestImportStatus == ImportJobStatus.Pending ? DatasetReadiness.Pending
+                : latestImportStatus == ImportJobStatus.Running ? DatasetReadiness.Importing
+                : latestImportStatus == ImportJobStatus.Failed ? DatasetReadiness.Failed
+                : DatasetReadiness.Unknown
+            select new
+            {
+                item.Dataset,
+                item.Version,
+                Status = status,
+                LatestImportStatus = latestImportStatus
+            };
+
+        var statuses = query.Statuses;
+        if (statuses.Length > 0)
+        {
+            datasets = datasets.Where(item => statuses.Contains(item.Status));
+        }
+
+        var totalCount = statuses.Length > 0
+            ? await datasets.CountAsync(cancellationToken)
+            : await eligibleDatasets.CountAsync(cancellationToken);
+        var pagination = Pagination.Calculate(query.Pagination, totalCount);
+
+        var ordered = query.Sort switch
+        {
+            DatasetSort.Newest => datasets.OrderByDescending(item => item.Dataset.CreatedAtUtc),
+            DatasetSort.Oldest => datasets.OrderBy(item => item.Dataset.CreatedAtUtc),
+            DatasetSort.NameAscending => datasets.OrderBy(item => item.Dataset.Name),
+            DatasetSort.NameDescending => datasets.OrderByDescending(item => item.Dataset.Name),
+            DatasetSort.MostRows => datasets.OrderBy(item => item.Version == null)
+                .ThenByDescending(item => item.Version!.RowCount),
+            DatasetSort.FewestRows => datasets.OrderBy(item => item.Version == null)
+                .ThenBy(item => item.Version!.RowCount),
+            _ => throw new ArgumentOutOfRangeException(nameof(query.Sort))
+        };
+
+        var items = await ordered.ThenBy(item => item.Dataset.Id)
+            .Skip(pagination.Skip)
+            .Take(pagination.PageSize)
+            .Select(item => new GetDatasetsItem(
+                item.Dataset.Id,
+                item.Dataset.Name,
+                item.Dataset.CreatedAtUtc,
+                item.Version == null
+                    ? null
+                    : new GetDatasetsItem.CurrentVersion(
+                        item.Version.Id,
+                        item.Version.VersionNumber,
+                        item.Version.OriginalFileName,
+                        item.Version.RowCount!.Value,
+                        item.Version.ColumnCount!.Value
+                    ),
+                item.Status,
+                item.LatestImportStatus
+            ))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<GetDatasetsItem>(
+            items,
+            pagination.Page,
+            pagination.PageSize,
+            totalCount,
+            pagination.TotalPages
+        );
     }
 
     public async Task<Dataset?> GetByIdAndOwnerAsync(
@@ -121,11 +177,7 @@ public sealed class DatasetRepository : IDatasetRepository
         CancellationToken cancellationToken)
     {
         var summary = await (
-            from dataset in BuildListQuery(
-                ownerId,
-                search: null,
-                readyOnly: false
-            )
+            from dataset in BuildListQuery(ownerId, search: null)
             join version in _dbContext.DatasetVersions.AsNoTracking()
                 on new
                 {

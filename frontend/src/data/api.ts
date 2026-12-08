@@ -4,6 +4,7 @@ import type {
   DashboardEditorState,
   DataAdapter,
   Dataset,
+  DatasetListItem,
   DatasetProfile,
   DatasetRowsPage,
   DatasetSummary,
@@ -197,7 +198,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
 
   return {
     listDatasets(params) {
-      const { page, pageSize, search, readyOnly } =
+      const { page, pageSize, search, readyOnly, statuses, sort } =
         normalizeDatasetListParams(params);
       const query = new URLSearchParams({
         page: String(page),
@@ -205,7 +206,9 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       });
       if (search) query.set("search", search);
       if (readyOnly) query.set("readyOnly", "true");
-      return send<PagedResult<Dataset>>(`/datasets?${query}`);
+      for (const status of statuses) query.append("status", status);
+      if (sort !== "Newest") query.set("sort", sort);
+      return send<PagedResult<DatasetListItem>>(`/datasets?${query}`);
     },
     getDatasetsSummary: () => send<DatasetSummary>(`/datasets/summary`),
     getDataset: (datasetId) => send<Dataset>(datasetPath(datasetId)),

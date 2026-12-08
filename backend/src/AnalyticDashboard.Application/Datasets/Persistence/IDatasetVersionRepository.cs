@@ -9,9 +9,4 @@ public interface IDatasetVersionRepository
         Guid datasetId,
         CancellationToken cancellationToken
     );
-
-    Task<IReadOnlyList<DatasetVersion>> GetByIdsAsync(
-        IReadOnlyCollection<Guid> versionIds,
-        CancellationToken cancellationToken
-    );
 }

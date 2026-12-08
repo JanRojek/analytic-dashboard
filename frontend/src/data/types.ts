@@ -33,9 +33,22 @@ export interface PaginationParams {
   pageSize?: number;
 }
 
+export type DatasetReadiness =
+  "Unknown" | "Pending" | "Importing" | "Ready" | "Failed";
+
+export type DatasetSort =
+  | "Newest"
+  | "Oldest"
+  | "NameAscending"
+  | "NameDescending"
+  | "MostRows"
+  | "FewestRows";
+
 export interface DatasetListParams extends PaginationParams {
   search?: string;
   readyOnly?: boolean;
+  statuses?: readonly DatasetReadiness[];
+  sort?: DatasetSort;
 }
 
 export interface DatasetSummary {
@@ -58,6 +71,13 @@ export interface Dataset {
   createdAtUtc: string;
   currentVersion: DatasetVersion | null;
 }
+export interface DatasetListItem extends Dataset {
+  sourceFormat: "CSV";
+  datasetType: "Original" | "Prepared";
+  status: DatasetReadiness;
+  latestImportStatus: ImportJobStatus | null;
+}
+
 export interface ColumnProfile {
   name: string;
   type: "number" | "date" | "text";
@@ -149,7 +169,9 @@ export interface TransformStep {
 }
 
 export interface DataAdapter {
-  listDatasets(params?: DatasetListParams): Promise<PagedResult<Dataset>>;
+  listDatasets(
+    params?: DatasetListParams,
+  ): Promise<PagedResult<DatasetListItem>>;
   getDatasetsSummary(): Promise<DatasetSummary>;
   getDataset(datasetId: string): Promise<Dataset>;
   getImportStatus(datasetId: string): Promise<ImportStatus | null>;

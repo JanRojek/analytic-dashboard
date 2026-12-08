@@ -27,7 +27,11 @@ import {
 
 import { ImportDataDialog } from "../components/ImportDataDialog";
 
-import { normalizePagination } from "../../../data/pagination";
+import {
+  COLLECTION_PAGE_SIZES,
+  DEFAULT_PAGE_SIZE,
+  normalizePagination,
+} from "../../../data/pagination";
 
 import type { Dataset } from "../../../data/types";
 import { number, date } from "../formatters";
@@ -39,7 +43,7 @@ export function DataPage() {
   const [params, setParams] = useSearchParams();
   const pagination = normalizePagination({
     page: Number(params.get("page") ?? 1),
-    pageSize: Number(params.get("pageSize") ?? 24),
+    pageSize: Number(params.get("pageSize") ?? DEFAULT_PAGE_SIZE),
   });
   const search = params.get("search") ?? "";
   const readyOnly = params.get("readyOnly") === "true";
@@ -341,7 +345,12 @@ export function DataPage() {
                 size="xs"
                 w={145}
                 value={String(datasets.data.pageSize)}
-                data={[...new Set([24, 48, 96, datasets.data.pageSize])]
+                data={[
+                  ...new Set([
+                    ...COLLECTION_PAGE_SIZES,
+                    datasets.data.pageSize,
+                  ]),
+                ]
                   .sort((a, b) => a - b)
                   .map((size) => ({
                     value: String(size),
