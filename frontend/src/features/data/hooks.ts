@@ -7,7 +7,8 @@ import { normalizeDatasetListParams } from "../../data/pagination";
 export function useDatasets(params: DatasetListParams = {}, enabled = true) {
   const { adapter, cacheScope } = useSession();
   const filters = normalizeDatasetListParams(params);
-  const { page, pageSize, search, readyOnly, statuses, sort } = filters;
+  const { page, pageSize, search, readyOnly, statuses, sort, quality } =
+    filters;
 
   return useQuery({
     queryKey: queryKeys.datasets.page(
@@ -18,6 +19,7 @@ export function useDatasets(params: DatasetListParams = {}, enabled = true) {
       readyOnly,
       statuses,
       sort,
+      quality,
     ),
     queryFn: () => adapter.listDatasets(filters),
     enabled,

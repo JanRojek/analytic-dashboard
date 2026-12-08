@@ -13,6 +13,7 @@ public interface IImportJobRepository
         string storageKey,
         int rowCount,
         int columnCount,
+        int? qualityIssueCount,
         CancellationToken cancellationToken
     );
 
@@ -21,6 +22,7 @@ public interface IImportJobRepository
         string storageKey,
         int rowCount,
         int columnCount,
+        int? qualityIssueCount,
         CancellationToken cancellationToken
     );
 

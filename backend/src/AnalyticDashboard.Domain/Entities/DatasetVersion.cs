@@ -20,6 +20,8 @@ public sealed class DatasetVersion
 
     public int? ColumnCount { get; private set; }
 
+    public int? QualityIssueCount { get; private set; }
+
     public DateTime CreatedAtUtc { get; private set; }
 
     public DatasetVersion(Guid datasetId, int versionNumber, string originalFileName)
@@ -69,7 +71,8 @@ public sealed class DatasetVersion
     public void MarkReady(
         string storageKey,
         int rowCount,
-        int columnCount)
+        int columnCount,
+        int? qualityIssueCount = null)
     {
         if (string.IsNullOrWhiteSpace(storageKey))
         {
@@ -92,6 +95,11 @@ public sealed class DatasetVersion
             );
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(
+            qualityIssueCount.GetValueOrDefault(),
+            nameof(qualityIssueCount)
+        );
+
         if (Status != DatasetVersionStatus.Pending)
         {
             throw new InvalidOperationException(
@@ -102,6 +110,7 @@ public sealed class DatasetVersion
         StorageKey = storageKey;
         RowCount = rowCount;
         ColumnCount = columnCount;
+        QualityIssueCount = qualityIssueCount;
         Status = DatasetVersionStatus.Ready;
     }
 

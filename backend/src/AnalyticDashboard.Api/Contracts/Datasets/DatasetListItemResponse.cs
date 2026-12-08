@@ -11,5 +11,6 @@ public sealed record DatasetListItemResponse(
     string SourceFormat,
     string DatasetType,
     DatasetReadiness Status,
-    ImportJobStatus? LatestImportStatus
+    ImportJobStatus? LatestImportStatus,
+    int? QualityIssueCount
 );

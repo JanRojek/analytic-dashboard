@@ -333,7 +333,8 @@ public sealed class ImportSessionRobustnessTests
             Importer = new DuckDbCsvImporter(
                 Storage,
                 NullLogger<DuckDbCsvImporter>.Instance,
-                Options.Create(new ImportJobOptions { DuckDbThreads = 1, DuckDbMemoryLimitMb = 512 })
+                Options.Create(new ImportJobOptions { DuckDbThreads = 1, DuckDbMemoryLimitMb = 512 }),
+                TimeProvider.System
             );
             Validator = new DuckDbCsvImportValidator(
                 Storage,

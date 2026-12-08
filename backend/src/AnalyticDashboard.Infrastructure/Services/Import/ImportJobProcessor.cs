@@ -218,6 +218,7 @@ public sealed class ImportJobProcessor
                 importResult.StorageKey,
                 importResult.RowCount,
                 importResult.ColumnCount,
+                importResult.QualityIssueCount,
                 cancellationToken
             );
             if (outcome == ImportJobCompletionOutcome.OwnershipLost)
@@ -242,6 +243,7 @@ public sealed class ImportJobProcessor
                 importResult.StorageKey,
                 importResult.RowCount,
                 importResult.ColumnCount,
+                importResult.QualityIssueCount,
                 cancellationToken
             );
             if (!completed)

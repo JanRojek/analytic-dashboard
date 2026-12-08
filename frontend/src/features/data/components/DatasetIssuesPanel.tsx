@@ -19,10 +19,7 @@ export function DatasetIssuesPanel({
 }: Props) {
   const issues = profile.columns.filter((column) => column.nullCount > 0);
 
-  const issueCount = issues.reduce(
-    (total, column) => total + column.nullCount,
-    0,
-  );
+  const issueCount = issues.length;
 
   if (selectedField) {
     return (

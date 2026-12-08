@@ -108,6 +108,9 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<int?>("QualityIssueCount")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("RowCount")
                         .HasColumnType("integer");
 
@@ -131,7 +134,10 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.HasIndex("DatasetId", "CreatedAtUtc", "Id")
                         .IsDescending(false, true, false);
 
-                    b.ToTable("dataset_versions", (string)null);
+                    b.ToTable("dataset_versions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_dataset_versions_QualityIssueCount_NonNegative", "\"QualityIssueCount\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ImportJob", b =>

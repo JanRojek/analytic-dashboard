@@ -135,6 +135,7 @@ public static class DatasetEndpoints
             string? search = null,
             bool readyOnly = false,
             [FromQuery(Name = "status")] string[]? statuses = null,
+            [FromQuery(Name = "quality")] string[]? quality = null,
             string sort = nameof(DatasetSort.Newest)) =>
         {
             if (!user.TryGetUserId(out var ownerId))
@@ -144,24 +145,17 @@ public static class DatasetEndpoints
 
             if (!TryParseNamedValue(sort, out DatasetSort datasetSort))
             {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["sort"] = [$"Allowed values: {string.Join(", ", Enum.GetNames<DatasetSort>())}."]
-                });
+                return InvalidListParameter<DatasetSort>("sort");
             }
 
-            var readiness = new List<DatasetReadiness>();
-            foreach (var status in statuses ?? [])
+            if (!TryParseNamedValues(statuses, out DatasetReadiness[] readiness))
             {
-                if (!TryParseNamedValue(status, out DatasetReadiness value))
-                {
-                    return Results.ValidationProblem(new Dictionary<string, string[]>
-                    {
-                        ["status"] = [$"Allowed values: {string.Join(", ", Enum.GetNames<DatasetReadiness>())}."]
-                    });
-                }
+                return InvalidListParameter<DatasetReadiness>("status");
+            }
 
-                readiness.Add(value);
+            if (!TryParseNamedValues(quality, out DatasetQualityFilter[] qualityFilters))
+            {
+                return InvalidListParameter<DatasetQualityFilter>("quality");
             }
 
             var query = new GetDatasetsQuery(
@@ -169,7 +163,8 @@ public static class DatasetEndpoints
                 new PaginationRequest(page, pageSize),
                 search,
                 readyOnly,
-                readiness.ToArray(),
+                readiness,
+                qualityFilters,
                 datasetSort
             );
 
@@ -201,7 +196,8 @@ public static class DatasetEndpoints
                                         "CSV",
                                         "Original",
                                         item.Status,
-                                        item.LatestImportStatus
+                                        item.LatestImportStatus,
+                                        item.Version?.QualityIssueCount
                                     )
                                 )
                                 .ToList(),
@@ -620,6 +616,30 @@ public static class DatasetEndpoints
         .Produces(StatusCodes.Status401Unauthorized);
 
         return app;
+    }
+
+    private static IResult InvalidListParameter<TEnum>(string parameter)
+        where TEnum : struct, Enum =>
+        Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            [parameter] = [$"Allowed values: {string.Join(", ", Enum.GetNames<TEnum>())}."]
+        });
+
+    private static bool TryParseNamedValues<TEnum>(string[]? values, out TEnum[] result)
+        where TEnum : struct, Enum
+    {
+        values ??= [];
+        result = new TEnum[values.Length];
+
+        for (var index = 0; index < values.Length; index++)
+        {
+            if (!TryParseNamedValue(values[index], out result[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool TryParseNamedValue<TEnum>(string value, out TEnum result)

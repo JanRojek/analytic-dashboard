@@ -109,7 +109,8 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             new DuckDbCsvImporter(
                 observedStorage,
                 NullLogger<DuckDbCsvImporter>.Instance,
-                options
+                options,
+                TimeProvider.System
             ),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             options,

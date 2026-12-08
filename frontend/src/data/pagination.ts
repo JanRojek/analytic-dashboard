@@ -26,6 +26,7 @@ export function normalizeDatasetListParams(
     search: params.search?.trim() ?? "",
     readyOnly: params.readyOnly ?? false,
     statuses: [...new Set(params.statuses)].sort(),
+    quality: [...new Set(params.quality)].sort(),
     sort: params.sort ?? "Newest",
   };
 }

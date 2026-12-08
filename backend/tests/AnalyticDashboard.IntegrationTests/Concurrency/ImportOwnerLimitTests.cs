@@ -156,6 +156,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                         result.StorageKey,
                         result.RowCount,
                         result.ColumnCount,
+                        result.QualityIssueCount,
                         cancellationToken
                     )
                 );
@@ -250,6 +251,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     oldResult.StorageKey,
                     oldResult.RowCount,
                     oldResult.ColumnCount,
+                    oldResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -363,6 +365,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -512,6 +515,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                         result.StorageKey,
                         result.RowCount,
                         result.ColumnCount,
+                        result.QualityIssueCount,
                         cancellationToken
                     )
                 );
@@ -551,6 +555,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                         result.StorageKey,
                         result.RowCount,
                         result.ColumnCount,
+                        result.QualityIssueCount,
                         cancellationToken
                     )
                 );

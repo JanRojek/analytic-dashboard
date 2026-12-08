@@ -153,6 +153,7 @@ public sealed class ImportJobRepository : IImportJobRepository
         string storageKey,
         int rowCount,
         int columnCount,
+        int? qualityIssueCount,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
@@ -168,6 +169,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                 storageKey,
                 rowCount,
                 columnCount,
+                qualityIssueCount,
                 cancellationToken
             );
 
@@ -180,7 +182,7 @@ public sealed class ImportJobRepository : IImportJobRepository
             .AsNoTracking()
             .SingleAsync(version => version.Id == job.DatasetVersionId, cancellationToken);
 
-        version.MarkReady(storageKey, rowCount, columnCount);
+        version.MarkReady(storageKey, rowCount, columnCount, qualityIssueCount);
         job.MarkCompleted();
 
         var versionChanges = await _dbContext.DatasetVersions
@@ -190,6 +192,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                     .SetProperty(item => item.StorageKey, version.StorageKey)
                     .SetProperty(item => item.RowCount, version.RowCount)
                     .SetProperty(item => item.ColumnCount, version.ColumnCount)
+                    .SetProperty(item => item.QualityIssueCount, version.QualityIssueCount)
                     .SetProperty(item => item.Status, version.Status),
                 cancellationToken
             );
@@ -229,6 +232,7 @@ public sealed class ImportJobRepository : IImportJobRepository
         string storageKey,
         int rowCount,
         int columnCount,
+        int? qualityIssueCount,
         CancellationToken cancellationToken)
     {
         return (
@@ -247,6 +251,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                 && version.StorageKey == storageKey
                 && version.RowCount == rowCount
                 && version.ColumnCount == columnCount
+                && version.QualityIssueCount == qualityIssueCount
             select job.Id
         ).AnyAsync(cancellationToken);
     }

@@ -62,6 +62,20 @@ public sealed class DatasetRepository : IDatasetRepository
             where !query.ReadyOnly || version != null
             select new { Dataset = dataset, Version = version };
 
+        if (query.Quality.Length > 0)
+        {
+            var hasIssues = query.Quality.Contains(DatasetQualityFilter.HasIssues);
+            var noIssues = query.Quality.Contains(DatasetQualityFilter.NoIssues);
+            var notAssessed = query.Quality.Contains(DatasetQualityFilter.NotAssessed);
+
+            eligibleDatasets = eligibleDatasets.Where(item =>
+                item.Version != null
+                && (hasIssues && item.Version.QualityIssueCount > 0
+                    || noIssues && item.Version.QualityIssueCount == 0
+                    || notAssessed && item.Version.QualityIssueCount == null)
+            );
+        }
+
         var datasets =
             from item in eligibleDatasets
             from latestJob in (
@@ -110,6 +124,8 @@ public sealed class DatasetRepository : IDatasetRepository
                 .ThenByDescending(item => item.Version!.RowCount),
             DatasetSort.FewestRows => datasets.OrderBy(item => item.Version == null)
                 .ThenBy(item => item.Version!.RowCount),
+            DatasetSort.MostIssues => datasets.OrderBy(item => item.Version!.QualityIssueCount == null)
+                .ThenByDescending(item => item.Version!.QualityIssueCount),
             _ => throw new ArgumentOutOfRangeException(nameof(query.Sort))
         };
 
@@ -127,7 +143,8 @@ public sealed class DatasetRepository : IDatasetRepository
                         item.Version.VersionNumber,
                         item.Version.OriginalFileName,
                         item.Version.RowCount!.Value,
-                        item.Version.ColumnCount!.Value
+                        item.Version.ColumnCount!.Value,
+                        item.Version.QualityIssueCount
                     ),
                 item.Status,
                 item.LatestImportStatus

@@ -125,7 +125,8 @@ public sealed class DuckDbCsvCompatibilityTests
         var importer = new DuckDbCsvImporter(
             storage,
             NullLogger<DuckDbCsvImporter>.Instance,
-            Options.Create(options)
+            Options.Create(options),
+            TimeProvider.System
         );
         var previousImporter = new CtasCsvImporterReference(
             storage.Inner,

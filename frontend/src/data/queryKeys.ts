@@ -1,4 +1,8 @@
-import type { DatasetReadiness, DatasetSort } from "./types.ts";
+import type {
+  DatasetQualityFilter,
+  DatasetReadiness,
+  DatasetSort,
+} from "./types.ts";
 
 type Id = string | number | undefined;
 
@@ -14,6 +18,7 @@ export const queryKeys = {
       readyOnly = false,
       statuses: readonly DatasetReadiness[] = [],
       sort: DatasetSort = "Newest",
+      quality: readonly DatasetQualityFilter[] = [],
     ) =>
       [
         "datasets",
@@ -24,6 +29,7 @@ export const queryKeys = {
         readyOnly,
         statuses,
         sort,
+        quality,
       ] as const,
 
     summary: (scope: string) => ["datasets", scope, "summary"] as const,

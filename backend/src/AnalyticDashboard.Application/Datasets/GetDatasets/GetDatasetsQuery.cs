@@ -8,5 +8,6 @@ public sealed record GetDatasetsQuery(
     string? Search,
     bool ReadyOnly,
     DatasetReadiness[] Statuses,
+    DatasetQualityFilter[] Quality,
     DatasetSort Sort
 );

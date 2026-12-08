@@ -73,7 +73,8 @@ public sealed partial class CsvImportPerformanceTests
             var warmupImporter = new DuckDbCsvImporter(
                 storage,
                 NullLogger<DuckDbCsvImporter>.Instance,
-                Options.Create(options)
+                Options.Create(options),
+                TimeProvider.System
             );
             await warmupImporter.ImportAsync(warmupKey, rootKey + "/warmup", token);
             await storage.DeleteAsync(warmupKey, token);
@@ -307,7 +308,8 @@ public sealed partial class CsvImportPerformanceTests
                         var importer = new DuckDbCsvImporter(
                             new LocalFileStorage(),
                             NullLogger<DuckDbCsvImporter>.Instance,
-                            Options.Create(options)
+                            Options.Create(options),
+                            TimeProvider.System
                         );
                         result = await importer.ImportAsync(
                             sourceKey,

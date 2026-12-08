@@ -42,7 +42,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
         var importer = new DuckDbCsvImporter(
             guarded,
             NullLogger<DuckDbCsvImporter>.Instance,
-            Options.Create(new ImportJobOptions())
+            Options.Create(new ImportJobOptions()),
+            TimeProvider.System
         );
         var original = "published artifact must remain unchanged"u8.ToArray();
 
@@ -96,12 +97,14 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
         var firstImporter = new DuckDbCsvImporter(
             guarded,
             NullLogger<DuckDbCsvImporter>.Instance,
-            Options.Create(new ImportJobOptions())
+            Options.Create(new ImportJobOptions()),
+            TimeProvider.System
         );
         var secondImporter = new DuckDbCsvImporter(
             guarded,
             NullLogger<DuckDbCsvImporter>.Instance,
-            Options.Create(new ImportJobOptions())
+            Options.Create(new ImportJobOptions()),
+            TimeProvider.System
         );
 
         try
@@ -184,7 +187,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                     new DuckDbCsvImporter(
                         guarded,
                         NullLogger<DuckDbCsvImporter>.Instance,
-                        Options.Create(new ImportJobOptions())
+                        Options.Create(new ImportJobOptions()),
+                        TimeProvider.System
                     ),
                     processingScope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                     processingScope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
@@ -455,11 +459,12 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
             string storageKey,
             int rowCount,
             int columnCount,
+            int? qualityIssueCount,
             CancellationToken cancellationToken)
         {
             if (_commitSucceeded)
             {
-                await _inner.CompleteAsync(workItem, storageKey, rowCount, columnCount, cancellationToken);
+                await _inner.CompleteAsync(workItem, storageKey, rowCount, columnCount, qualityIssueCount, cancellationToken);
             }
 
             throw new IOException("Simulated loss of database acknowledgement.");
@@ -470,8 +475,9 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
             string storageKey,
             int rowCount,
             int columnCount,
+            int? qualityIssueCount,
             CancellationToken cancellationToken) =>
-            _inner.IsCompletedAsync(workItem, storageKey, rowCount, columnCount, cancellationToken);
+            _inner.IsCompletedAsync(workItem, storageKey, rowCount, columnCount, qualityIssueCount, cancellationToken);
 
         public Task<bool> TryFailAsync(
             ImportJobWorkItem workItem,

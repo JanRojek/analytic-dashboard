@@ -48,6 +48,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 result.StorageKey,
                 result.RowCount,
                 result.ColumnCount,
+                result.QualityIssueCount,
                 cancellationToken
             );
 
@@ -61,6 +62,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             Assert.Equal(result.StorageKey, completed.StorageKey);
             Assert.Equal(result.RowCount, completed.RowCount);
             Assert.Equal(result.ColumnCount, completed.ColumnCount);
+            Assert.Equal(0, completed.QualityIssueCount);
             Assert.Equal(seed.Version.Id, completed.CurrentVersionId);
             Assert.True(await ResultExistsAsync(result, cancellationToken));
 
@@ -71,6 +73,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -81,9 +84,18 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount + 1,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 )
             );
+            Assert.False(await repository.IsCompletedAsync(
+                workItem,
+                result.StorageKey,
+                result.RowCount,
+                result.ColumnCount,
+                qualityIssueCount: 1,
+                cancellationToken
+            ));
             Assert.False(await repository.TryFailAsync(workItem, "Late failure", cancellationToken));
 
             AssertStateEqual(completed, await ReadStateAsync(seed, cancellationToken));
@@ -129,6 +141,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                         newResult.StorageKey,
                         newResult.RowCount,
                         newResult.ColumnCount,
+                        newResult.QualityIssueCount,
                         cancellationToken
                     )
                 );
@@ -144,6 +157,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     oldResult.StorageKey,
                     oldResult.RowCount,
                     oldResult.ColumnCount,
+                    qualityIssueCount: 2,
                     cancellationToken
                 )
             );
@@ -157,6 +171,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 newResult.StorageKey,
                 newResult.RowCount,
                 newResult.ColumnCount,
+                newResult.QualityIssueCount,
                 cancellationToken
             ));
         }
@@ -200,6 +215,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 ));
             }
@@ -213,6 +229,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 result.StorageKey,
                 result.RowCount,
                 result.ColumnCount,
+                result.QualityIssueCount,
                 cancellationToken
             ));
         }
@@ -362,7 +379,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 new DuckDbCsvImporter(
                     storage,
                     NullLogger<DuckDbCsvImporter>.Instance,
-                    Options.Create(new ImportJobOptions())
+                    Options.Create(new ImportJobOptions()),
+                    TimeProvider.System
                 ),
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                 scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
@@ -415,7 +433,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 new DuckDbCsvImporter(
                     gate,
                     NullLogger<DuckDbCsvImporter>.Instance,
-                    Options.Create(new ImportJobOptions())
+                    Options.Create(new ImportJobOptions()),
+                    TimeProvider.System
                 ),
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                 scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
@@ -441,6 +460,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                         result.StorageKey,
                         result.RowCount,
                         result.ColumnCount,
+                        result.QualityIssueCount,
                         cancellationToken
                     )
                 );
@@ -495,6 +515,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 result.StorageKey,
                 result.RowCount,
                 result.ColumnCount,
+                result.QualityIssueCount,
                 cancellationToken
             );
 
@@ -533,6 +554,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -585,6 +607,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 );
                 try
@@ -608,6 +631,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 );
                 Task<int>? changingToken = null;
@@ -677,6 +701,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     firstResult.StorageKey,
                     firstResult.RowCount,
                     firstResult.ColumnCount,
+                    firstResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -710,6 +735,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     secondResult.StorageKey,
                     secondResult.RowCount,
                     secondResult.ColumnCount,
+                    secondResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -724,6 +750,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     firstResult.StorageKey,
                     firstResult.RowCount,
                     firstResult.ColumnCount,
+                    firstResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -734,6 +761,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 firstResult.StorageKey,
                 firstResult.RowCount,
                 firstResult.ColumnCount,
+                firstResult.QualityIssueCount,
                 cancellationToken
             ));
             Assert.False(await repository.IsCompletedAsync(
@@ -741,6 +769,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 secondResult.StorageKey,
                 firstResult.RowCount,
                 firstResult.ColumnCount,
+                firstResult.QualityIssueCount,
                 cancellationToken
             ));
             Assert.True(await ResultExistsAsync(firstResult, cancellationToken));
@@ -773,6 +802,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             result.StorageKey,
             result.RowCount,
             result.ColumnCount,
+            result.QualityIssueCount,
             cancellationToken
         ) == ImportJobCompletionOutcome.Completed;
     }
@@ -830,6 +860,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         Assert.Equal(expected.StorageKey, actual.StorageKey);
         Assert.Equal(expected.RowCount, actual.RowCount);
         Assert.Equal(expected.ColumnCount, actual.ColumnCount);
+        Assert.Equal(expected.QualityIssueCount, actual.QualityIssueCount);
         Assert.Equal(expected.CurrentVersionId, actual.CurrentVersionId);
     }
 
@@ -954,6 +985,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             version.StorageKey,
             version.RowCount,
             version.ColumnCount,
+            version.QualityIssueCount,
             dataset.CurrentVersionId
         );
     }
@@ -1024,6 +1056,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         string? StorageKey,
         int? RowCount,
         int? ColumnCount,
+        int? QualityIssueCount,
         Guid? CurrentVersionId
     );
 

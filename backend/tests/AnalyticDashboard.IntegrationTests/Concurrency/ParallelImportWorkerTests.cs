@@ -276,6 +276,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
                     result.StorageKey,
                     result.RowCount,
                     result.ColumnCount,
+                    result.QualityIssueCount,
                     cancellationToken
                 )
             );

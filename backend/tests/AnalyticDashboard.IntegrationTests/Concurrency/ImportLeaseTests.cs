@@ -108,6 +108,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                     oldResult.StorageKey,
                     oldResult.RowCount,
                     oldResult.ColumnCount,
+                    oldResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -141,6 +142,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                     nextResult.StorageKey,
                     nextResult.RowCount,
                     nextResult.ColumnCount,
+                    nextResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -151,6 +153,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                     oldResult.StorageKey,
                     oldResult.RowCount,
                     oldResult.ColumnCount,
+                    oldResult.QualityIssueCount,
                     cancellationToken
                 )
             );
@@ -387,6 +390,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                         result.StorageKey,
                         result.RowCount,
                         result.ColumnCount,
+                        result.QualityIssueCount,
                         cancellationToken
                     )
                 );
@@ -517,6 +521,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                 version.StorageKey,
                 version.RowCount!.Value,
                 version.ColumnCount!.Value,
+                version.QualityIssueCount,
                 cancellationToken
             ));
             Assert.False(await repository.RecoverNextExpiredAsync(cancellationToken));

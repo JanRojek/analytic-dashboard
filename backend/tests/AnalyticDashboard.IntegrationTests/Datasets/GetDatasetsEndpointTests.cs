@@ -37,6 +37,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         string? search = null,
         bool? readyOnly = null,
         string[]? statuses = null,
+        string[]? quality = null,
         string? sort = null)
     {
         var queryParameters = new List<string>();
@@ -65,6 +66,13 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         {
             queryParameters.AddRange(statuses.Select(status =>
                 $"status={Uri.EscapeDataString(status)}"
+            ));
+        }
+
+        if (quality is not null)
+        {
+            queryParameters.AddRange(quality.Select(filter =>
+                $"quality={Uri.EscapeDataString(filter)}"
             ));
         }
 
@@ -186,6 +194,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         string? search = null,
         bool? readyOnly = null,
         string[]? statuses = null,
+        string[]? quality = null,
         string? sort = null)
     {
         using var request = CreateGetRequest(
@@ -195,6 +204,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             search,
             readyOnly,
             statuses,
+            quality,
             sort
         );
 
@@ -826,7 +836,9 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
 
     [Theory]
     [InlineData("sort", "999")]
-    [InlineData("sort", "MostIssues")]
+    [InlineData("sort", "LeastIssues")]
+    [InlineData("quality", "999")]
+    [InlineData("quality", "HasIssues,NoIssues")]
     [InlineData("status", "1")]
     [InlineData("status", "Ready,Failed")]
     [InlineData("status", "Completed")]
@@ -835,6 +847,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         using var request = CreateGetRequest(
             Guid.NewGuid(),
             statuses: parameter == "status" ? [value] : null,
+            quality: parameter == "quality" ? [value] : null,
             sort: parameter == "sort" ? value : null
         );
 
@@ -978,6 +991,91 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(2, secondPage.TotalPages);
         Assert.Equal(expected, firstPage.Items.Concat(secondPage.Items).Select(item => item.Id));
         Assert.Null(secondPage.Items[^1].CurrentVersion);
+    }
+
+    [Fact]
+    public async Task GetDatasets_ShouldFilterAndSortQualityOfCurrentReadyVersions()
+    {
+        var ownerId = Guid.NewGuid();
+        var datasets = await SeedDatasetsAsync(
+            ownerId,
+            "Sales many issues",
+            "Sales few issues",
+            "Sales same issues",
+            "Sales clean",
+            "Sales legacy",
+            "Sales pending",
+            "Inventory"
+        );
+
+        var old = new DatasetVersion(datasets[0].Id, 1, "old.csv");
+        var many = new DatasetVersion(datasets[0].Id, 2, "many.csv");
+        var few = new DatasetVersion(datasets[1].Id, 1, "few.csv");
+        var same = new DatasetVersion(datasets[2].Id, 1, "same.csv");
+        var clean = new DatasetVersion(datasets[3].Id, 1, "clean.csv");
+        var legacy = new DatasetVersion(datasets[4].Id, 1, "legacy.csv");
+        var inventory = new DatasetVersion(datasets[6].Id, 1, "inventory.csv");
+
+        old.MarkReady("old.parquet", 200, 10, qualityIssueCount: 9);
+        many.MarkReady("many.parquet", 300, 10, qualityIssueCount: 3);
+        few.MarkReady("few.parquet", 100, 4, qualityIssueCount: 1);
+        same.MarkReady("same.parquet", 100, 4, qualityIssueCount: 1);
+        clean.MarkReady("clean.parquet", 100, 4, qualityIssueCount: 0);
+        legacy.MarkReady("legacy.parquet", 100, 4);
+        inventory.MarkReady("inventory.parquet", 500, 10, qualityIssueCount: 8);
+
+        await AddVersionsAndSetCurrentAsync(
+            [old, many, few, same, clean, legacy, inventory],
+            (datasets[0], many),
+            (datasets[1], few),
+            (datasets[2], same),
+            (datasets[3], clean),
+            (datasets[4], legacy),
+            (datasets[6], inventory)
+        );
+
+        var firstPage = await GetSuccessfulResponseAsync(
+            ownerId,
+            pageSize: 2,
+            search: "saLes",
+            statuses: ["Ready", "Unknown"],
+            quality: ["HasIssues", "NoIssues"],
+            sort: "MostIssues"
+        );
+        var secondPage = await GetSuccessfulResponseAsync(
+            ownerId,
+            page: 2,
+            pageSize: 2,
+            search: "sales",
+            statuses: ["Ready", "Unknown"],
+            quality: ["HasIssues", "NoIssues"],
+            sort: "MostIssues"
+        );
+
+        var tied = new[] { datasets[1].Id, datasets[2].Id }.Order().ToArray();
+        Assert.Equal(4, firstPage.TotalCount);
+        Assert.Equal(2, secondPage.Page);
+        Assert.Equal(
+            new[] { datasets[0].Id, tied[0], tied[1], datasets[3].Id },
+            firstPage.Items.Concat(secondPage.Items).Select(item => item.Id)
+        );
+        Assert.Equal(many.Id, firstPage.Items[0].CurrentVersion?.Id);
+        Assert.Equal(3, firstPage.Items[0].QualityIssueCount);
+        Assert.Equal(0, secondPage.Items[1].QualityIssueCount);
+
+        var notAssessed = await GetSuccessfulResponseAsync(
+            ownerId,
+            quality: ["NotAssessed"]
+        );
+        Assert.Equal(datasets[4].Id, Assert.Single(notAssessed.Items).Id);
+        Assert.Null(notAssessed.Items[0].QualityIssueCount);
+
+        var unfiltered = await GetSuccessfulResponseAsync(ownerId, sort: "MostIssues");
+        Assert.All(unfiltered.Items.TakeLast(2), item => Assert.Null(item.QualityIssueCount));
+        Assert.Equal(
+            new[] { datasets[4].Id, datasets[5].Id }.Order(),
+            unfiltered.Items.TakeLast(2).Select(item => item.Id)
+        );
     }
 
     [Fact]

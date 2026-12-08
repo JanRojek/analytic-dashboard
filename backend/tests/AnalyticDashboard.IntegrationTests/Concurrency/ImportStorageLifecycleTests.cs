@@ -52,7 +52,8 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
             new DuckDbCsvImporter(
                 storage,
                 NullLogger<DuckDbCsvImporter>.Instance,
-                options
+                options,
+                TimeProvider.System
             ),
             _fixture.Services.GetRequiredService<IServiceScopeFactory>(),
             options,

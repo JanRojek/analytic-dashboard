@@ -36,18 +36,22 @@ export interface PaginationParams {
 export type DatasetReadiness =
   "Unknown" | "Pending" | "Importing" | "Ready" | "Failed";
 
+export type DatasetQualityFilter = "HasIssues" | "NoIssues" | "NotAssessed";
+
 export type DatasetSort =
   | "Newest"
   | "Oldest"
   | "NameAscending"
   | "NameDescending"
   | "MostRows"
-  | "FewestRows";
+  | "FewestRows"
+  | "MostIssues";
 
 export interface DatasetListParams extends PaginationParams {
   search?: string;
   readyOnly?: boolean;
   statuses?: readonly DatasetReadiness[];
+  quality?: readonly DatasetQualityFilter[];
   sort?: DatasetSort;
 }
 
@@ -76,6 +80,7 @@ export interface DatasetListItem extends Dataset {
   datasetType: "Original" | "Prepared";
   status: DatasetReadiness;
   latestImportStatus: ImportJobStatus | null;
+  qualityIssueCount: number | null;
 }
 
 export interface ColumnProfile {

@@ -114,7 +114,8 @@ public sealed class DuckDbImportResourceTests : IClassFixture<ApiFixture>
                 {
                     DuckDbMemoryLimitMb = 16,
                     DuckDbMaxTempDirectorySizeMb = 0
-                })
+                }),
+                TimeProvider.System
             );
 
             await Assert.ThrowsAsync<DuckDBException>(() =>

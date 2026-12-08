@@ -3,5 +3,6 @@
 public sealed record DuckDbCsvImportResult(
     string StorageKey,
     int RowCount,
-    int ColumnCount
+    int ColumnCount,
+    int? QualityIssueCount
 );

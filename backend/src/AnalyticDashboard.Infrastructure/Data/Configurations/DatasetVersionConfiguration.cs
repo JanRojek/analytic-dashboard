@@ -10,7 +10,13 @@ public sealed class DatasetVersionConfiguration
     public void Configure(
         EntityTypeBuilder<DatasetVersion> builder)
     {
-        builder.ToTable("dataset_versions");
+        builder.ToTable("dataset_versions", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_dataset_versions_QualityIssueCount_NonNegative",
+                "\"QualityIssueCount\" >= 0"
+            );
+        });
 
         builder.HasKey(version => version.Id);
 
@@ -35,6 +41,8 @@ public sealed class DatasetVersionConfiguration
         builder.Property(version => version.RowCount);
 
         builder.Property(version => version.ColumnCount);
+
+        builder.Property(version => version.QualityIssueCount);
 
         builder.Property(version => version.CreatedAtUtc)
             .IsRequired();

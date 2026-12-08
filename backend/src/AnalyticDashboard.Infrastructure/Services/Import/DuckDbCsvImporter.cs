@@ -12,18 +12,23 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 
 public sealed class DuckDbCsvImporter
 {
+    private static readonly TimeSpan QualityAssessmentTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IFileStorage _fileStorage;
     private readonly ILogger<DuckDbCsvImporter> _logger;
     private readonly ImportJobOptions _options;
+    private readonly TimeProvider _timeProvider;
 
     public DuckDbCsvImporter(
         IFileStorage fileStorage,
         ILogger<DuckDbCsvImporter> logger,
-        IOptions<ImportJobOptions> options)
+        IOptions<ImportJobOptions> options,
+        TimeProvider timeProvider)
     {
         _fileStorage = fileStorage;
         _logger = logger;
         _options = options.Value;
+        _timeProvider = timeProvider;
     }
 
     public Task<DuckDbCsvImportResult> ImportAsync(
@@ -132,6 +137,12 @@ public sealed class DuckDbCsvImporter
                 );
             }
 
+            var qualityIssueCount = await TryAssessQualityAsync(
+                tempParquetPath,
+                result.RowCount,
+                cancellationToken
+            );
+
             await SaveParquetAsync(
                 tempParquetPath,
                 resultStorageKey,
@@ -141,7 +152,8 @@ public sealed class DuckDbCsvImporter
             return new DuckDbCsvImportResult(
                 resultStorageKey,
                 result.RowCount,
-                result.ColumnCount
+                result.ColumnCount,
+                qualityIssueCount
             );
         }
         finally
@@ -182,16 +194,7 @@ public sealed class DuckDbCsvImporter
         CsvImportPlan? plan,
         CancellationToken cancellationToken)
     {
-        var connectionString = new DuckDBConnectionStringBuilder
-        {
-            DataSource = DuckDBConnectionStringBuilder.InMemoryDataSource,
-            ["threads"] = _options.DuckDbThreads,
-            ["memory_limit"] = $"{_options.DuckDbMemoryLimitMb}MiB",
-            ["max_temp_directory_size"] = $"{_options.DuckDbMaxTempDirectorySizeMb}MiB",
-            ["temp_directory"] = Path.Combine(Path.GetDirectoryName(parquetPath)!, "spill"),
-            ["preserve_insertion_order"] = true
-        };
-        await using var connection = new DuckDBConnection(connectionString.ConnectionString);
+        await using var connection = CreateConnection(parquetPath);
 
         await connection.OpenAsync(
             cancellationToken
@@ -296,6 +299,114 @@ public sealed class DuckDbCsvImporter
             rowCount,
             columnCount
         );
+    }
+
+    private async Task<int?> TryAssessQualityAsync(
+        string parquetPath,
+        int rowCount,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (rowCount == 0)
+        {
+            return 0;
+        }
+
+        using var timeout = new CancellationTokenSource(QualityAssessmentTimeout, _timeProvider);
+        using var assessment = CancellationTokenSource.CreateLinkedTokenSource(
+            timeout.Token,
+            cancellationToken
+        );
+
+        try
+        {
+            var count = await AssessQualityAsync(parquetPath, rowCount, assessment.Token);
+            assessment.Token.ThrowIfCancellationRequested();
+
+            return count;
+        }
+        catch (Exception exception) when (exception is DuckDBException or IOException
+            || exception is OperationCanceledException && timeout.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _logger.LogWarning(
+                "Dataset quality assessment did not finish. TimedOut {TimedOut}. ErrorType {ErrorType}.",
+                timeout.IsCancellationRequested,
+                exception.GetType().Name
+            );
+
+            return null;
+        }
+    }
+
+    private async Task<int> AssessQualityAsync(
+        string parquetPath,
+        int rowCount,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var connection = CreateConnection(parquetPath);
+        await connection.OpenAsync(cancellationToken);
+
+        await using var command = connection.CreateCommand();
+        using var registration = cancellationToken.Register(
+            static state => ((DuckDBCommand)state!).Cancel(),
+            command
+        );
+        cancellationToken.ThrowIfCancellationRequested();
+
+        command.Parameters.Add(new DuckDBParameter("parquetPath", parquetPath));
+
+        // DuckDB writes null counts per column chunk. Missing statistics require reading the data.
+        command.CommandText = """
+            SELECT CASE WHEN count(*) > 0 AND count(stats_null_count) = count(*)
+                THEN count(DISTINCT column_id) FILTER (WHERE stats_null_count > 0)
+                END
+            FROM parquet_metadata($parquetPath);
+            """;
+
+        var count = await command.ExecuteScalarAsync(cancellationToken);
+        if (count is long issueCount)
+        {
+            return checked((int)issueCount);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        command.CommandText = """
+            SELECT count(COLUMNS(*))
+            FROM read_parquet($parquetPath);
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+
+        var missingColumns = 0;
+        for (var index = 0; index < reader.FieldCount; index++)
+        {
+            if (reader.GetInt64(index) < rowCount)
+            {
+                missingColumns++;
+            }
+        }
+
+        return missingColumns;
+    }
+
+    private DuckDBConnection CreateConnection(string parquetPath)
+    {
+        var connectionString = new DuckDBConnectionStringBuilder
+        {
+            DataSource = DuckDBConnectionStringBuilder.InMemoryDataSource,
+            ["threads"] = _options.DuckDbThreads,
+            ["memory_limit"] = $"{_options.DuckDbMemoryLimitMb}MiB",
+            ["max_temp_directory_size"] = $"{_options.DuckDbMaxTempDirectorySizeMb}MiB",
+            ["temp_directory"] = Path.Combine(Path.GetDirectoryName(parquetPath)!, "spill"),
+            ["preserve_insertion_order"] = true
+        };
+
+        return new DuckDBConnection(connectionString.ConnectionString);
     }
 
     private async Task SaveParquetAsync(

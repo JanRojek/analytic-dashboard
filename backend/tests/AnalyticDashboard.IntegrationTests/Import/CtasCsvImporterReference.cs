@@ -57,7 +57,8 @@ internal sealed class CtasCsvImporterReference
             return new DuckDbCsvImportResult(
                 resultStorageKey,
                 result.RowCount,
-                result.ColumnCount
+                result.ColumnCount,
+                QualityIssueCount: null
             );
         }
         finally

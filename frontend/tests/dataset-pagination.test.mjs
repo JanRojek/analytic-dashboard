@@ -75,6 +75,7 @@ test("demo pages are disjoint, deterministic, and selected details remain availa
       datasetType: "Original",
       status: "Ready",
       latestImportStatus: null,
+      qualityIssueCount: 1,
     });
     await assert.rejects(
       demoAdapter.getDataset("missing-dataset"),
@@ -148,13 +149,14 @@ test("API requests one dataset page and preserves server normalization and off-p
         page: 99,
         pageSize: 101,
         statuses: ["Ready", "Pending", "Ready"],
-        sort: "MostRows",
+        quality: ["NoIssues", "HasIssues"],
+        sort: "MostIssues",
       }),
       page,
     );
     assert.deepEqual(await apiAdapter.getDataset(selected.id), selected);
     assert.deepEqual(calls, [
-      "/api/datasets?page=99&pageSize=25&status=Pending&status=Ready&sort=MostRows",
+      "/api/datasets?page=99&pageSize=25&status=Pending&status=Ready&quality=HasIssues&quality=NoIssues&sort=MostIssues",
       "/api/datasets/off-page",
     ]);
   } finally {
@@ -212,6 +214,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
     search: "",
     readyOnly: false,
     statuses: [],
+    quality: [],
     sort: "Newest",
   });
   assert.deepEqual(
@@ -221,6 +224,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
       search: "  Łódź  ",
       readyOnly: true,
       statuses: ["Ready", "Pending", "Ready"],
+      quality: ["NoIssues", "HasIssues", "NoIssues"],
       sort: "MostRows",
     }),
     {
@@ -229,6 +233,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
       search: "Łódź",
       readyOnly: true,
       statuses: ["Pending", "Ready"],
+      quality: ["HasIssues", "NoIssues"],
       sort: "MostRows",
     },
   );
@@ -314,6 +319,50 @@ test("demo applies combined Unicode search and readiness before counting and pag
       (await demoAdapter.listDatasets({ search: "missing%_" })).totalCount,
       0,
     );
+  });
+});
+
+test("demo counts missing columns and filters and sorts quality before paging", async () => {
+  await withDatasets(4, async (state) => {
+    for (const item of state.datasets) {
+      item.columns = ["Product", "Amount"];
+      item.rows = [
+        { Product: "A", Amount: "1" },
+        { Product: "B", Amount: "2" },
+      ];
+    }
+
+    state.datasets[0].rows = [
+      { Product: "A", Amount: null },
+      { Product: "B", Amount: null },
+    ];
+    state.datasets[2].rows = [
+      { Product: null, Amount: null },
+      { Product: null, Amount: null },
+    ];
+    state.datasets[3].dataset.currentVersion = null;
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+
+    const page = await demoAdapter.listDatasets({
+      page: 2,
+      pageSize: 1,
+      quality: ["HasIssues", "NoIssues"],
+      sort: "MostIssues",
+    });
+    assert.equal(page.totalCount, 3);
+    assert.deepEqual(
+      page.items.map(({ id, qualityIssueCount }) => [id, qualityIssueCount]),
+      [["dataset-000", 1]],
+    );
+    const clean = await demoAdapter.listDatasets({ quality: ["NoIssues"] });
+    assert.deepEqual(
+      clean.items.map(({ id, qualityIssueCount }) => [id, qualityIssueCount]),
+      [["dataset-001", 0]],
+    );
+    const notAssessed = await demoAdapter.listDatasets({
+      quality: ["NotAssessed"],
+    });
+    assert.equal(notAssessed.totalCount, 0);
   });
 });
 

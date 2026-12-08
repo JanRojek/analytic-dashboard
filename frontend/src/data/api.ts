@@ -198,7 +198,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
 
   return {
     listDatasets(params) {
-      const { page, pageSize, search, readyOnly, statuses, sort } =
+      const { page, pageSize, search, readyOnly, statuses, sort, quality } =
         normalizeDatasetListParams(params);
       const query = new URLSearchParams({
         page: String(page),
@@ -207,6 +207,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       if (search) query.set("search", search);
       if (readyOnly) query.set("readyOnly", "true");
       for (const status of statuses) query.append("status", status);
+      for (const filter of quality) query.append("quality", filter);
       if (sort !== "Newest") query.set("sort", sort);
       return send<PagedResult<DatasetListItem>>(`/datasets?${query}`);
     },

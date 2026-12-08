@@ -27,20 +27,39 @@ export const demoAdapter: DataAdapter = {
     const normalized = normalizeDatasetListParams(params);
     const term = normalized.search.toLowerCase();
     const datasets = state.datasets
-      .map(({ dataset, datasetType }): DatasetListItem => ({
+      .filter(
+        ({ dataset }) =>
+          (!normalized.readyOnly || dataset.currentVersion !== null) &&
+          (!normalized.statuses.length ||
+            normalized.statuses.includes(
+              dataset.currentVersion ? "Ready" : "Unknown",
+            )) &&
+          dataset.name.toLowerCase().includes(term),
+      )
+      .map(({ dataset, datasetType, columns, rows }): DatasetListItem => ({
         ...dataset,
         sourceFormat: "CSV",
         datasetType: datasetType ?? "Original",
         status: dataset.currentVersion ? "Ready" : "Unknown",
         latestImportStatus: null,
+        qualityIssueCount: dataset.currentVersion
+          ? columns.filter((column) => rows.some((row) => row[column] === null))
+              .length
+          : null,
       }))
-      .filter(
-        (dataset) =>
-          (!normalized.readyOnly || dataset.status === "Ready") &&
-          (!normalized.statuses.length ||
-            normalized.statuses.includes(dataset.status)) &&
-          dataset.name.toLowerCase().includes(term),
-      )
+      .filter((dataset) => {
+        if (!normalized.quality.length) return true;
+        if (dataset.status !== "Ready") return false;
+
+        const issueCount = dataset.qualityIssueCount;
+        return normalized.quality.includes(
+          issueCount === null
+            ? "NotAssessed"
+            : issueCount === 0
+              ? "NoIssues"
+              : "HasIssues",
+        );
+      })
       .sort((a, b) => {
         const tie = a.id.localeCompare(b.id);
         switch (normalized.sort) {
@@ -63,6 +82,10 @@ export const demoAdapter: DataAdapter = {
                 : aRows - bRows) || tie
             );
           }
+          case "MostIssues":
+            return (
+              (b.qualityIssueCount ?? -1) - (a.qualityIssueCount ?? -1) || tie
+            );
           case "Newest":
             return b.createdAtUtc.localeCompare(a.createdAtUtc) || tie;
         }

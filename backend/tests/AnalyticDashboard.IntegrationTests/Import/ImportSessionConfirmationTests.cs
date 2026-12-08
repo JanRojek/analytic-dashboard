@@ -243,6 +243,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal("source.csv", version.OriginalFileName);
             Assert.Equal(2, version.RowCount);
             Assert.Equal(3, version.ColumnCount);
+            Assert.Equal(0, version.QualityIssueCount);
             Assert.Equal(DatasetVersionStatus.Ready, version.Status);
 
             Assert.True(await storage.ExistsAsync(session.SourceStorageKey, CancellationToken));

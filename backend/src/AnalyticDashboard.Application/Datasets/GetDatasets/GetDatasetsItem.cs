@@ -16,6 +16,7 @@ public sealed record GetDatasetsItem(
         int VersionNumber,
         string OriginalFileName,
         int RowCount,
-        int ColumnCount
+        int ColumnCount,
+        int? QualityIssueCount
     );
 }

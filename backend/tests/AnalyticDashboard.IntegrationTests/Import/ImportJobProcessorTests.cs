@@ -55,8 +55,12 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         return request;
     }
 
-    [Fact]
-    public async Task ProcessNextAsync_ShouldCompletePendingImportAndPublishDatasetVersion()
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, null)]
+    public async Task ProcessNextAsync_ShouldPublishDatasetVersionEvenIfQualityAssessmentTimesOut(
+        bool assessmentTimesOut,
+        int? expectedIssueCount)
     {
         var userId = Guid.NewGuid();
 
@@ -104,9 +108,9 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
                 .GetRequiredService<IFileStorage>();
 
             var csv = """
-                Name,Amount,Country
-                Alice,10,Poland
-                Bob,20,Germany
+                Name,"Am""ount",Country
+                Alice,,Poland
+                Bob,,
                 Charlie,30,Poland
                 """;
 
@@ -127,8 +131,16 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             await using (var scope =
                 _fixture.Services.CreateAsyncScope())
             {
-                var processor = scope.ServiceProvider
-                    .GetRequiredService<ImportJobProcessor>();
+                var services = scope.ServiceProvider;
+                var processor = assessmentTimesOut
+                    ? ActivatorUtilities.CreateInstance<ImportJobProcessor>(
+                        services,
+                        ActivatorUtilities.CreateInstance<DuckDbCsvImporter>(
+                            services,
+                            new ExpiredAssessmentTimeProvider()
+                        )
+                    )
+                    : services.GetRequiredService<ImportJobProcessor>();
 
                 var processed =
                     await processor.ProcessNextAsync(
@@ -192,6 +204,8 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
                 3,
                 storedVersion.ColumnCount
             );
+
+            Assert.Equal(expectedIssueCount, storedVersion.QualityIssueCount);
 
             Assert.Equal(
                 ImportJobStatus.Completed,
@@ -265,6 +279,16 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             Assert.NotNull(result.CompletedAtUtc);
 
             Assert.Null(result.ErrorMessage);
+
+            using var rowsRequest = new HttpRequestMessage(HttpMethod.Get, $"/datasets/{dataset.Id}/rows");
+            rowsRequest.Headers.Add(TestAuthHandler.UserIdHeader, userId.ToString());
+
+            using var rowsResponse = await _fixture.Client.SendAsync(rowsRequest, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, rowsResponse.StatusCode);
+            var rows = await rowsResponse.Content.ReadFromJsonAsync<DatasetRowsResponse>(CancellationToken);
+            Assert.NotNull(rows);
+            Assert.Equal(3, rows.TotalRows);
+            Assert.Equal(2, rows.Items.Count(row => row["Am\"ount"] is null));
         }
         finally
         {
@@ -432,6 +456,26 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
                 $"datasets/{dataset.Id:N}",
                 CancellationToken
             );
+        }
+    }
+
+    private sealed class ExpiredAssessmentTimeProvider : TimeProvider
+    {
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
+        {
+            var timer = base.CreateTimer(
+                callback,
+                state,
+                Timeout.InfiniteTimeSpan,
+                Timeout.InfiniteTimeSpan
+            );
+            callback(state);
+
+            return timer;
         }
     }
 }
