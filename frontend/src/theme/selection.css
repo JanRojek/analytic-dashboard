@@ -1,0 +1,126 @@
+.aperture-select-chevron {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  color: inherit;
+}
+
+.mantine-Select-wrapper:not([data-disabled])
+  .aperture-select-chevron:not(:disabled) {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.aperture-popup {
+  border: 1px solid var(--line);
+  padding: var(--aperture-space-4);
+  background: var(--surface);
+}
+
+.aperture-popup-item {
+  min-block-size: 36px;
+  padding: var(--aperture-space-4) var(--aperture-space-8);
+  border-radius: 4px;
+  font-size: var(--mantine-font-size-md);
+}
+
+.aperture-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+}
+
+.aperture-select-option:where(:hover, [data-combobox-selected]):not(
+    [data-combobox-disabled]
+  ),
+.aperture-menu-item:where(:hover, :focus-visible, [data-menu-active]):not(
+    :disabled,
+    [data-disabled]
+  ) {
+  background: var(--soft-green);
+}
+
+.aperture-select-option[data-checked] {
+  background: var(--mantine-color-forest-1);
+  color: var(--mantine-color-forest-9);
+}
+
+.aperture-select-option[data-checked] > svg {
+  opacity: 1;
+}
+
+.aperture-select-option[data-combobox-selected]:not([data-combobox-disabled]) {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.aperture-select-group-label,
+.aperture-select-empty {
+  color: var(--muted);
+}
+
+.aperture-select-empty {
+  padding: var(--aperture-space-8);
+  font-size: var(--mantine-font-size-md);
+  text-align: start;
+}
+
+.aperture-menu-icon[data-position="left"] {
+  margin-inline-end: var(--aperture-space-8);
+}
+
+.aperture-choice-body {
+  align-items: center;
+}
+
+.aperture-choice-label {
+  display: flex;
+  align-items: center;
+  min-block-size: 36px;
+  padding-inline-start: var(--aperture-space-8);
+  font-size: var(--mantine-font-size-md);
+}
+
+.aperture-choice-indicator:not(:checked, :disabled, [data-indeterminate]) {
+  border-color: var(--mantine-color-ink-4);
+}
+
+.aperture-switch-track {
+  border: 1px solid var(--mantine-color-ink-4);
+}
+
+.aperture-switch-input:disabled + .aperture-switch-track {
+  border-color: var(--line);
+}
+
+.aperture-switch-input:not(:checked, :disabled) + .aperture-switch-track {
+  background: var(--mantine-color-ink-1);
+}
+
+.aperture-switch-input:checked:not(:disabled) + .aperture-switch-track {
+  border-color: var(--accent);
+}
+
+.aperture-choice-body:hover
+  .aperture-choice-indicator:not(
+    :checked,
+    :disabled,
+    [data-indeterminate],
+    .aperture-switch-track
+  ),
+.aperture-choice-body:hover
+  .aperture-switch-input:not(:checked, :disabled)
+  + .aperture-switch-track {
+  background: var(--soft-green);
+  border-color: var(--accent);
+}
+
+.aperture-choice-indicator:focus-visible,
+.aperture-switch-input:focus-visible + .aperture-switch-track {
+  border-color: var(--accent);
+  box-shadow: var(--aperture-input-focus);
+  outline: var(--aperture-forced-focus-outline, none);
+  outline-offset: 2px;
+}

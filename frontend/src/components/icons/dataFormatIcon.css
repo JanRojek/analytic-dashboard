@@ -1,0 +1,10 @@
+.aperture-data-format-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 6px;
+  background: var(--mantine-color-ink-1);
+  color: var(--mantine-color-forest-8);
+}

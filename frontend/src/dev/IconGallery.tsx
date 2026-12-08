@@ -4,12 +4,8 @@ import {
   ChartPie,
   CircleCheck,
   CircleX,
-  Compass,
   Database,
-  FileJson,
   FilePlus,
-  FileSpreadsheet,
-  FileText,
   Hash,
   Info,
   LayoutDashboard,
@@ -20,6 +16,7 @@ import {
 } from "lucide-react";
 import { useId, type ComponentType } from "react";
 
+import { dataFormatIcons } from "../components/icons/dataFormatIcons";
 import { controlSizes } from "../theme/controls";
 
 type IconExample = readonly [label: string, Symbol: ComponentType<LucideProps>];
@@ -30,7 +27,6 @@ const groups: { title: string; icons: readonly IconExample[] }[] = [
     icons: [
       ["Data", Database],
       ["Dashboards", LayoutDashboard],
-      ["Explore", Compass],
     ],
   },
   {
@@ -61,12 +57,7 @@ const groups: { title: string; icons: readonly IconExample[] }[] = [
   },
 ];
 
-const sources: readonly IconExample[] = [
-  ["CSV", FileText],
-  ["Excel", FileSpreadsheet],
-  ["JSON", FileJson],
-  ["PostgreSQL", Database],
-];
+const sources = Object.entries(dataFormatIcons);
 
 function SourceExamples() {
   const groupName = useId();
@@ -85,9 +76,9 @@ function SourceExamples() {
                 name={groupName}
                 value={label}
               />
-              <span className="pg-source-icon" data-control-size="L">
+              <span className="pg-source-icon">
                 <Symbol
-                  size="var(--pg-icon-size)"
+                  size={controlSizes.lg.icon}
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
@@ -105,7 +96,7 @@ function SourceExamples() {
             <li key={label}>
               <Symbol
                 className="pg-source-icon"
-                size="var(--pg-icon-size)"
+                size={controlSizes.md.icon}
                 strokeWidth={1.75}
                 aria-hidden="true"
               />

@@ -77,7 +77,6 @@ export function useDeleteDataset() {
         ["dataset-rows", cacheScope, datasetId],
         ["prepared-preview", cacheScope, datasetId],
         ["chart-data", cacheScope, datasetId],
-        ["exploration", cacheScope, datasetId],
       ];
 
       for (const queryKey of removedDatasetKeys) {

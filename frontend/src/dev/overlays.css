@@ -1,0 +1,44 @@
+.pg-dialog-group {
+  display: grid;
+  gap: var(--aperture-space-16);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pg-dialog-group legend {
+  margin-block-end: var(--aperture-space-16);
+  padding: 0;
+  font-weight: 600;
+}
+
+.pg-help-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--aperture-space-16);
+}
+
+.pg-tooltip-field-label {
+  display: flex;
+  align-items: center;
+  gap: var(--aperture-space-4);
+  margin-block-end: var(--aperture-space-4);
+  font-weight: 550;
+}
+
+.pg-tooltip-field-label label {
+  font-weight: inherit;
+  font-size: var(--mantine-font-size-md);
+}
+
+.pg-popover-filters {
+  display: grid;
+  gap: var(--aperture-space-8);
+}
+
+.pg-popover-filters button {
+  justify-self: end;
+}

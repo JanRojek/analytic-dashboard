@@ -43,9 +43,6 @@ const DataPage = lazy(async () => ({
 const DatasetPage = lazy(async () => ({
   default: (await import("./features/data/pages/DatasetPage")).DatasetPage,
 }));
-const ExplorePage = lazy(async () => ({
-  default: (await import("./features/analytics/pages/ExplorePage")).ExplorePage,
-}));
 const DashboardsPage = lazy(async () => ({
   default: (await import("./features/analytics/pages/DashboardsPage"))
     .DashboardsPage,
@@ -74,11 +71,12 @@ function ProtectedWorkspace() {
   if (restorationError)
     return (
       <div className="page-content">
-        <ErrorState error={restorationError} retry={retrySession} />
-        <p className="muted">
-          Your saved sign-in has been kept. Retry when the server is available,
-          or return to sign in to open the demo.
-        </p>
+        <ErrorState
+          error={restorationError}
+          title="Unable to verify your session"
+          description="The server is currently unavailable. Try again or return to sign in."
+          retry={retrySession}
+        />
         <Button variant="default" mt="lg" onClick={clearSession}>
           Back to sign in
         </Button>
@@ -173,7 +171,6 @@ function ApplicationRoutes() {
             <Route element={<AppLayout />}>
               <Route path="data" element={<DataPage />} />
               <Route path="data/:datasetId" element={<DatasetPage />} />
-              <Route path="explore" element={<ExplorePage />} />
               <Route path="dashboards" element={<DashboardsPage />} />
               <Route
                 path="dashboards/:dashboardId/edit"

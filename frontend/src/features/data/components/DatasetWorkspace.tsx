@@ -130,16 +130,6 @@ export function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                 ? `${dataset.data.currentVersion.originalFileName} · Imported ${date(dataset.data.createdAtUtc)}`
                 : `Imported ${date(dataset.data.createdAtUtc)}`
             }
-            actions={
-              <Button
-                component={Link}
-                to={`/explore?dataset=${datasetId}`}
-                disabled={!dataset.data.currentVersion}
-                leftSection={<Icon name="chart" size={17} />}
-              >
-                Build a visualization
-              </Button>
-            }
           />
           {!dataset.data.currentVersion ? (
             <div className="dataset-pending">

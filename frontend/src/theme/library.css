@@ -1,0 +1,230 @@
+.aperture-library-heading,
+.aperture-library-toolbar,
+.aperture-library-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--aperture-space-12);
+}
+
+.aperture-library-panel {
+  display: grid;
+  gap: var(--aperture-space-16);
+  padding-block-start: var(--aperture-space-16);
+}
+
+.aperture-library-toolbar > :first-child {
+  flex: 1 1 220px;
+  max-inline-size: 340px;
+}
+
+.aperture-library-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--aperture-space-8);
+}
+
+.aperture-library-tabs .mantine-Tabs-list::before {
+  border-color: var(--line);
+}
+
+.aperture-library-tabs .mantine-Tabs-tab {
+  min-block-size: var(--aperture-control-height-md);
+  color: var(--muted);
+}
+
+.aperture-library-tabs .mantine-Tabs-tab:hover {
+  background: var(--paper);
+  border-color: transparent;
+}
+
+.aperture-library-tabs .mantine-Tabs-tab[data-active] {
+  border-color: var(--accent);
+  background: transparent;
+  color: var(--mantine-color-forest-9);
+  font-weight: 600;
+}
+
+.aperture-library-segmented {
+  border: 1px solid var(--line);
+  background: var(--mantine-color-ink-0);
+}
+
+.aperture-library-segmented .mantine-SegmentedControl-indicator {
+  background: var(--soft-green);
+  box-shadow: none;
+}
+
+.aperture-library-segmented .mantine-SegmentedControl-label[data-active] {
+  color: var(--mantine-color-forest-9);
+}
+
+.aperture-table-frame {
+  --aperture-table-neutral: #f0f1ed;
+
+  position: relative;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.aperture-table-frame:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.aperture-table-frame:has(> .aperture-resource-table) {
+  border-color: #dddfd9;
+}
+
+.aperture-resource-table {
+  min-inline-size: 540px;
+  color: var(--ink);
+  font-size: 14px;
+  --table-border-color: #e5e7e1;
+  --table-highlight-on-hover-color: var(--paper);
+}
+
+.aperture-resource-table thead {
+  background: var(--aperture-table-neutral);
+  color: var(--mantine-color-ink-6);
+}
+
+.aperture-resource-table :is(th, td) {
+  padding: var(--aperture-space-8) var(--aperture-space-16);
+}
+
+.aperture-resource-table tbody {
+  background: var(--surface);
+}
+
+.aperture-resource-table tbody tr {
+  block-size: 64px;
+}
+
+.aperture-resource-table :is(th, td)[data-numeric] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.aperture-resource-table :is(th, td):last-child {
+  inline-size: 1%;
+  text-align: end;
+}
+
+.aperture-dataset-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--aperture-space-12);
+  text-align: start;
+}
+
+.aperture-dataset-identity strong {
+  font-weight: 600;
+}
+
+.aperture-dataset-identity p {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.aperture-resource-table .aperture-data-format-icon {
+  background: #edf0e9;
+  color: var(--accent);
+}
+
+.aperture-resource-table .aperture-dataset-identity strong {
+  color: #24382d;
+}
+
+.aperture-resource-table .aperture-dataset-identity .muted {
+  color: #687563;
+}
+
+.aperture-library-pages .mantine-Pagination-control {
+  border-color: var(--line);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.aperture-library-pages .mantine-Pagination-control[data-active] {
+  border-color: var(--mantine-color-forest-2);
+  background: var(--soft-green);
+  color: var(--mantine-color-forest-9);
+  font-weight: 600;
+}
+
+.aperture-library-pages .mantine-Pagination-control:disabled {
+  color: var(--mantine-color-ink-3);
+}
+
+@media (max-width: 650px) {
+  .aperture-library-toolbar > :first-child {
+    max-inline-size: none;
+  }
+
+  .aperture-library-filters {
+    inline-size: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+  }
+}
+
+.aperture-analytical-scroll {
+  max-block-size: 322px;
+}
+
+.aperture-analytical-table {
+  min-inline-size: 760px;
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+  --table-border-color: #d6dcd3;
+  --table-sticky-header-offset: 0px;
+}
+
+.aperture-analytical-table thead {
+  z-index: 1;
+}
+
+.aperture-analytical-table thead th {
+  background-color: var(--aperture-sage-surface);
+}
+
+.aperture-analytical-table :is(th, td) {
+  block-size: 32px;
+  padding: 0 var(--aperture-space-8);
+}
+
+.aperture-analytical-table [data-row-number] {
+  inline-size: 44px;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.aperture-analytical-table tbody [data-row-number] {
+  background: var(--aperture-table-neutral);
+}
+
+.aperture-analytical-table [data-numeric] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.aperture-analytical-table [data-missing] {
+  background: #fcf2d9;
+  color: #80602d;
+}
+
+.aperture-column-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--aperture-space-4);
+}
+
+.aperture-analytical-table th[aria-sort] .aperture-column-heading {
+  color: var(--mantine-color-forest-9);
+}

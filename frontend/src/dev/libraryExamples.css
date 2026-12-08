@@ -1,0 +1,37 @@
+.pg-library-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: var(--aperture-space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pg-library-cards li {
+  display: grid;
+  gap: var(--aperture-space-8);
+  padding: var(--aperture-space-12);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.pg-library-cards li > :last-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pg-column-tool,
+.pg-analytical-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--aperture-space-12);
+}
+
+.pg-column-tool {
+  padding: var(--aperture-space-12);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+}

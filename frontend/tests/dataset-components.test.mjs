@@ -380,7 +380,6 @@ test("workspace navigation marks the section for library, detail, and editor rou
     ["/dashboards", "/dashboards", "/dashboards"],
     ["/dashboards/:dashboardId/edit", "/dashboards/board/edit", "/dashboards"],
     ["/dashboards/:dashboardId/view", "/dashboards/board/view", "/dashboards"],
-    ["/explore", "/explore", "/explore"],
   ];
   const client = queryClient();
   try {
@@ -398,9 +397,12 @@ test("workspace navigation marks the section for library, detail, and editor rou
             link.includes('href="' + active + '"'),
         ),
       );
-      for (const href of ["/data", "/explore", "/dashboards"]) {
-        assert.ok(markup.includes('href="' + href + '"'));
-      }
+      const navigation = markup.match(/<nav[^>]*>[^]*?<[/]nav>/)?.[0] ?? "";
+      const destinations = Array.from(
+        navigation.matchAll(/href="([^"]+)"/g),
+        (match) => match[1],
+      );
+      assert.deepEqual(destinations, ["/data", "/dashboards"]);
       assert.ok(!markup.includes('href="/projects'));
     }
   } finally {
@@ -488,7 +490,6 @@ test("delete dataset skips usage scans and invalidates dependent caches", async 
     queryKeys.datasets.rows(cacheScope, "source", 1, 24),
     queryKeys.datasets.preparedPreview(cacheScope, "source", []),
     queryKeys.analytics.chartData(cacheScope, "source", {}),
-    queryKeys.analytics.exploration(cacheScope, "source", "version", {}),
   ];
   try {
     render(h(Mutations), client, {

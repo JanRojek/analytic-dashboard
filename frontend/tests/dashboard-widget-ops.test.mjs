@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 
 import { appendChartToDashboard } from "../src/features/analytics/appendChartToDashboard.ts";
@@ -70,7 +70,10 @@ test("failed draft save does not retry blindly after a conflict", async () => {
   };
 
   await assert.rejects(
-    appendChartToDashboard(adapter, "board", input),
+    appendChartToDashboard(adapter, "board", input, {
+      widgetId: "draft-widget-id",
+      layout: { x: 0, y: 0, width: 6, height: 14 },
+    }),
     /revision conflict/,
   );
   assert.equal(writes, 1);

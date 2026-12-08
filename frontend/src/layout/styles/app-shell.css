@@ -27,7 +27,7 @@
   height: var(--workspace-topbar-height);
   padding-inline: 32px;
   border-bottom: 1px solid #d3ddd0;
-  background: #e8ede5;
+  background: var(--aperture-sage-surface);
 }
 
 .workspace-topbar > .brand > span {
@@ -123,7 +123,6 @@
   max-width: 1600px;
 }
 
-.app-shell .page-content-wide,
 .app-shell .dataset-page {
   max-width: none;
 }

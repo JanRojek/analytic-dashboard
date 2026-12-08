@@ -17,26 +17,6 @@ export function useChartData(
   });
 }
 
-export function useExplorationResults(
-  datasetId: string,
-  versionId: string | undefined,
-  config: QueryConfig,
-  enabled = true,
-) {
-  const { adapter, cacheScope } = useSession();
-
-  return useQuery({
-    queryKey: queryKeys.analytics.exploration(
-      cacheScope,
-      datasetId,
-      versionId,
-      config,
-    ),
-    queryFn: () => adapter.query(datasetId, config),
-    enabled,
-  });
-}
-
 export function useWidgetData(
   dashboardId: string | undefined,
   widgetId: string | undefined,

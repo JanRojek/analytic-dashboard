@@ -35,7 +35,7 @@ export function WorkspaceAccountMenu({
   }
 
   return (
-    <Menu position="bottom-end" shadow="md" width={240}>
+    <Menu position="bottom-end" width={240}>
       <Menu.Target>
         <button
           type="button"

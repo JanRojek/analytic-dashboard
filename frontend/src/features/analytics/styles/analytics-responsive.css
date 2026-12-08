@@ -48,19 +48,6 @@
   .canvas-chart .chart-legend li {
     margin: 7px 0;
   }
-
-  .explore-layout {
-    grid-template-columns: 225px minmax(0, 1fr);
-  }
-
-  .explore-controls {
-    padding: 22px 18px;
-  }
-
-  .explore-style {
-    padding: 22px;
-    gap: 20px;
-  }
 }
 
 @media (max-width: 980px) {
@@ -76,41 +63,12 @@
     grid-template-columns: minmax(390px, 1fr) 220px;
   }
 
-  .explore-style {
-    grid-template-columns: 1fr;
-  }
-
-  .chart-title-field .mantine-InputWrapper-label {
-    margin-bottom: 7px;
-  }
-
   .dashboard-card-grid {
     gap: 18px;
   }
 
   .dashboard-thumbnail {
     padding: 24px 18px 0;
-  }
-
-  .explore-result-toolbar {
-    padding: 24px 20px 10px;
-  }
-
-  .explore-result-toolbar h2 {
-    font-size: 15px;
-  }
-
-  .explore-chart-area {
-    padding: 20px 15px 10px;
-    min-height: 250px;
-  }
-
-  .explore-result-footer {
-    padding: 15px 20px;
-  }
-
-  .explore-result-footer > span:last-child {
-    display: none;
   }
 }
 
@@ -124,52 +82,6 @@
     width: 100%;
     margin-right: 0;
     justify-content: flex-end;
-  }
-
-  .explore-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .explore-controls {
-    border-right: 0;
-    border-bottom: 1px solid #e3e7df;
-  }
-
-  .explore-controls > .analytics-section-label:not(:first-child) {
-    margin-top: 24px;
-  }
-
-  .explore-controls .query-fields {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 15px;
-  }
-
-  .explore-controls .query-fields > :first-child {
-    grid-column: 1/-1;
-  }
-
-  .explore-controls .query-field-divider {
-    display: none;
-  }
-
-  .explore-controls > .analytics-note {
-    text-align: center;
-  }
-
-  .explore-result-toolbar {
-    flex-wrap: wrap;
-  }
-
-  .explore-next {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 20px;
-    gap: 18px;
-  }
-
-  .explore-style {
-    grid-template-columns: 1fr;
   }
 
   .dashboard-card-grid {

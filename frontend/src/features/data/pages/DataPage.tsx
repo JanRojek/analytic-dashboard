@@ -273,9 +273,7 @@ export function DataPage() {
                           className={`data-status ${dataset.currentVersion ? "" : "pending"}`}
                         >
                           <i />
-                          {dataset.currentVersion
-                            ? "Ready to explore"
-                            : "Not yet ready"}
+                          {dataset.currentVersion ? "Ready" : "Not yet ready"}
                         </span>
                       </td>
                       <td className="data-muted">
@@ -299,14 +297,6 @@ export function DataPage() {
                               leftSection={<Icon name="eye" size={16} />}
                             >
                               Inspect dataset
-                            </Menu.Item>
-                            <Menu.Item
-                              component={Link}
-                              to={`/explore?dataset=${dataset.id}`}
-                              disabled={!dataset.currentVersion}
-                              leftSection={<Icon name="chart" size={16} />}
-                            >
-                              Build a visualization
                             </Menu.Item>
                             <Menu.Divider />
                             <Menu.Item

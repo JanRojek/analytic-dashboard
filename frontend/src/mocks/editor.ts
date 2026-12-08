@@ -1,4 +1,4 @@
-import type { DataMode, QueryConfig, WidgetInput } from "../data/types";
+import type { DataMode, WidgetInput } from "../data/types";
 import {
   DASHBOARD_GRID_COLUMNS,
   DASHBOARD_GRID_LEGACY_COLUMNS,
@@ -15,11 +15,6 @@ export interface EditorDocument {
   gridLayout?: DashboardGridGeometry;
   gridColumns?: number;
   savedAt?: string;
-}
-export interface ExplorationDraft extends QueryConfig {
-  datasetId: string;
-  type: WidgetInput["type"];
-  title: string;
 }
 export function editorScope(mode: DataMode, userId: string) {
   return `aperture:v2:${mode}:${userId}`;
@@ -179,28 +174,4 @@ export function saveEditor(
 export function removeEditor(scope: string, dashboardId: string) {
   localStorage.removeItem(`${scope}:editor:${dashboardId}`);
   localStorage.removeItem(`${scope}:editor:${dashboardId}:draft`);
-}
-export function readExploration(scope: string): ExplorationDraft | null {
-  const value = readStored(`${scope}:exploration`);
-  if (
-    !isRecord(value) ||
-    ![
-      "datasetId",
-      "groupByColumn",
-      "measureColumn",
-      "aggregation",
-      "type",
-      "title",
-    ].every((field) => typeof value[field] === "string")
-  )
-    return null;
-  if (
-    !widgetTypes.has(value.type as string) ||
-    !aggregations.has(value.aggregation as string)
-  )
-    return null;
-  return value as unknown as ExplorationDraft;
-}
-export function saveExploration(scope: string, draft: ExplorationDraft) {
-  localStorage.setItem(`${scope}:exploration`, JSON.stringify(draft));
 }

@@ -9,11 +9,22 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { ChevronDown, Eye, EyeOff, Plus, Search, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Plus, Search, Trash2 } from "lucide-react";
 
+import { AnalyticalTableExamples } from "./AnalyticalTableExamples";
+import { ChoiceExamples } from "./ChoiceExamples";
+import { ContextHelpExamples } from "./ContextHelpExamples";
+import { DialogExamples } from "./DialogExamples";
+import { DropdownExamples } from "./DropdownExamples";
+import { FeedbackExamples } from "./FeedbackExamples";
 import { IconGallery } from "./IconGallery";
+import { LibraryExamples } from "./LibraryExamples";
+import { OperationExamples } from "./OperationExamples";
+import { ResourceStateExamples } from "./ResourceStateExamples";
 
 import "./playground.css";
+import "./overlays.css";
+import "./feedbackExamples.css";
 
 const controlSizes = [
   ["S", "sm"],
@@ -66,9 +77,6 @@ const fields = [
         size={size}
         placeholder="Choose a format"
         data={["CSV", "Excel", "JSON"]}
-        rightSection={<ChevronDown size={iconSize} strokeWidth={1.75} />}
-        rightSectionPointerEvents="none"
-        rightSectionWidth="var(--aperture-control-section-width)"
       />
     ),
   ],
@@ -274,7 +282,16 @@ export default function ComponentPlayground() {
       <h1>Component Playground</h1>
       <Buttons />
       <Inputs />
+      <DropdownExamples />
+      <ChoiceExamples />
+      <DialogExamples />
+      <ContextHelpExamples />
       <IconGallery />
+      <LibraryExamples />
+      <AnalyticalTableExamples />
+      <FeedbackExamples />
+      <OperationExamples />
+      <ResourceStateExamples />
     </div>
   );
 }

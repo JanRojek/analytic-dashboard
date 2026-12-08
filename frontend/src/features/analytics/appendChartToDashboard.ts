@@ -6,8 +6,6 @@
   WidgetLayout,
 } from "../../data/types.ts";
 
-import { nextWidgetLayout } from "./widgetPlacement.ts";
-
 function toWidgetUpdate(widget: Widget): DashboardWidgetUpdate {
   return {
     widgetId: widget.id,
@@ -25,16 +23,16 @@ export async function appendChartToDashboard(
   adapter: DataAdapter,
   dashboardId: string,
   input: WidgetInput,
-  options: { widgetId?: string; layout?: WidgetLayout } = {},
+  options: { widgetId: string; layout: WidgetLayout },
 ) {
   const snapshot = await adapter.getDashboardEditorState(dashboardId);
 
   const updates: DashboardWidgetUpdate[] = [
     ...snapshot.widgets.map(toWidgetUpdate),
     {
-      widgetId: options.widgetId ?? crypto.randomUUID(),
+      widgetId: options.widgetId,
       ...input,
-      layout: options.layout ?? nextWidgetLayout(snapshot.widgets),
+      layout: options.layout,
     },
   ];
 

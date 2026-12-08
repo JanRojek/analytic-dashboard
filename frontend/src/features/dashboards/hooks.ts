@@ -5,7 +5,7 @@ import { queryKeys } from "../../data/queryKeys";
 import { normalizePagination } from "../../data/pagination";
 import type { DashboardWidgetUpdate, PaginationParams } from "../../data/types";
 
-export function useDashboards(params: PaginationParams = {}, enabled = true) {
+export function useDashboards(params: PaginationParams = {}) {
   const { adapter, cacheScope } = useSession();
   const pagination = normalizePagination(params);
 
@@ -16,17 +16,6 @@ export function useDashboards(params: PaginationParams = {}, enabled = true) {
       pagination.pageSize,
     ),
     queryFn: () => adapter.listDashboards(pagination),
-    enabled,
-  });
-}
-
-export function useDashboard(dashboardId: string, enabled = true) {
-  const { adapter, cacheScope } = useSession();
-
-  return useQuery({
-    queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
-    queryFn: () => adapter.getDashboard(dashboardId),
-    enabled: enabled && Boolean(dashboardId),
   });
 }
 

@@ -6,8 +6,6 @@ import {
   readEditor,
   saveEditor,
   removeEditor,
-  readExploration,
-  saveExploration,
 } from "../src/mocks/editor.ts";
 
 function resetStorage() {
@@ -121,28 +119,4 @@ test("storage failures are raised to the editor rather than reported as successf
     () => persistEditorDraft("scope", "dashboard", draft),
     /Storage full/,
   );
-});
-
-test("query drafts preserve configuration and reject malformed stored values", () => {
-  resetStorage();
-  const draft = {
-    datasetId: "dataset",
-    groupByColumn: "region",
-    measureColumn: "revenue",
-    aggregation: "Average",
-    type: "BarChart",
-    title: "Revenue by region",
-  };
-  saveExploration("scope", draft);
-  assert.deepEqual(readExploration("scope"), draft);
-  localStorage.setItem(
-    "scope:exploration",
-    JSON.stringify({ ...draft, aggregation: "Unknown" }),
-  );
-  assert.equal(readExploration("scope"), null);
-  localStorage.setItem(
-    "scope:exploration",
-    JSON.stringify({ ...draft, title: null }),
-  );
-  assert.equal(readExploration("scope"), null);
 });

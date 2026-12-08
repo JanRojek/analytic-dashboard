@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 
 import { appendChartToDashboard } from "../src/features/analytics/appendChartToDashboard.ts";
-import { nextWidgetLayout } from "../src/features/analytics/widgetPlacement.ts";
 
 const input = {
   datasetId: "new-source",
@@ -11,6 +10,11 @@ const input = {
   groupByColumn: "region",
   measureColumn: "revenue",
   aggregation: "Sum",
+};
+
+const placement = {
+  widgetId: "new-widget",
+  layout: { x: 6, y: 0, width: 6, height: 14 },
 };
 
 const detached = {
@@ -68,15 +72,20 @@ test("appends a chart without removing existing or detached widgets", async () =
       assert.equal(added.title, input.title);
       assert.equal(added.type, input.type);
       assert.equal(added.aggregation, input.aggregation);
-      assert.ok(added.widgetId);
+      assert.equal(added.widgetId, placement.widgetId);
       assert.notEqual(added.widgetId, detached.id);
-      assert.deepEqual(added.layout, nextWidgetLayout(widgets));
+      assert.deepEqual(added.layout, placement.layout);
 
       return { revision: 11 };
     },
   };
 
-  const result = await appendChartToDashboard(adapter, "board", input);
+  const result = await appendChartToDashboard(
+    adapter,
+    "board",
+    input,
+    placement,
+  );
 
   assert.deepEqual(result, { revision: 11 });
   assert.deepEqual(calls, ["GET", "PUT"]);
@@ -99,7 +108,7 @@ test("supports adding the first widget to an empty dashboard", async () => {
     },
   };
 
-  await appendChartToDashboard(adapter, "empty", input);
+  await appendChartToDashboard(adapter, "empty", input, placement);
 
   assert.equal(submittedWidgets.length, 1);
   assert.equal(submittedWidgets[0].datasetId, input.datasetId);
@@ -122,7 +131,7 @@ test("does not automatically overwrite a revision conflict", async () => {
   };
 
   await assert.rejects(
-    appendChartToDashboard(adapter, "board", input),
+    appendChartToDashboard(adapter, "board", input, placement),
     /revision conflict/,
   );
 
@@ -143,7 +152,7 @@ test("does not write anything when snapshot retrieval fails", async () => {
   };
 
   await assert.rejects(
-    appendChartToDashboard(adapter, "board", input),
+    appendChartToDashboard(adapter, "board", input, placement),
     /Dashboard unavailable/,
   );
 

@@ -52,12 +52,5 @@ export const queryKeys = {
   analytics: {
     chartData: (scope: string, datasetId: Id, config: unknown) =>
       ["chart-data", scope, datasetId, config] as const,
-
-    exploration: (
-      scope: string,
-      datasetId: Id,
-      versionId: Id,
-      config: unknown,
-    ) => ["exploration", scope, datasetId, versionId, config] as const,
   },
 } as const;

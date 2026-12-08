@@ -13,7 +13,7 @@ npm run dev
 
 Open [the frontend](http://127.0.0.1:5173). On the sign-in screen, choose **Explore the demo workspace**. No backend or account is required for this explicit demo.
 
-Open **Data** to browse the seeded datasets and **Dashboards** to open the seeded Retail overview. **Add data → Try it with sample data** supplies a real CSV. Continue through data quality, local preparation, Explore, and the dashboard editor/presentation.
+Open **Data** to browse the seeded datasets and **Dashboards** to open the seeded Retail overview. **Add data → Try it with sample data** supplies a real CSV. Continue through data quality, local preparation and the dashboard editor/presentation.
 
 ```sh
 npm run build
@@ -59,6 +59,6 @@ Run that command from the repository root with the existing backend prerequisite
 
 Demo data and changes persist in this browser. Preparation creates a copy of the full source dataset. Import preview accepts CSV with headers, up to **10 MB / 20,000 rows** in either mode. Dataset browsing shows ten preview rows; profile and demo calculations use all rows.
 
-In connected mode, dashboard edits are saved through the backend with revision checks. Exploration drafts and recovery snapshots are scoped to this browser, mode, and account. Presentation uses current widget records and dataset versions. Clearing site storage removes local drafts and demo data only.
+In connected mode, dashboard edits are saved through the backend with revision checks. Dashboard drafts and recovery snapshots are scoped to this browser, mode, and account. Presentation uses current widget records and dataset versions. Clearing site storage removes local drafts and demo data only.
 
 Read the [frontend concept](../docs/frontend-concept.md) and [frontend/backend gaps](../FRONTEND_BACKEND_GAPS.md) for product decisions and remaining integration boundaries.

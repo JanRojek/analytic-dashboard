@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@mantine/core/styles.css";
 import "./global.css";
 import "./theme/controls.css";
+import "./theme/selection.css";
 
 import "./features/data/styles/data-main.css";
 import "./features/data/styles/data-list.css";
@@ -21,7 +22,6 @@ import "./features/data/styles/data-responsive.css";
 import "./features/data/styles/data-panels.css";
 
 import "./features/analytics/styles/analytics-common.css";
-import "./features/analytics/styles/analytics-explore.css";
 import "./features/analytics/styles/analytics-charts.css";
 import "./features/analytics/styles/analytics-dashboards.css";
 import "./features/analytics/styles/analytics-workspace.css";
@@ -81,7 +81,6 @@ const theme = createTheme({
         header: { paddingBottom: 20 },
       },
     },
-    Menu: { defaultProps: { radius: 8 } },
   },
 });
 const queryClient = new QueryClient({

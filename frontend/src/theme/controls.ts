@@ -1,15 +1,22 @@
+import { createElement } from "react";
 import { createTheme } from "@mantine/core";
 import type {
   ActionIcon,
   Button,
+  Checkbox,
   Input,
+  Menu,
   NumberInput,
   PasswordInput,
+  Radio,
   Select,
+  Switch,
   Textarea,
   TextInput,
   Tooltip,
 } from "@mantine/core";
+
+import { SelectChevron } from "./SelectChevron";
 
 export const controlSizes = {
   sm: {
@@ -133,6 +140,24 @@ export const legacyControls = {
 
 const defaultProps = { size: "md" } as const;
 
+const selectChevronProps = {
+  rightSection: createElement(SelectChevron),
+  rightSectionPointerEvents: "none",
+  rightSectionWidth:
+    "var(--aperture-control-section-width, calc(var(--input-height) - 2px))",
+} as const;
+
+const popupProps = {
+  offset: 4,
+  radius: "var(--aperture-control-radius)",
+  shadow: "sm",
+} as const;
+
+const choiceClassNames = {
+  body: "aperture-choice-body",
+  label: "aperture-choice-label",
+};
+
 export const workspaceControlsTheme = createTheme({
   components: {
     Button: {
@@ -223,7 +248,24 @@ export const workspaceControlsTheme = createTheme({
       }),
     } satisfies Parameters<typeof NumberInput.extend>[0],
     Select: {
-      defaultProps,
+      defaultProps: {
+        ...defaultProps,
+        ...selectChevronProps,
+        checkIconPosition: "right",
+        comboboxProps: {
+          ...popupProps,
+          dropdownPadding: "var(--aperture-space-4)",
+        },
+        maxDropdownHeight: "calc(280px - 2 * (var(--aperture-space-4) + 1px))",
+        nothingFoundMessage: "No matching options",
+        scrollAreaProps: { type: "auto" },
+      },
+      classNames: {
+        dropdown: "aperture-popup",
+        option: "aperture-popup-item aperture-select-option",
+        groupLabel: "aperture-select-group-label",
+        empty: "aperture-select-empty",
+      },
       styles: (_, { size }) => {
         const control = controlSize(size);
         return control
@@ -252,6 +294,47 @@ export const workspaceControlsTheme = createTheme({
           : legacyPasswordInput;
       },
     } satisfies Parameters<typeof PasswordInput.extend>[0],
+    Menu: {
+      defaultProps: popupProps,
+      classNames: {
+        dropdown: "aperture-popup",
+        item: "aperture-popup-item aperture-menu-item",
+        itemSection: "aperture-menu-icon",
+      },
+    } satisfies Parameters<typeof Menu.extend>[0],
+    Checkbox: {
+      classNames: { ...choiceClassNames, input: "aperture-choice-indicator" },
+      vars: () => ({
+        root: {
+          "--checkbox-size": "18px",
+          "--checkbox-radius": "4px",
+          "--checkbox-color": "var(--accent)",
+        },
+      }),
+    } satisfies Parameters<typeof Checkbox.extend>[0],
+    Radio: {
+      classNames: { ...choiceClassNames, radio: "aperture-choice-indicator" },
+      vars: () => ({
+        root: { "--radio-size": "18px", "--radio-color": "var(--accent)" },
+      }),
+    } satisfies Parameters<typeof Radio.extend>[0],
+    Switch: {
+      defaultProps: { withThumbIndicator: false },
+      classNames: {
+        ...choiceClassNames,
+        input: "aperture-switch-input",
+        track: "aperture-choice-indicator aperture-switch-track",
+      },
+      vars: () => ({
+        root: {
+          "--switch-width": "36px",
+          "--switch-height": "20px",
+          "--switch-thumb-size": "14px",
+          "--switch-track-label-padding": "2px",
+          "--switch-color": "var(--accent)",
+        },
+      }),
+    } satisfies Parameters<typeof Switch.extend>[0],
     Tooltip: {
       defaultProps: { events: { hover: true, focus: true, touch: false } },
     } satisfies Parameters<typeof Tooltip.extend>[0],

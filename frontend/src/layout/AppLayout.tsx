@@ -12,7 +12,6 @@ import "./styles/app-shell.css";
 const sections = [
   { path: "/data", label: "Data" },
   { path: "/dashboards", label: "Dashboards" },
-  { path: "/explore", label: "Explore" },
 ];
 
 export type RegisterNavigationGuard = (guard: () => boolean) => () => void;

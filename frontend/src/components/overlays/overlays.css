@@ -1,0 +1,119 @@
+.aperture-dialog-content {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 90dvh;
+  overflow: hidden;
+  box-shadow: var(--mantine-shadow-sm);
+  background: var(--surface);
+}
+
+.aperture-dialog-title {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  margin-inline-end: var(--aperture-space-8);
+  align-items: center;
+  gap: var(--aperture-space-16);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.aperture-dialog-title-text {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.aperture-dialog-close {
+  flex: none;
+}
+
+.aperture-dialog-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  block-size: 40px;
+  border-radius: 8px;
+  color: var(--mantine-color-forest-9);
+  background: var(--soft-green);
+}
+
+.aperture-dialog-icon[data-tone="information"] {
+  color: var(--mantine-color-blue-8);
+  background: var(--mantine-color-blue-0);
+}
+
+.aperture-dialog-icon[data-tone="warning"] {
+  color: var(--mantine-color-yellow-9);
+  background: var(--mantine-color-yellow-0);
+}
+
+.aperture-dialog-icon[data-tone="destructive"] {
+  color: var(--mantine-color-red-9);
+  background: var(--mantine-color-red-0);
+}
+
+.aperture-dialog-body,
+.aperture-dialog-form {
+  display: flex;
+  flex-direction: column;
+  flex: auto;
+  min-block-size: 0;
+}
+
+.aperture-dialog-body {
+  padding: 0;
+}
+
+.aperture-dialog-scroll {
+  display: grid;
+  gap: var(--aperture-space-16);
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--aperture-space-4) var(--aperture-space-24)
+    var(--aperture-space-24);
+}
+
+.aperture-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: none;
+  gap: var(--aperture-space-16);
+  padding: var(--aperture-space-24);
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.aperture-tooltip-pointer {
+  position: fixed;
+  inset: 0 auto auto 0;
+  inline-size: 1px;
+  block-size: 1px;
+  pointer-events: none;
+}
+
+.aperture-help-surface {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--mantine-shadow-sm);
+  font-size: var(--mantine-font-size-md);
+}
+
+.aperture-help-tooltip {
+  max-inline-size: min(280px, calc(100vw - 16px));
+  padding: var(--aperture-space-8) var(--aperture-space-12);
+  pointer-events: none;
+  white-space: normal;
+}
+
+.aperture-help-popover {
+  max-inline-size: min(320px, calc(100vw - 16px));
+  padding: var(--aperture-space-16);
+}
+
+.aperture-help-popover p {
+  margin-block-start: var(--aperture-space-8);
+}
