@@ -55,7 +55,9 @@ public sealed class GetDatasetByIdHandler
                         version.VersionNumber,
                         version.OriginalFileName,
                         rowCount,
-                        columnCount
+                        columnCount,
+                        version.SourceFileSizeBytes,
+                        version.ParquetFileSizeBytes
                     );
             }
         }
@@ -64,6 +66,7 @@ public sealed class GetDatasetByIdHandler
             dataset.Id,
             dataset.Name,
             dataset.CreatedAtUtc,
+            dataset.LastUpdatedAtUtc,
             currentVersion
         );
     }

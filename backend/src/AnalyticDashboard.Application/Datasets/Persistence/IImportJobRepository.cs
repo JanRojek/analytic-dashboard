@@ -10,19 +10,13 @@ public interface IImportJobRepository
 
     Task<ImportJobCompletionOutcome> CompleteAsync(
         ImportJobWorkItem workItem,
-        string storageKey,
-        int rowCount,
-        int columnCount,
-        int? qualityIssueCount,
+        ImportArtifact artifact,
         CancellationToken cancellationToken
     );
 
     Task<bool> IsCompletedAsync(
         ImportJobWorkItem workItem,
-        string storageKey,
-        int rowCount,
-        int columnCount,
-        int? qualityIssueCount,
+        ImportArtifact artifact,
         CancellationToken cancellationToken
     );
 

@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 
 using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.ValueObjects;
 
@@ -31,7 +32,7 @@ public sealed class DuckDbCsvImporter
         _timeProvider = timeProvider;
     }
 
-    public Task<DuckDbCsvImportResult> ImportAsync(
+    public Task<ImportArtifact> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
         CancellationToken cancellationToken)
@@ -39,7 +40,7 @@ public sealed class DuckDbCsvImporter
         return ImportAsync(sourceStorageKey, resultStorageDirectory, null, cancellationToken);
     }
 
-    public async Task<DuckDbCsvImportResult> ImportAsync(
+    public async Task<ImportArtifact> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
         CsvImportPlan? plan,
@@ -143,17 +144,20 @@ public sealed class DuckDbCsvImporter
                 cancellationToken
             );
 
+            var parquetFileSizeBytes = new FileInfo(tempParquetPath).Length;
+
             await SaveParquetAsync(
                 tempParquetPath,
                 resultStorageKey,
                 cancellationToken
             );
 
-            return new DuckDbCsvImportResult(
+            return new ImportArtifact(
                 resultStorageKey,
                 result.RowCount,
                 result.ColumnCount,
-                qualityIssueCount
+                qualityIssueCount,
+                parquetFileSizeBytes
             );
         }
         finally

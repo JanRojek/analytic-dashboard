@@ -45,10 +45,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
 
             var outcome = await repository.CompleteAsync(
                 workItem,
-                result.StorageKey,
-                result.RowCount,
-                result.ColumnCount,
-                result.QualityIssueCount,
+                result,
                 cancellationToken
             );
 
@@ -63,6 +60,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             Assert.Equal(result.RowCount, completed.RowCount);
             Assert.Equal(result.ColumnCount, completed.ColumnCount);
             Assert.Equal(0, completed.QualityIssueCount);
+            Assert.Equal(result.ParquetFileSizeBytes, completed.ParquetFileSizeBytes);
+            Assert.Equal(completed.CompletedAtUtc, completed.LastUpdatedAtUtc);
             Assert.Equal(seed.Version.Id, completed.CurrentVersionId);
             Assert.True(await ResultExistsAsync(result, cancellationToken));
 
@@ -70,10 +69,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.AlreadyCompleted,
                 await repository.CompleteAsync(
                     workItem,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 )
             );
@@ -81,19 +77,18 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.OwnershipLost,
                 await repository.CompleteAsync(
                     workItem,
-                    result.StorageKey,
-                    result.RowCount + 1,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result with { RowCount = result.RowCount + 1 },
                     cancellationToken
                 )
             );
             Assert.False(await repository.IsCompletedAsync(
                 workItem,
-                result.StorageKey,
-                result.RowCount,
-                result.ColumnCount,
-                qualityIssueCount: 1,
+                result with { QualityIssueCount = 1 },
+                cancellationToken
+            ));
+            Assert.False(await repository.IsCompletedAsync(
+                workItem,
+                result with { ParquetFileSizeBytes = result.ParquetFileSizeBytes + 1 },
                 cancellationToken
             ));
             Assert.False(await repository.TryFailAsync(workItem, "Late failure", cancellationToken));
@@ -138,10 +133,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     ImportJobCompletionOutcome.Completed,
                     await CreateRepository(newContext).CompleteAsync(
                         newAttempt,
-                        newResult.StorageKey,
-                        newResult.RowCount,
-                        newResult.ColumnCount,
-                        newResult.QualityIssueCount,
+                        newResult,
                         cancellationToken
                     )
                 );
@@ -154,10 +146,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.OwnershipLost,
                 await oldRepository.CompleteAsync(
                     oldAttempt,
-                    oldResult.StorageKey,
-                    oldResult.RowCount,
-                    oldResult.ColumnCount,
-                    qualityIssueCount: 2,
+                    oldResult with { QualityIssueCount = 2 },
                     cancellationToken
                 )
             );
@@ -168,10 +157,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             Assert.True(await ResultExistsAsync(newResult, cancellationToken));
             Assert.False(await oldRepository.IsCompletedAsync(
                 oldAttempt,
-                newResult.StorageKey,
-                newResult.RowCount,
-                newResult.ColumnCount,
-                newResult.QualityIssueCount,
+                newResult,
                 cancellationToken
             ));
         }
@@ -212,10 +198,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             {
                 await Assert.ThrowsAsync<IOException>(() => repository.CompleteAsync(
                     workItem,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 ));
             }
@@ -226,10 +209,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             Assert.True(await ResultExistsAsync(result, cancellationToken));
             Assert.False(await repository.IsCompletedAsync(
                 workItem,
-                result.StorageKey,
-                result.RowCount,
-                result.ColumnCount,
-                result.QualityIssueCount,
+                result,
                 cancellationToken
             ));
         }
@@ -457,10 +437,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                     ImportJobCompletionOutcome.Completed,
                     await CreateRepository(newContext).CompleteAsync(
                         newer,
-                        result.StorageKey,
-                        result.RowCount,
-                        result.ColumnCount,
-                        result.QualityIssueCount,
+                        result,
                         cancellationToken
                     )
                 );
@@ -512,10 +489,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             var deletePid = ((NpgsqlConnection)deletingContext.Database.GetDbConnection()).ProcessID;
             var finalizing = repository.CompleteAsync(
                 attempt,
-                result.StorageKey,
-                result.RowCount,
-                result.ColumnCount,
-                result.QualityIssueCount,
+                result,
                 cancellationToken
             );
 
@@ -551,10 +525,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.OwnershipLost,
                 await repository.CompleteAsync(
                     attempt,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 )
             );
@@ -604,10 +575,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
 
                 var completing = repository.CompleteAsync(
                     attempt,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 );
                 try
@@ -628,10 +596,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             {
                 var completing = repository.CompleteAsync(
                     attempt,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 );
                 Task<int>? changingToken = null;
@@ -698,10 +663,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.Completed,
                 await repository.CompleteAsync(
                     first,
-                    firstResult.StorageKey,
-                    firstResult.RowCount,
-                    firstResult.ColumnCount,
-                    firstResult.QualityIssueCount,
+                    firstResult,
                     cancellationToken
                 )
             );
@@ -732,10 +694,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.Completed,
                 await repository.CompleteAsync(
                     second,
-                    secondResult.StorageKey,
-                    secondResult.RowCount,
-                    secondResult.ColumnCount,
-                    secondResult.QualityIssueCount,
+                    secondResult,
                     cancellationToken
                 )
             );
@@ -747,10 +706,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.AlreadyCompleted,
                 await repository.CompleteAsync(
                     first,
-                    firstResult.StorageKey,
-                    firstResult.RowCount,
-                    firstResult.ColumnCount,
-                    firstResult.QualityIssueCount,
+                    firstResult,
                     cancellationToken
                 )
             );
@@ -758,18 +714,12 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             AssertStateEqual(before, await ReadStateAsync(seed, cancellationToken));
             Assert.True(await repository.IsCompletedAsync(
                 first,
-                firstResult.StorageKey,
-                firstResult.RowCount,
-                firstResult.ColumnCount,
-                firstResult.QualityIssueCount,
+                firstResult,
                 cancellationToken
             ));
             Assert.False(await repository.IsCompletedAsync(
                 first,
-                secondResult.StorageKey,
-                firstResult.RowCount,
-                firstResult.ColumnCount,
-                firstResult.QualityIssueCount,
+                firstResult with { StorageKey = secondResult.StorageKey },
                 cancellationToken
             ));
             Assert.True(await ResultExistsAsync(firstResult, cancellationToken));
@@ -784,7 +734,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
     private static async Task<bool> FinalizeAttemptAsync(
         ImportJobRepository repository,
         ImportJobWorkItem attempt,
-        DuckDbCsvImportResult result,
+        ImportArtifact result,
         bool failImport,
         CancellationToken cancellationToken)
     {
@@ -799,10 +749,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
 
         return await repository.CompleteAsync(
             attempt,
-            result.StorageKey,
-            result.RowCount,
-            result.ColumnCount,
-            result.QualityIssueCount,
+            result,
             cancellationToken
         ) == ImportJobCompletionOutcome.Completed;
     }
@@ -861,6 +808,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         Assert.Equal(expected.RowCount, actual.RowCount);
         Assert.Equal(expected.ColumnCount, actual.ColumnCount);
         Assert.Equal(expected.QualityIssueCount, actual.QualityIssueCount);
+        Assert.Equal(expected.ParquetFileSizeBytes, actual.ParquetFileSizeBytes);
+        Assert.Equal(expected.LastUpdatedAtUtc, actual.LastUpdatedAtUtc);
         Assert.Equal(expected.CurrentVersionId, actual.CurrentVersionId);
     }
 
@@ -936,7 +885,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         );
     }
 
-    private async Task<DuckDbCsvImportResult> CreateResultAsync(
+    private async Task<ImportArtifact> CreateResultAsync(
         Seed seed,
         CancellationToken cancellationToken)
     {
@@ -950,7 +899,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
     }
 
     private async Task<bool> ResultExistsAsync(
-        DuckDbCsvImportResult result,
+        ImportArtifact result,
         CancellationToken cancellationToken)
     {
         using var scope = _fixture.Services.CreateScope();
@@ -986,6 +935,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             version.RowCount,
             version.ColumnCount,
             version.QualityIssueCount,
+            version.ParquetFileSizeBytes,
+            dataset.LastUpdatedAtUtc,
             dataset.CurrentVersionId
         );
     }
@@ -1057,6 +1008,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         int? RowCount,
         int? ColumnCount,
         int? QualityIssueCount,
+        long? ParquetFileSizeBytes,
+        DateTime? LastUpdatedAtUtc,
         Guid? CurrentVersionId
     );
 

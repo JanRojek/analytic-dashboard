@@ -119,7 +119,48 @@ export const demoAdapter: DataAdapter = {
     };
   },
   async getDataset(d) {
-    return requireDataset(readDemoState(), d).dataset;
+    const { dataset, lastUpdatedAtUtc, sourceFileSizeBytes } = requireDataset(
+      readDemoState(),
+      d,
+    );
+
+    return {
+      ...dataset,
+      lastUpdatedAtUtc: lastUpdatedAtUtc ?? null,
+      currentVersion: dataset.currentVersion
+        ? {
+            ...dataset.currentVersion,
+            sourceFileSizeBytes: sourceFileSizeBytes ?? null,
+            parquetFileSizeBytes: null,
+          }
+        : null,
+    };
+  },
+  async renameDataset(d, name) {
+    const normalized = normalizedName(name, 200);
+    if (normalized.includes("\0"))
+      throw new Error("Dataset name cannot contain a null character.");
+
+    mutateDemoState((state) => {
+      const item = requireDataset(state, d);
+      if (item.dataset.name === normalized) return;
+
+      item.dataset.name = normalized;
+      item.lastUpdatedAtUtc = now();
+    });
+  },
+  async getDatasetUsage(d) {
+    const state = readDemoState();
+    requireDataset(state, d);
+    const dashboardIds = new Set(
+      state.widgets
+        .filter((widget) => widget.datasetId === d)
+        .map((widget) => widget.dashboardId),
+    );
+    return state.dashboards
+      .filter((dashboard) => dashboardIds.has(dashboard.id))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .map(({ id, name }) => ({ id, name }));
   },
   async getImportStatus(d) {
     requireDataset(readDemoState(), d);
@@ -172,7 +213,13 @@ export const demoAdapter: DataAdapter = {
           columnCount: columns.length,
         },
       };
-      state.datasets.unshift({ dataset, columns, rows });
+      state.datasets.unshift({
+        dataset,
+        columns,
+        rows,
+        lastUpdatedAtUtc: dataset.createdAtUtc,
+        sourceFileSizeBytes: file.size,
+      });
       return { datasetId: dataset.id };
     });
   },

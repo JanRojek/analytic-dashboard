@@ -1,5 +1,6 @@
 using AnalyticDashboard.Application.Common.Pagination;
 using AnalyticDashboard.Application.Datasets.GetDatasets;
+using AnalyticDashboard.Application.Datasets.GetDatasetUsage;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
@@ -171,6 +172,38 @@ public sealed class DatasetRepository : IDatasetRepository
                 && dataset.OwnerId == ownerId
             )
             .AsNoTracking()
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<Dataset?> GetTrackedByIdAndOwnerAsync(
+        Guid datasetId,
+        Guid ownerId,
+        CancellationToken cancellationToken)
+    {
+        return _dbContext.Datasets.SingleOrDefaultAsync(
+            dataset => dataset.Id == datasetId && dataset.OwnerId == ownerId,
+            cancellationToken
+        );
+    }
+
+    public async Task<IReadOnlyList<GetDatasetUsageResult.Dashboard>?> GetUsedByDashboardsAsync(
+        Guid datasetId,
+        Guid ownerId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.Datasets
+            .AsNoTracking()
+            .AsSingleQuery()
+            .Where(dataset => dataset.Id == datasetId && dataset.OwnerId == ownerId)
+            .Select(dataset => _dbContext.Dashboards
+                .Where(dashboard => dashboard.OwnerId == ownerId
+                    && _dbContext.Widgets.Any(widget =>
+                        widget.DatasetId == dataset.Id && widget.DashboardId == dashboard.Id
+                    ))
+                .OrderBy(dashboard => dashboard.Name)
+                .ThenBy(dashboard => dashboard.Id)
+                .Select(dashboard => new GetDatasetUsageResult.Dashboard(dashboard.Id, dashboard.Name))
+                .ToList())
             .SingleOrDefaultAsync(cancellationToken);
     }
 

@@ -75,6 +75,18 @@ export interface Dataset {
   createdAtUtc: string;
   currentVersion: DatasetVersion | null;
 }
+export interface DatasetDetails extends Dataset {
+  lastUpdatedAtUtc: string | null;
+  currentVersion:
+    | (DatasetVersion & {
+        sourceFileSizeBytes: number | null;
+        parquetFileSizeBytes: number | null;
+      })
+    | null;
+}
+
+export type DatasetUsageDashboard = Pick<DashboardListItem, "id" | "name">;
+
 export interface DatasetListItem extends Dataset {
   sourceFormat: "CSV";
   datasetType: "Original" | "Prepared";
@@ -178,7 +190,9 @@ export interface DataAdapter {
     params?: DatasetListParams,
   ): Promise<PagedResult<DatasetListItem>>;
   getDatasetsSummary(): Promise<DatasetSummary>;
-  getDataset(datasetId: string): Promise<Dataset>;
+  getDataset(datasetId: string): Promise<DatasetDetails>;
+  renameDataset(datasetId: string, name: string): Promise<void>;
+  getDatasetUsage(datasetId: string): Promise<DatasetUsageDashboard[]>;
   getImportStatus(datasetId: string): Promise<ImportStatus | null>;
   getProfile(datasetId: string): Promise<DatasetProfile>;
   getDatasetRows(

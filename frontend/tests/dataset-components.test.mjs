@@ -17,6 +17,7 @@ let DataPage;
 let DatasetSelect;
 let SessionContext;
 let useImportDataset;
+let useRenameDataset;
 let useDeleteDataset;
 let useCreateDashboard;
 let useDeleteDashboard;
@@ -55,9 +56,8 @@ before(async () => {
   ({ default: AppLayout } = await vite.ssrLoadModule(
     "/src/layout/AppLayout.tsx",
   ));
-  ({ useImportDataset, useDeleteDataset } = await vite.ssrLoadModule(
-    "/src/features/data/hooks.ts",
-  ));
+  ({ useImportDataset, useRenameDataset, useDeleteDataset } =
+    await vite.ssrLoadModule("/src/features/data/hooks.ts"));
 });
 
 after(async () => {
@@ -298,7 +298,7 @@ test("source selector preserves a previously selected source that is not ready",
   }
 });
 
-test("import and delete hooks invalidate every filtered page and account summary", async () => {
+test("dataset mutations refresh all filtered pages and invalidate affected metadata", async () => {
   const client = queryClient();
   const keys = [
     queryKeys.datasets.page(cacheScope, 1, 25),
@@ -312,6 +312,7 @@ test("import and delete hooks invalidate every filtered page and account summary
   function Mutations() {
     operations = {
       import: useImportDataset(),
+      rename: useRenameDataset(),
       remove: useDeleteDataset(),
     };
     return null;
@@ -331,6 +332,9 @@ test("import and delete hooks invalidate every filtered page and account summary
           totalCount: 0,
           totalPages: 1,
         }),
+        renameDataset: async (datasetId, name) => {
+          calls.push(["rename", datasetId, name]);
+        },
         deleteDataset: async (datasetId) => {
           calls.push(["delete", datasetId]);
         },
@@ -343,14 +347,28 @@ test("import and delete hooks invalidate every filtered page and account summary
 
     for (const key of keys) client.setQueryData(key, {});
     const detailKey = queryKeys.datasets.detail(cacheScope, "new-dataset");
+    const profileKey = queryKeys.datasets.profile(cacheScope, "new-dataset");
+    const usageKey = queryKeys.datasets.usage(cacheScope, "new-dataset");
     client.setQueryData(detailKey, ready);
+    client.setQueryData(profileKey, {});
+    client.setQueryData(usageKey, []);
+
+    await operations.rename.mutateAsync({
+      datasetId: "new-dataset",
+      name: "Updated",
+    });
+    for (const key of [...keys, detailKey, profileKey])
+      assert.equal(client.getQueryState(key).isInvalidated, true);
+
     await operations.remove.mutateAsync("new-dataset");
+    assert.equal(client.getQueryData(usageKey), undefined);
     for (const key of keys)
       assert.equal(client.getQueryState(key).isInvalidated, true);
     assert.equal(client.getQueryData(detailKey), undefined);
     assert.equal(client.getQueryState(otherKey).isInvalidated, false);
     assert.deepEqual(calls, [
       ["import", "sales.csv"],
+      ["rename", "new-dataset", "Updated"],
       ["delete", "new-dataset"],
     ]);
   } finally {

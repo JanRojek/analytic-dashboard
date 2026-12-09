@@ -16,6 +16,14 @@ public sealed class DatasetVersionConfiguration
                 "CK_dataset_versions_QualityIssueCount_NonNegative",
                 "\"QualityIssueCount\" >= 0"
             );
+            table.HasCheckConstraint(
+                "CK_dataset_versions_SourceFileSizeBytes_Positive",
+                "\"SourceFileSizeBytes\" > 0"
+            );
+            table.HasCheckConstraint(
+                "CK_dataset_versions_ParquetFileSizeBytes_Positive",
+                "\"ParquetFileSizeBytes\" > 0"
+            );
         });
 
         builder.HasKey(version => version.Id);

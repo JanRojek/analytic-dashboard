@@ -1,4 +1,5 @@
 using System.Globalization;
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using DuckDB.NET.Data;
@@ -24,7 +25,7 @@ internal sealed class CtasCsvImporterReference
         _options = options.Value;
     }
 
-    public async Task<DuckDbCsvImportResult> ImportAsync(
+    public async Task<ImportArtifact> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
         CancellationToken cancellationToken)
@@ -54,11 +55,12 @@ internal sealed class CtasCsvImporterReference
                 cancellationToken
             );
 
-            return new DuckDbCsvImportResult(
+            return new ImportArtifact(
                 resultStorageKey,
                 result.RowCount,
                 result.ColumnCount,
-                QualityIssueCount: null
+                QualityIssueCount: null,
+                new FileInfo(tempParquetPath).Length
             );
         }
         finally

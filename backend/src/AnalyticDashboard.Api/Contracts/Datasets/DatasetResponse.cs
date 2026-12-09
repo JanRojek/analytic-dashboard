@@ -4,5 +4,6 @@ public sealed record DatasetResponse(
     Guid Id,
     string Name,
     DateTime CreatedAtUtc,
-    DatasetCurrentVersionResponse? CurrentVersion
+    DateTime? LastUpdatedAtUtc,
+    DatasetVersionDetailsResponse? CurrentVersion
 );

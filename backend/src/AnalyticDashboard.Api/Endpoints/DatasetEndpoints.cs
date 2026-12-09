@@ -14,6 +14,8 @@ using AnalyticDashboard.Application.Datasets.GetDatasetsSummary;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
 using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.GetDatasetUsage;
+using AnalyticDashboard.Application.Datasets.RenameDataset;
 using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
 
@@ -84,7 +86,8 @@ public static class DatasetEndpoints
             var command = new ImportCsvDatasetCommand(
                 ownerId,
                 stream,
-                file.FileName
+                file.FileName,
+                file.Length
             );
 
             var result = await handler.HandleAsync(
@@ -245,14 +248,17 @@ public static class DatasetEndpoints
                             found.Id,
                             found.Name,
                             found.CreatedAtUtc,
+                            found.LastUpdatedAtUtc,
                             found.Version is null
                                 ? null
-                                : new DatasetCurrentVersionResponse(
+                                : new DatasetVersionDetailsResponse(
                                     found.Version.Id,
                                     found.Version.VersionNumber,
                                     found.Version.OriginalFileName,
                                     found.Version.RowCount,
-                                    found.Version.ColumnCount
+                                    found.Version.ColumnCount,
+                                    found.Version.SourceFileSizeBytes,
+                                    found.Version.ParquetFileSizeBytes
                                 )
                         )
                     ),
@@ -271,6 +277,69 @@ public static class DatasetEndpoints
         .Produces(
             StatusCodes.Status404NotFound
         );
+
+        datasets.MapPatch("/{datasetId:guid}", async (
+            Guid datasetId,
+            RenameDatasetRequest request,
+            RenameDatasetHandler handler,
+            ClaimsPrincipal user,
+            CancellationToken cancellationToken) =>
+        {
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var result = await handler.HandleAsync(
+                new RenameDatasetCommand(datasetId, ownerId, request.Name),
+                cancellationToken
+            );
+
+            return result switch
+            {
+                RenameDatasetResult.Success => Results.NoContent(),
+                RenameDatasetResult.NotFound => Results.NotFound(),
+                RenameDatasetResult.InvalidName invalid => Results.ValidationProblem(
+                    new Dictionary<string, string[]> { ["Name"] = [invalid.Message] }
+                ),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("RenameDataset")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound);
+
+        datasets.MapGet("/{datasetId:guid}/usage", async (
+            Guid datasetId,
+            GetDatasetUsageHandler handler,
+            ClaimsPrincipal user,
+            CancellationToken cancellationToken) =>
+        {
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var result = await handler.HandleAsync(
+                new GetDatasetUsageQuery(datasetId, ownerId),
+                cancellationToken
+            );
+
+            return result switch
+            {
+                GetDatasetUsageResult.Found found => Results.Ok(found.Dashboards
+                    .Select(dashboard => new DatasetUsageDashboardResponse(dashboard.Id, dashboard.Name))
+                    .ToList()),
+                GetDatasetUsageResult.NotFound => Results.NotFound(),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("GetDatasetUsage")
+        .Produces<IReadOnlyList<DatasetUsageDashboardResponse>>()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status404NotFound);
 
         datasets.MapDelete("/{datasetId:guid}", async (
             Guid datasetId,

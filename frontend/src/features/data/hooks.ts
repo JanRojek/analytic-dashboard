@@ -76,6 +76,7 @@ export function useDeleteDataset() {
       // Discard cached information derived from the deleted source.
       const removedDatasetKeys = [
         queryKeys.datasets.detail(cacheScope, datasetId),
+        queryKeys.datasets.usage(cacheScope, datasetId),
         queryKeys.datasets.profile(cacheScope, datasetId),
         queryKeys.datasets.importStatus(cacheScope, datasetId),
         ["dataset-rows", cacheScope, datasetId],
@@ -107,6 +108,43 @@ export function useDeleteDataset() {
         }),
       ]);
     },
+  });
+}
+
+export function useRenameDataset() {
+  const { adapter, cacheScope } = useSession();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ datasetId, name }: { datasetId: string; name: string }) =>
+      adapter.renameDataset(datasetId, name),
+    onSuccess: async (_, { datasetId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.list(cacheScope),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.detail(cacheScope, datasetId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.profile(cacheScope, datasetId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["prepared-preview", cacheScope, datasetId],
+        }),
+      ]);
+    },
+  });
+}
+
+export function useDatasetUsage(datasetId: string, enabled: boolean) {
+  const { adapter, cacheScope } = useSession();
+
+  return useQuery({
+    queryKey: queryKeys.datasets.usage(cacheScope, datasetId),
+    queryFn: () => adapter.getDatasetUsage(datasetId),
+    enabled: enabled && Boolean(datasetId),
+    staleTime: 0,
   });
 }
 

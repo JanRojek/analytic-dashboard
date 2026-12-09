@@ -244,6 +244,14 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(2, version.RowCount);
             Assert.Equal(3, version.ColumnCount);
             Assert.Equal(0, version.QualityIssueCount);
+            Assert.Equal((long)bytes.Length, version.SourceFileSizeBytes);
+            var parquetSize = await storage.ExecuteWithReadLeaseAsync(
+                version.StorageKey!,
+                (path, _) => Task.FromResult(new FileInfo(path).Length),
+                CancellationToken
+            );
+            Assert.Equal(parquetSize, version.ParquetFileSizeBytes);
+            Assert.Equal(job.CompletedAtUtc, dataset.LastUpdatedAtUtc);
             Assert.Equal(DatasetVersionStatus.Ready, version.Status);
 
             Assert.True(await storage.ExistsAsync(session.SourceStorageKey, CancellationToken));

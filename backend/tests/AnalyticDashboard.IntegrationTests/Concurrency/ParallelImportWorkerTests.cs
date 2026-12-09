@@ -273,10 +273,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.Completed,
                 await repository.CompleteAsync(
                     newer,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 )
             );

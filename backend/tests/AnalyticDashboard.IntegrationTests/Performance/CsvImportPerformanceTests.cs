@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using AnalyticDashboard.Infrastructure.Storage;
 using AnalyticDashboard.IntegrationTests.Import;
@@ -282,14 +283,14 @@ public sealed partial class CsvImportPerformanceTests
             }
         }, CancellationToken.None);
         var elapsed = Stopwatch.StartNew();
-        (DuckDbCsvImportResult? Result, DuckDBErrorType? Error)[] outcomes;
+        (ImportArtifact? Result, DuckDBErrorType? Error)[] outcomes;
         try
         {
             var conversions = Enumerable.Range(0, concurrency).Select(index => Task.Run(async () =>
             {
                 try
                 {
-                    DuckDbCsvImportResult result;
+                    ImportArtifact result;
                     if (previousPipeline)
                     {
                         var importer = new CtasCsvImporterReference(
@@ -317,12 +318,12 @@ public sealed partial class CsvImportPerformanceTests
                             cancellationToken
                         );
                     }
-                    return (Result: (DuckDbCsvImportResult?)result, Error: (DuckDBErrorType?)null);
+                    return (Result: (ImportArtifact?)result, Error: (DuckDBErrorType?)null);
                 }
                 catch (DuckDBException exception) when (
                     allowBudgetFailure && exception.ErrorType == DuckDBErrorType.OutOfMemory)
                 {
-                    return (Result: (DuckDbCsvImportResult?)null, Error: (DuckDBErrorType?)exception.ErrorType);
+                    return (Result: (ImportArtifact?)null, Error: (DuckDBErrorType?)exception.ErrorType);
                 }
             }, cancellationToken)).ToArray();
             outcomes = await Task.WhenAll(conversions);

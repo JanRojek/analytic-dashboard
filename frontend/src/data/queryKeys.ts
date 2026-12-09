@@ -37,6 +37,9 @@ export const queryKeys = {
     detail: (scope: string, datasetId: Id) =>
       ["dataset", scope, datasetId] as const,
 
+    usage: (scope: string, datasetId: Id) =>
+      ["dataset-usage", scope, datasetId] as const,
+
     importStatus: (scope: string, datasetId: Id) =>
       ["import-status", scope, datasetId] as const,
 

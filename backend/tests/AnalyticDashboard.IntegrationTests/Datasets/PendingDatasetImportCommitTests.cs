@@ -53,7 +53,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 new ImportCsvDatasetCommand(
                     resourceOwnerId,
                     source,
-                    "source.csv"
+                    "source.csv",
+                    source.Length
                 ),
                 requestCancellation.Token
             );
@@ -107,7 +108,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 new ImportCsvDatasetCommand(
                     resourceOwnerId,
                     source,
-                    "source.csv"
+                    "source.csv",
+                    source.Length
                 ),
                 deadline.Token
             ));
@@ -167,7 +169,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 new ImportCsvDatasetCommand(
                     resourceOwnerId,
                     source,
-                    "source.csv"
+                    "source.csv",
+                    source.Length
                 ),
                 deadline.Token
             ));
@@ -223,7 +226,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 new ImportCsvDatasetCommand(
                     resourceOwnerId,
                     source,
-                    "source.csv"
+                    "source.csv",
+                    source.Length
                 ),
                 requestCancellation.Token
             ));
@@ -264,7 +268,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 new ImportCsvDatasetCommand(
                     resourceOwnerId,
                     source,
-                    "source.csv"
+                    "source.csv",
+                    source.Length
                 ),
                 deadline.Token
             ));
@@ -301,7 +306,8 @@ public sealed class PendingDatasetImportCommitTests : IClassFixture<ApiFixture>
                 new ImportCsvDatasetCommand(
                     resourceOwnerId,
                     source,
-                    "source.csv"
+                    "source.csv",
+                    source.Length
                 ),
                 deadline.Token
             ));

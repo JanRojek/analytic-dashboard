@@ -105,10 +105,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.OwnershipLost,
                 await oldRepository.CompleteAsync(
                     old,
-                    oldResult.StorageKey,
-                    oldResult.RowCount,
-                    oldResult.ColumnCount,
-                    oldResult.QualityIssueCount,
+                    oldResult,
                     cancellationToken
                 )
             );
@@ -139,10 +136,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.Completed,
                 await nextRepository.CompleteAsync(
                     next,
-                    nextResult.StorageKey,
-                    nextResult.RowCount,
-                    nextResult.ColumnCount,
-                    nextResult.QualityIssueCount,
+                    nextResult,
                     cancellationToken
                 )
             );
@@ -150,10 +144,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.OwnershipLost,
                 await oldRepository.CompleteAsync(
                     old,
-                    oldResult.StorageKey,
-                    oldResult.RowCount,
-                    oldResult.ColumnCount,
-                    oldResult.QualityIssueCount,
+                    oldResult,
                     cancellationToken
                 )
             );
@@ -387,10 +378,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
                     ImportJobCompletionOutcome.Completed,
                     await repository.CompleteAsync(
                         next,
-                        result.StorageKey,
-                        result.RowCount,
-                        result.ColumnCount,
-                        result.QualityIssueCount,
+                        result,
                         cancellationToken
                     )
                 );
@@ -518,10 +506,13 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
 
             Assert.True(await repository.IsCompletedAsync(
                 receipt,
-                version.StorageKey,
-                version.RowCount!.Value,
-                version.ColumnCount!.Value,
-                version.QualityIssueCount,
+                new ImportArtifact(
+                    version.StorageKey,
+                    version.RowCount!.Value,
+                    version.ColumnCount!.Value,
+                    version.QualityIssueCount,
+                    version.ParquetFileSizeBytes!.Value
+                ),
                 cancellationToken
             ));
             Assert.False(await repository.RecoverNextExpiredAsync(cancellationToken));
@@ -888,7 +879,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         return Assert.Single(values);
     }
 
-    private async Task<DuckDbCsvImportResult> CreateResultAsync(Seed seed, CancellationToken cancellationToken)
+    private async Task<ImportArtifact> CreateResultAsync(Seed seed, CancellationToken cancellationToken)
     {
         using var scope = _fixture.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<DuckDbCsvImporter>().ImportAsync(

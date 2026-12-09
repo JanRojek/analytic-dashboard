@@ -14,6 +14,8 @@ public sealed class Dataset
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    public DateTime? LastUpdatedAtUtc { get; private set; }
+
     public Dataset(
         Guid ownerId,
         string name)
@@ -36,17 +38,50 @@ public sealed class Dataset
             throw new ArgumentException("OwnerId cannot be empty.", nameof(ownerId));
         }
 
+        Id = id;
+        OwnerId = ownerId;
+        Name = NormalizeName(name);
+        CreatedAtUtc = DateTime.UtcNow;
+        LastUpdatedAtUtc = CreatedAtUtc;
+    }
+
+    public bool Rename(string? name, DateTime nowUtc)
+    {
+        var normalizedName = NormalizeName(name);
+        if (string.Equals(Name, normalizedName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Name = normalizedName;
+        LastUpdatedAtUtc = nowUtc;
+
+        return true;
+    }
+
+    private static string NormalizeName(string? name)
+    {
         if (string.IsNullOrWhiteSpace(name))
         {
-            throw new ArgumentException(
-                "Dataset name cannot be empty."
+            throw new InvalidEntityNameException(nameof(Dataset), "Dataset name cannot be empty.");
+        }
+
+        name = name.Trim();
+
+        if (name.EnumerateRunes().Count() > MaxNameLength)
+        {
+            throw new InvalidEntityNameException(
+                nameof(Dataset),
+                $"Dataset name cannot be longer than {MaxNameLength} characters."
             );
         }
 
-        Id = id;
-        OwnerId = ownerId;
-        Name = name.Trim();
-        CreatedAtUtc = DateTime.UtcNow;
+        if (name.Contains('\0'))
+        {
+            throw new InvalidEntityNameException(nameof(Dataset), "Dataset name cannot contain a null character.");
+        }
+
+        return name;
     }
 
     public void PublishVersion(
@@ -60,5 +95,6 @@ public sealed class Dataset
         }
 
         CurrentVersionId = versionId;
+        LastUpdatedAtUtc = DateTime.UtcNow;
     }
 }

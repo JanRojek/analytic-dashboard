@@ -153,10 +153,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     ImportJobCompletionOutcome.Completed,
                     await repository.CompleteAsync(
                         first,
-                        result.StorageKey,
-                        result.RowCount,
-                        result.ColumnCount,
-                        result.QualityIssueCount,
+                        result,
                         cancellationToken
                     )
                 );
@@ -248,10 +245,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.OwnershipLost,
                 await repository.CompleteAsync(
                     old,
-                    oldResult.StorageKey,
-                    oldResult.RowCount,
-                    oldResult.ColumnCount,
-                    oldResult.QualityIssueCount,
+                    oldResult,
                     cancellationToken
                 )
             );
@@ -362,10 +356,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 ImportJobCompletionOutcome.Completed,
                 await repository.CompleteAsync(
                     first,
-                    result.StorageKey,
-                    result.RowCount,
-                    result.ColumnCount,
-                    result.QualityIssueCount,
+                    result,
                     cancellationToken
                 )
             );
@@ -512,10 +503,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     ImportJobCompletionOutcome.Completed,
                     await repository.CompleteAsync(
                         attempt,
-                        result.StorageKey,
-                        result.RowCount,
-                        result.ColumnCount,
-                        result.QualityIssueCount,
+                        result,
                         cancellationToken
                     )
                 );
@@ -552,10 +540,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                     ImportJobCompletionOutcome.OwnershipLost,
                     await repository.CompleteAsync(
                         attempt,
-                        result.StorageKey,
-                        result.RowCount,
-                        result.ColumnCount,
-                        result.QualityIssueCount,
+                        result,
                         cancellationToken
                     )
                 );
@@ -658,7 +643,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
             """, cancellationToken);
     }
 
-    private async Task<DuckDbCsvImportResult> CreateResultAsync(
+    private async Task<ImportArtifact> CreateResultAsync(
         Seed seed,
         int index,
         CancellationToken cancellationToken)

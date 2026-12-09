@@ -138,6 +138,7 @@ public sealed class PendingDatasetImportRepository : IPendingDatasetImportReposi
                     on storedVersion.DatasetId equals storedDataset.Id
                 where job.Id == importJob.Id
                     && storedVersion.Id == version.Id
+                    && storedVersion.SourceFileSizeBytes == version.SourceFileSizeBytes
                     && storedDataset.Id == dataset.Id
                     && storedDataset.OwnerId == dataset.OwnerId
                     && job.SourceStorageKey == importJob.SourceStorageKey

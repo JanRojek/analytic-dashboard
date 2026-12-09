@@ -144,7 +144,7 @@ public sealed class ImportJobProcessor
     {
         var resultStorageDirectory =
             $"datasets/{workItem.Dataset.Id:N}/versions/{workItem.Version.Id:N}/attempts";
-        DuckDbCsvImportResult importResult;
+        ImportArtifact importResult;
 
         try
         {
@@ -215,10 +215,7 @@ public sealed class ImportJobProcessor
         {
             var outcome = await _importJobRepository.CompleteAsync(
                 workItem,
-                importResult.StorageKey,
-                importResult.RowCount,
-                importResult.ColumnCount,
-                importResult.QualityIssueCount,
+                importResult,
                 cancellationToken
             );
             if (outcome == ImportJobCompletionOutcome.OwnershipLost)
@@ -240,10 +237,7 @@ public sealed class ImportJobProcessor
             var repository = verificationScope.ServiceProvider.GetRequiredService<IImportJobRepository>();
             var completed = await repository.IsCompletedAsync(
                 workItem,
-                importResult.StorageKey,
-                importResult.RowCount,
-                importResult.ColumnCount,
-                importResult.QualityIssueCount,
+                importResult,
                 cancellationToken
             );
             if (!completed)

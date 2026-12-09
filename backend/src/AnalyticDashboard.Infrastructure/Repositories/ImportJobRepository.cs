@@ -150,10 +150,7 @@ public sealed class ImportJobRepository : IImportJobRepository
 
     public async Task<ImportJobCompletionOutcome> CompleteAsync(
         ImportJobWorkItem workItem,
-        string storageKey,
-        int rowCount,
-        int columnCount,
-        int? qualityIssueCount,
+        ImportArtifact artifact,
         CancellationToken cancellationToken)
     {
         await using var transaction = await _transactionFactory.BeginAsync(
@@ -166,10 +163,7 @@ public sealed class ImportJobRepository : IImportJobRepository
         {
             var completed = await IsCompletedAsync(
                 workItem,
-                storageKey,
-                rowCount,
-                columnCount,
-                qualityIssueCount,
+                artifact,
                 cancellationToken
             );
 
@@ -182,7 +176,13 @@ public sealed class ImportJobRepository : IImportJobRepository
             .AsNoTracking()
             .SingleAsync(version => version.Id == job.DatasetVersionId, cancellationToken);
 
-        version.MarkReady(storageKey, rowCount, columnCount, qualityIssueCount);
+        version.MarkReady(
+            artifact.StorageKey,
+            artifact.RowCount,
+            artifact.ColumnCount,
+            artifact.QualityIssueCount,
+            artifact.ParquetFileSizeBytes
+        );
         job.MarkCompleted();
 
         var versionChanges = await _dbContext.DatasetVersions
@@ -193,6 +193,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                     .SetProperty(item => item.RowCount, version.RowCount)
                     .SetProperty(item => item.ColumnCount, version.ColumnCount)
                     .SetProperty(item => item.QualityIssueCount, version.QualityIssueCount)
+                    .SetProperty(item => item.ParquetFileSizeBytes, version.ParquetFileSizeBytes)
                     .SetProperty(item => item.Status, version.Status),
                 cancellationToken
             );
@@ -200,7 +201,9 @@ public sealed class ImportJobRepository : IImportJobRepository
         var datasetChanges = await _dbContext.Datasets
             .Where(dataset => dataset.Id == version.DatasetId)
             .ExecuteUpdateAsync(
-                setters => setters.SetProperty(dataset => dataset.CurrentVersionId, version.Id),
+                setters => setters
+                    .SetProperty(dataset => dataset.CurrentVersionId, version.Id)
+                    .SetProperty(dataset => dataset.LastUpdatedAtUtc, job.CompletedAtUtc),
                 cancellationToken
             );
 
@@ -229,10 +232,7 @@ public sealed class ImportJobRepository : IImportJobRepository
 
     public Task<bool> IsCompletedAsync(
         ImportJobWorkItem workItem,
-        string storageKey,
-        int rowCount,
-        int columnCount,
-        int? qualityIssueCount,
+        ImportArtifact artifact,
         CancellationToken cancellationToken)
     {
         return (
@@ -248,10 +248,11 @@ public sealed class ImportJobRepository : IImportJobRepository
                 && job.AttemptNumber == workItem.AttemptNumber
                 && job.Status == ImportJobStatus.Completed
                 && version.Status == DatasetVersionStatus.Ready
-                && version.StorageKey == storageKey
-                && version.RowCount == rowCount
-                && version.ColumnCount == columnCount
-                && version.QualityIssueCount == qualityIssueCount
+                && version.StorageKey == artifact.StorageKey
+                && version.RowCount == artifact.RowCount
+                && version.ColumnCount == artifact.ColumnCount
+                && version.QualityIssueCount == artifact.QualityIssueCount
+                && version.ParquetFileSizeBytes == artifact.ParquetFileSizeBytes
             select job.Id
         ).AnyAsync(cancellationToken);
     }

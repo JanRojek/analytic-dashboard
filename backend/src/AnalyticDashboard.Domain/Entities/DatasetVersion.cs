@@ -22,16 +22,27 @@ public sealed class DatasetVersion
 
     public int? QualityIssueCount { get; private set; }
 
+    public long? SourceFileSizeBytes { get; private set; }
+
+    public long? ParquetFileSizeBytes { get; private set; }
+
     public DateTime CreatedAtUtc { get; private set; }
 
-    public DatasetVersion(Guid datasetId, int versionNumber, string originalFileName)
-        : this(Guid.NewGuid(), datasetId, versionNumber, originalFileName) { }
+    public DatasetVersion(
+        Guid datasetId,
+        int versionNumber,
+        string originalFileName,
+        long? sourceFileSizeBytes = null)
+        : this(Guid.NewGuid(), datasetId, versionNumber, originalFileName, sourceFileSizeBytes)
+    {
+    }
 
     public DatasetVersion(
         Guid id,
         Guid datasetId,
         int versionNumber,
-        string originalFileName)
+        string originalFileName,
+        long? sourceFileSizeBytes = null)
     {
         if (id == Guid.Empty)
         {
@@ -64,6 +75,12 @@ public sealed class DatasetVersion
         DatasetId = datasetId;
         VersionNumber = versionNumber;
         OriginalFileName = originalFileName;
+        if (sourceFileSizeBytes is { } sourceSize)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceSize, nameof(sourceFileSizeBytes));
+        }
+
+        SourceFileSizeBytes = sourceFileSizeBytes;
         Status = DatasetVersionStatus.Pending;
         CreatedAtUtc = DateTime.UtcNow;
     }
@@ -72,7 +89,8 @@ public sealed class DatasetVersion
         string storageKey,
         int rowCount,
         int columnCount,
-        int? qualityIssueCount = null)
+        int? qualityIssueCount = null,
+        long? parquetFileSizeBytes = null)
     {
         if (string.IsNullOrWhiteSpace(storageKey))
         {
@@ -107,10 +125,16 @@ public sealed class DatasetVersion
             );
         }
 
+        if (parquetFileSizeBytes is { } parquetSize)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(parquetSize, nameof(parquetFileSizeBytes));
+        }
+
         StorageKey = storageKey;
         RowCount = rowCount;
         ColumnCount = columnCount;
         QualityIssueCount = qualityIssueCount;
+        ParquetFileSizeBytes = parquetFileSizeBytes;
         Status = DatasetVersionStatus.Ready;
     }
 

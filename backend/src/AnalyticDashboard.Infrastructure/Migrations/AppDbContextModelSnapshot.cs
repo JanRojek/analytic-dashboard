@@ -67,6 +67,9 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<Guid?>("CurrentVersionId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("LastUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -108,11 +111,17 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<long?>("ParquetFileSizeBytes")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("QualityIssueCount")
                         .HasColumnType("integer");
 
                     b.Property<int?>("RowCount")
                         .HasColumnType("integer");
+
+                    b.Property<long?>("SourceFileSizeBytes")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -136,7 +145,11 @@ namespace AnalyticDashboard.Infrastructure.Migrations
 
                     b.ToTable("dataset_versions", null, t =>
                         {
+                            t.HasCheckConstraint("CK_dataset_versions_ParquetFileSizeBytes_Positive", "\"ParquetFileSizeBytes\" > 0");
+
                             t.HasCheckConstraint("CK_dataset_versions_QualityIssueCount_NonNegative", "\"QualityIssueCount\" >= 0");
+
+                            t.HasCheckConstraint("CK_dataset_versions_SourceFileSizeBytes_Positive", "\"SourceFileSizeBytes\" > 0");
                         });
                 });
 

@@ -84,7 +84,8 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
             session.DatasetVersionId,
             dataset.Id,
             1,
-            session.OriginalFileName
+            session.OriginalFileName,
+            session.FileSizeBytes
         );
 
         var job = ImportJob.CreateValidated(

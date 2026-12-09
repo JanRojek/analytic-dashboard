@@ -6,6 +6,7 @@ public abstract record GetDatasetByIdResult
         Guid Id,
         string Name,
         DateTime CreatedAtUtc,
+        DateTime? LastUpdatedAtUtc,
         CurrentVersion? Version
     ) : GetDatasetByIdResult;
 
@@ -17,6 +18,8 @@ public abstract record GetDatasetByIdResult
         int VersionNumber,
         string OriginalFileName,
         int RowCount,
-        int ColumnCount
+        int ColumnCount,
+        long? SourceFileSizeBytes,
+        long? ParquetFileSizeBytes
     );
 }

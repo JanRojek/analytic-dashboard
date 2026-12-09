@@ -456,15 +456,12 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
 
         public async Task<ImportJobCompletionOutcome> CompleteAsync(
             ImportJobWorkItem workItem,
-            string storageKey,
-            int rowCount,
-            int columnCount,
-            int? qualityIssueCount,
+            ImportArtifact artifact,
             CancellationToken cancellationToken)
         {
             if (_commitSucceeded)
             {
-                await _inner.CompleteAsync(workItem, storageKey, rowCount, columnCount, qualityIssueCount, cancellationToken);
+                await _inner.CompleteAsync(workItem, artifact, cancellationToken);
             }
 
             throw new IOException("Simulated loss of database acknowledgement.");
@@ -472,12 +469,9 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
 
         public Task<bool> IsCompletedAsync(
             ImportJobWorkItem workItem,
-            string storageKey,
-            int rowCount,
-            int columnCount,
-            int? qualityIssueCount,
+            ImportArtifact artifact,
             CancellationToken cancellationToken) =>
-            _inner.IsCompletedAsync(workItem, storageKey, rowCount, columnCount, qualityIssueCount, cancellationToken);
+            _inner.IsCompletedAsync(workItem, artifact, cancellationToken);
 
         public Task<bool> TryFailAsync(
             ImportJobWorkItem workItem,

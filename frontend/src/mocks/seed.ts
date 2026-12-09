@@ -10,6 +10,8 @@ import type {
 export interface StoredDataset {
   dataset: Dataset;
   datasetType?: "Prepared";
+  lastUpdatedAtUtc?: string;
+  sourceFileSizeBytes?: number;
   columns: string[];
   rows: DataRow[];
 }

@@ -23,6 +23,8 @@ using AnalyticDashboard.Application.Dashboards.GetDashboardSnapshot;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Application.Datasets.DeleteDataset;
 using AnalyticDashboard.Application.Datasets.GetDatasetById;
+using AnalyticDashboard.Application.Datasets.GetDatasetUsage;
+using AnalyticDashboard.Application.Datasets.RenameDataset;
 using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
 using AnalyticDashboard.Application.Datasets.GetDatasets;
@@ -131,6 +133,8 @@ builder.Services.ConfigureApplicationCookie(options =>
 
 builder.Services.AddScoped<GetDatasetsHandler>();
 builder.Services.AddScoped<GetDatasetByIdHandler>();
+builder.Services.AddScoped<GetDatasetUsageHandler>();
+builder.Services.AddScoped<RenameDatasetHandler>();
 builder.Services.AddScoped<DeleteDatasetHandler>();
 builder.Services.AddScoped<ImportCsvDatasetHandler>();
 builder.Services.AddScoped<ImportSessionService>();

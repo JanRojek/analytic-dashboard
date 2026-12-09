@@ -3,8 +3,9 @@ import type {
   DashboardListItem,
   DashboardEditorState,
   DataAdapter,
-  Dataset,
+  DatasetDetails,
   DatasetListItem,
+  DatasetUsageDashboard,
   DatasetProfile,
   DatasetRowsPage,
   DatasetSummary,
@@ -212,7 +213,11 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       return send<PagedResult<DatasetListItem>>(`/datasets?${query}`);
     },
     getDatasetsSummary: () => send<DatasetSummary>(`/datasets/summary`),
-    getDataset: (datasetId) => send<Dataset>(datasetPath(datasetId)),
+    getDataset: (datasetId) => send<DatasetDetails>(datasetPath(datasetId)),
+    renameDataset: (datasetId, name) =>
+      send<void>(datasetPath(datasetId), json({ name }, "PATCH")),
+    getDatasetUsage: (datasetId) =>
+      send<DatasetUsageDashboard[]>(`${datasetPath(datasetId)}/usage`),
     getImportStatus: (datasetId) =>
       send<ImportStatus>(`${datasetPath(datasetId)}/import-status`),
     getProfile: (datasetId) =>

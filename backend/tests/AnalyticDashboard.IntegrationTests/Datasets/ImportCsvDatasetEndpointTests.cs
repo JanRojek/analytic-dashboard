@@ -85,11 +85,8 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
 
         try
         {
-            using var request = CreateImportRequest(
-                fileName,
-                "Name,Amount\nA,10\nB,20\n",
-                userId
-            );
+            const string csv = "Name,Amount\nŁódź,10\nB,20\n";
+            using var request = CreateImportRequest(fileName, csv, userId);
 
             using var response = await _fixture.Client.SendAsync(
                 request,
@@ -148,6 +145,9 @@ public sealed class ImportCsvDatasetEndpointTests : IClassFixture<ApiFixture>
             Assert.Null(
                 dataset.CurrentVersionId
             );
+            Assert.Equal(dataset.CreatedAtUtc, dataset.LastUpdatedAtUtc);
+            Assert.Equal((long)Encoding.UTF8.GetByteCount(csv), version.SourceFileSizeBytes);
+            Assert.Null(version.ParquetFileSizeBytes);
 
             Assert.Equal(
                 dataset.Id,

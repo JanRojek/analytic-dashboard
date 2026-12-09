@@ -69,8 +69,20 @@ test("demo pages are disjoint, deterministic, and selected details remain availa
     assert.ok(first.items.every((item) => item.id !== second.items[0].id));
     assert.deepEqual(await demoAdapter.listDatasets(), first);
     const detail = await demoAdapter.getDataset(second.items[0].id);
+    assert.equal(detail.lastUpdatedAtUtc, null);
+    assert.equal(detail.currentVersion.sourceFileSizeBytes, null);
+    assert.equal(detail.currentVersion.parquetFileSizeBytes, null);
     assert.deepEqual(second.items[0], {
-      ...detail,
+      id: detail.id,
+      name: detail.name,
+      createdAtUtc: detail.createdAtUtc,
+      currentVersion: {
+        id: detail.currentVersion.id,
+        versionNumber: detail.currentVersion.versionNumber,
+        originalFileName: detail.currentVersion.originalFileName,
+        rowCount: detail.currentVersion.rowCount,
+        columnCount: detail.currentVersion.columnCount,
+      },
       sourceFormat: "CSV",
       datasetType: "Original",
       status: "Ready",
@@ -80,6 +92,40 @@ test("demo pages are disjoint, deterministic, and selected details remain availa
     await assert.rejects(
       demoAdapter.getDataset("missing-dataset"),
       /not found/,
+    );
+  });
+});
+
+test("demo uses stored dashboard links and preserves metadata after a no-op rename", async () => {
+  await withDatasets(0, async () => {
+    const file = new File(["Product,Price\nŻur,12"], "food.csv");
+    const { datasetId } = await demoAdapter.importCsv(file);
+    const created = await demoAdapter.getDataset(datasetId);
+    assert.equal(created.currentVersion.sourceFileSizeBytes, file.size);
+    assert.equal(created.currentVersion.parquetFileSizeBytes, null);
+    assert.equal(created.lastUpdatedAtUtc, created.createdAtUtc);
+
+    const state = JSON.parse(localStorage.getItem(DEMO_STORAGE_KEY));
+    const dashboard = state.dashboards[0];
+    const linked = {
+      ...state.widgets[0],
+      datasetId,
+      dashboardId: dashboard.id,
+    };
+    state.widgets = [linked, { ...linked, id: "another-widget" }];
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+    assert.deepEqual(await demoAdapter.getDatasetUsage(datasetId), [
+      { id: dashboard.id, name: dashboard.name },
+    ]);
+
+    await demoAdapter.renameDataset(datasetId, "  New name  ");
+    const renamed = await demoAdapter.getDataset(datasetId);
+    assert.equal(renamed.name, "New name");
+    assert.deepEqual(renamed.currentVersion, created.currentVersion);
+    await demoAdapter.renameDataset(datasetId, " New name ");
+    assert.equal(
+      (await demoAdapter.getDataset(datasetId)).lastUpdatedAtUtc,
+      renamed.lastUpdatedAtUtc,
     );
   });
 });
@@ -158,6 +204,29 @@ test("API requests one dataset page and preserves server normalization and off-p
     assert.deepEqual(calls, [
       "/api/datasets?page=99&pageSize=25&status=Pending&status=Ready&quality=HasIssues&quality=NoIssues&sort=MostIssues",
       "/api/datasets/off-page",
+    ]);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("API sends a JSON rename and reads dataset usage from its own endpoint", async () => {
+  const previous = globalThis.fetch;
+  const calls = [];
+  const usage = [{ id: "dashboard", name: "Sales" }];
+
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.method, options.body]);
+    return options.method === "PATCH"
+      ? new Response(null, { status: 204 })
+      : Response.json(usage);
+  };
+  try {
+    await apiAdapter.renameDataset("dataset", "New name");
+    assert.deepEqual(await apiAdapter.getDatasetUsage("dataset"), usage);
+    assert.deepEqual(calls, [
+      ["/api/datasets/dataset", "PATCH", JSON.stringify({ name: "New name" })],
+      ["/api/datasets/dataset/usage", undefined, undefined],
     ]);
   } finally {
     globalThis.fetch = previous;

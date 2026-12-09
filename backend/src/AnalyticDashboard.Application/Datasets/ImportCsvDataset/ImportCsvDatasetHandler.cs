@@ -82,7 +82,8 @@ public sealed class ImportCsvDatasetHandler
         var version = new DatasetVersion(
             dataset.Id,
             versionNumber: 1,
-            originalFileName
+            originalFileName,
+            command.FileSizeBytes
         );
 
         var sourceStorageKey =
