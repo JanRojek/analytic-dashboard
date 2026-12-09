@@ -1,14 +1,31 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSession } from "../../session/SessionContext";
 import { queryKeys } from "../../data/queryKeys";
 import type { DatasetListParams } from "../../data/types";
 import { normalizeDatasetListParams } from "../../data/pagination";
 
-export function useDatasets(params: DatasetListParams = {}, enabled = true) {
-  const { adapter, cacheScope } = useSession();
+export function useDatasets(
+  params: DatasetListParams = {},
+  enabled = true,
+  { keepPreviousPage = false, pollImports = false } = {},
+) {
+  const { adapter, cacheScope, mode } = useSession();
   const filters = normalizeDatasetListParams(params);
-  const { page, pageSize, search, readyOnly, statuses, sort, quality } =
-    filters;
+  const {
+    page,
+    pageSize,
+    search,
+    readyOnly,
+    statuses,
+    sort,
+    quality,
+    datasetType,
+  } = filters;
 
   return useQuery({
     queryKey: queryKeys.datasets.page(
@@ -20,18 +37,29 @@ export function useDatasets(params: DatasetListParams = {}, enabled = true) {
       statuses,
       sort,
       quality,
+      datasetType,
     ),
     queryFn: () => adapter.listDatasets(filters),
     enabled,
-  });
-}
-
-export function useDatasetsSummary() {
-  const { adapter, cacheScope } = useSession();
-
-  return useQuery({
-    queryKey: queryKeys.datasets.summary(cacheScope),
-    queryFn: () => adapter.getDatasetsSummary(),
+    placeholderData: keepPreviousPage
+      ? (previous, previousQuery) =>
+          previousQuery?.queryKey[1] === cacheScope
+            ? keepPreviousData(previous)
+            : undefined
+      : undefined,
+    refetchInterval: (query) =>
+      pollImports &&
+      mode === "api" &&
+      !query.state.error &&
+      query.state.data?.items.some(
+        ({ status, latestImportStatus }) =>
+          status === "Pending" ||
+          status === "Importing" ||
+          latestImportStatus === "Pending" ||
+          latestImportStatus === "Running",
+      )
+        ? 4_000
+        : false,
   });
 }
 

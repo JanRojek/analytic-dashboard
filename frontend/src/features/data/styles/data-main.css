@@ -14,7 +14,6 @@
   color: #61715e;
 }
 
-.data-table-card,
 .data-preview-card {
   background: #fff;
   border: 1px solid #e3e8e1;
@@ -74,29 +73,12 @@
   flex-shrink: 0;
 }
 
-.data-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  color: #61715e;
-}
-
-.data-status i,
 .metric-ready i {
   display: block;
   width: 5px;
   height: 5px;
   background: #6a946e;
   border-radius: 50%;
-}
-
-.data-status.pending {
-  color: #61715e;
-}
-
-.data-status.pending i {
-  background: #bca069;
 }
 
 .data-no-results {

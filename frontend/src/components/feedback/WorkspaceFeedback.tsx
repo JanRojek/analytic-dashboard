@@ -3,6 +3,7 @@ import { Alert, Badge, Loader, Progress, type AlertProps } from "@mantine/core";
 import {
   Check,
   CircleCheck,
+  CircleHelp,
   CircleX,
   Clock,
   FilePen,
@@ -18,6 +19,7 @@ const resourceStatuses = {
   ready: { label: "Ready", tone: "success", Icon: CircleCheck },
   importing: { label: "Importing", tone: "information", Icon: null },
   pending: { label: "Pending", tone: "neutral", Icon: Clock },
+  unknown: { label: "Unknown", tone: "neutral", Icon: CircleHelp },
   "needs-repair": {
     label: "Needs repair",
     tone: "warning",

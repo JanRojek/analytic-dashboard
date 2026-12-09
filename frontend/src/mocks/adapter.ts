@@ -28,7 +28,9 @@ export const demoAdapter: DataAdapter = {
     const term = normalized.search.toLowerCase();
     const datasets = state.datasets
       .filter(
-        ({ dataset }) =>
+        ({ dataset, datasetType }) =>
+          (normalized.datasetType === "All" ||
+            normalized.datasetType === (datasetType ?? "Original")) &&
           (!normalized.readyOnly || dataset.currentVersion !== null) &&
           (!normalized.statuses.length ||
             normalized.statuses.includes(

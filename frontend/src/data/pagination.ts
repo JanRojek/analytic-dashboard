@@ -23,6 +23,7 @@ export function normalizeDatasetListParams(
 ): Required<DatasetListParams> {
   return {
     ...normalizePagination(params),
+    datasetType: params.datasetType ?? "All",
     search: params.search?.trim() ?? "",
     readyOnly: params.readyOnly ?? false,
     statuses: [...new Set(params.statuses)].sort(),

@@ -199,8 +199,26 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
 
   return {
     listDatasets(params) {
-      const { page, pageSize, search, readyOnly, statuses, sort, quality } =
-        normalizeDatasetListParams(params);
+      const {
+        page,
+        pageSize,
+        search,
+        readyOnly,
+        statuses,
+        sort,
+        quality,
+        datasetType,
+      } = normalizeDatasetListParams(params);
+      if (datasetType === "Prepared") {
+        return Promise.resolve({
+          items: [],
+          page: 1,
+          pageSize,
+          totalCount: 0,
+          totalPages: 1,
+        });
+      }
+
       const query = new URLSearchParams({
         page: String(page),
         pageSize: String(pageSize),

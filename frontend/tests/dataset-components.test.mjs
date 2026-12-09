@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MantineProvider } from "@mantine/core";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createServer } from "vite";
 import react from "@vitejs/plugin-react";
@@ -72,7 +76,11 @@ function queryClient() {
   });
 }
 
-function render(element, client, { url = "/", path = "/", adapter = {} } = {}) {
+function render(
+  element,
+  client,
+  { url = "/", path = "/", adapter = {}, scope = cacheScope } = {},
+) {
   return renderToStaticMarkup(
     h(
       MantineProvider,
@@ -82,7 +90,7 @@ function render(element, client, { url = "/", path = "/", adapter = {} } = {}) {
         { client },
         h(
           SessionContext.Provider,
-          { value: { mode: "api", adapter, cacheScope } },
+          { value: { mode: "api", adapter, cacheScope: scope } },
           h(
             MemoryRouter,
             { initialEntries: [url] },
@@ -97,6 +105,11 @@ function render(element, client, { url = "/", path = "/", adapter = {} } = {}) {
 const ready = {
   id: "on-page",
   name: "Visible source",
+  sourceFormat: "CSV",
+  datasetType: "Original",
+  status: "Ready",
+  latestImportStatus: "Failed",
+  qualityIssueCount: 1,
   createdAtUtc: "2026-11-26T00:00:00Z",
   currentVersion: {
     id: "version",
@@ -108,7 +121,7 @@ const ready = {
 };
 const summary = { totalCount: 125, readyCount: 110, totalRows: 850000 };
 
-test("DataPage reads search, readiness and pagination from URL and displays global statistics", async () => {
+test("DataPage forwards URL filters, sort and pagination and renders saved quality", async () => {
   const client = queryClient();
   const calls = [];
   const page = {
@@ -118,13 +131,22 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
     totalCount: 55,
     totalPages: 2,
   };
-  const key = queryKeys.datasets.page(cacheScope, 2, 50, "Łódź", true);
+  const key = queryKeys.datasets.page(
+    cacheScope,
+    2,
+    50,
+    "Łódź",
+    false,
+    ["Ready"],
+    "MostIssues",
+    ["HasIssues"],
+    "Original",
+  );
   client.setQueryData(key, page);
-  client.setQueryData(queryKeys.datasets.summary(cacheScope), summary);
   try {
     const html = render(h(DataPage), client, {
       path: "/data",
-      url: "/data?page=2&pageSize=50&search=%20Łódź%20&readyOnly=true",
+      url: "/data?page=2&pageSize=50&search=%20Łódź%20&status=Ready&quality=HasIssues&sort=MostIssues&tab=Original",
       adapter: {
         listDatasets: async (...args) => {
           calls.push(args);
@@ -132,15 +154,12 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
         },
       },
     });
-    assert.match(html, /Matching datasets/);
     assert.match(html, /Visible source/);
-    assert.match(html, /850,000/);
-    assert.match(html, /across your account/);
-    const summaryQuery = client.getQueryCache().find({
-      queryKey: queryKeys.datasets.summary(cacheScope),
-      exact: true,
-    });
-    assert.notEqual(summaryQuery.options.enabled, false);
+    assert.match(html, /1 issue found/);
+    assert.match(html, /Remove filter: Has issues/);
+    assert.match(html, /Showing 51–55 of 55 datasets/);
+    assert.match(html, /Most issues/);
+    assert.doesNotMatch(html, />Failed</);
     assert.match(html, /50 per page/);
     assert.doesNotMatch(html, /rows on this page|Filters the current page/);
     const query = client.getQueryCache().find({ queryKey: key, exact: true });
@@ -152,10 +171,11 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
           page: 2,
           pageSize: 50,
           search: "Łódź",
-          readyOnly: true,
-          statuses: [],
-          quality: [],
-          sort: "Newest",
+          readyOnly: false,
+          statuses: ["Ready"],
+          quality: ["HasIssues"],
+          sort: "MostIssues",
+          datasetType: "Original",
         },
       ],
     ]);
@@ -164,10 +184,79 @@ test("DataPage reads search, readiness and pagination from URL and displays glob
   }
 });
 
+test("library keeps the previous page only within the same account session", async () => {
+  const client = queryClient();
+  const firstKey = queryKeys.datasets.page(cacheScope, 1, 25);
+  const nextKey = queryKeys.datasets.page(cacheScope, 2, 25);
+  client.setQueryData(firstKey, {
+    items: [ready],
+    page: 1,
+    pageSize: 25,
+    totalCount: 26,
+    totalPages: 2,
+  });
+
+  const nextPage = {
+    items: [{ ...ready, id: "another-dataset" }],
+    page: 2,
+    pageSize: 25,
+    totalCount: 26,
+    totalPages: 2,
+  };
+  let finishRequest;
+  const response = new Promise((resolve) => {
+    finishRequest = resolve;
+  });
+  const options = {
+    path: "/data",
+    url: "/data",
+    adapter: { listDatasets: () => response },
+  };
+  const page = h(DataPage);
+  const cache = client.getQueryCache();
+  render(page, client, options);
+  const observer = new QueryObserver(
+    client,
+    cache.find({ queryKey: firstKey }).options,
+  );
+  const stop = observer.subscribe(() => {});
+
+  try {
+    render(page, client, { ...options, url: "/data?page=2" });
+    observer.setOptions(cache.find({ queryKey: nextKey }).options);
+    const previous = observer.getCurrentResult();
+    assert.equal(previous.isPlaceholderData, true);
+    assert.deepEqual(previous.data.items, [ready]);
+
+    const pending = observer.refetch();
+    finishRequest(nextPage);
+    await pending;
+    const current = observer.getCurrentResult();
+    assert.equal(current.isPlaceholderData, false);
+    assert.deepEqual(current.data, nextPage);
+
+    for (const scope of [
+      "api:other-owner:2",
+      "api:owner:3",
+      "demo:demo-user:4",
+    ]) {
+      render(page, client, { ...options, scope, url: "/data?page=2" });
+      observer.setOptions(
+        cache.find({ queryKey: queryKeys.datasets.page(scope, 2, 25) }).options,
+      );
+      assert.equal(observer.getCurrentResult().data, undefined);
+      assert.equal(observer.getCurrentResult().isPlaceholderData, false);
+    }
+  } finally {
+    stop();
+    client.clear();
+  }
+});
+
 test("empty search results keep search and clear-filter controls available", () => {
   const client = queryClient();
   client.setQueryData(
-    queryKeys.datasets.page(cacheScope, 1, 25, "missing", true),
+    queryKeys.datasets.page(cacheScope, 1, 25, "missing", false, ["Ready"]),
     {
       items: [],
       page: 1,
@@ -180,13 +269,115 @@ test("empty search results keep search and clear-filter controls available", () 
   try {
     const html = render(h(DataPage), client, {
       path: "/data",
-      url: "/data?search=missing&readyOnly=true",
+      url: "/data?search=missing&status=Ready",
     });
-    assert.match(html, /No datasets found/);
+    assert.match(html, /No matching datasets/);
     assert.match(html, /aria-label="Search datasets"/);
     assert.match(html, /value="missing"/);
     assert.match(html, /Clear filters/);
-    assert.doesNotMatch(html, /Import your first dataset/);
+    assert.match(html, /Remove filter: Ready/);
+  } finally {
+    client.clear();
+  }
+});
+
+test("library distinguishes loading, server errors and an empty Prepared tab", async () => {
+  const client = queryClient();
+  const url = "/data?tab=Prepared";
+  const page = h(DataPage);
+  const key = queryKeys.datasets.page(
+    cacheScope,
+    1,
+    25,
+    "",
+    false,
+    [],
+    "Newest",
+    [],
+    "Prepared",
+  );
+  client.setQueryDefaults(key, { retryOnMount: false });
+  const error = new ApiError("Server error", 500);
+  const options = {
+    path: "/data",
+    url,
+    adapter: {
+      listDatasets: async () => {
+        throw error;
+      },
+    },
+  };
+
+  try {
+    assert.match(render(page, client, options), /Loading datasets/);
+    const query = client.getQueryCache().find({ queryKey: key, exact: true });
+    assert.ok(query);
+    await assert.rejects(query.fetch(), (actual) => actual === error);
+    const failed = render(page, client, options);
+    assert.match(failed, /Could not load datasets/);
+    assert.doesNotMatch(failed, /No prepared datasets yet/);
+
+    client.setQueryData(key, {
+      items: [],
+      page: 1,
+      pageSize: 25,
+      totalCount: 0,
+      totalPages: 1,
+    });
+    assert.match(render(page, client, options), /No prepared datasets yet/);
+  } finally {
+    client.clear();
+  }
+});
+
+test("library distinguishes quality results and only opens ready datasets", () => {
+  const longName =
+    "Regional sales and reconciliation " + "across quarters ".repeat(9);
+  const client = queryClient();
+  const key = queryKeys.datasets.page(cacheScope, 1, 25);
+  client.setQueryData(key, {
+    items: [
+      { ...ready, qualityIssueCount: null },
+      {
+        ...ready,
+        id: "no-issues",
+        name: longName,
+        latestImportStatus: "Failed",
+        qualityIssueCount: 0,
+      },
+      {
+        ...ready,
+        id: "running-item",
+        name: "Running import",
+        currentVersion: null,
+        status: "Importing",
+      },
+      {
+        ...ready,
+        id: "failed-item",
+        name: "Failed import",
+        currentVersion: null,
+        status: "Failed",
+      },
+    ],
+    page: 1,
+    pageSize: 25,
+    totalCount: 4,
+    totalPages: 1,
+  });
+
+  try {
+    const markup = render(h(DataPage), client, { path: "/data", url: "/data" });
+    assert.match(markup, /Not assessed/);
+    assert.match(markup, />No issues<\/span>/);
+    assert.ok(markup.includes(`title="${longName}"`));
+    assert.match(markup, /href="\/data\/no-issues"/);
+    assert.match(markup, />Importing</);
+    assert.match(markup, />Failed</);
+    assert.match(markup, /href="\/data\/on-page"/);
+    assert.doesNotMatch(markup, /href="\/data\/(running-item|failed-item)"/);
+    const query = client.getQueryCache().find({ queryKey: key, exact: true });
+    assert.equal(query.options.refetchInterval(query), 4000);
   } finally {
     client.clear();
   }
@@ -254,6 +445,7 @@ test("source selector uses ready-only pages and loads an off-page selection by I
           statuses: [],
           quality: [],
           sort: "Newest",
+          datasetType: "All",
         },
       ],
       ["detail", "off-page"],

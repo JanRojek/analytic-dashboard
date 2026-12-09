@@ -130,6 +130,31 @@ test("demo uses stored dashboard links and preserves metadata after a no-op rena
   });
 });
 
+test("dataset type tabs filter demo rows before slicing pages", async () => {
+  await withDatasets(28, async (state) => {
+    state.datasets[26].datasetType = "Prepared";
+    state.datasets[27].datasetType = "Prepared";
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+    const prepared = await demoAdapter.listDatasets({
+      datasetType: "Prepared",
+      pageSize: 1,
+    });
+    assert.equal(prepared.totalCount, 2);
+    assert.equal(prepared.totalPages, 2);
+    assert.equal(prepared.items[0].id, "dataset-026");
+    const second = await demoAdapter.listDatasets({
+      datasetType: "Prepared",
+      pageSize: 1,
+      page: 2,
+    });
+    assert.equal(second.items[0].id, "dataset-027");
+    const original = await demoAdapter.listDatasets({
+      datasetType: "Original",
+    });
+    assert.equal(original.totalCount, 26);
+  });
+});
+
 test("normalization matches collection defaults and limits without changing valid sizes", async () => {
   assert.deepEqual(normalizePagination(), { page: 1, pageSize: 25 });
   for (const value of [0, -1, 101, 125, 1.5, NaN, Infinity]) {
@@ -280,6 +305,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
   assert.deepEqual(normalizeDatasetListParams(), {
     page: 1,
     pageSize: 25,
+    datasetType: "All",
     search: "",
     readyOnly: false,
     statuses: [],
@@ -301,6 +327,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
       pageSize: 48,
       search: "Łódź",
       readyOnly: true,
+      datasetType: "All",
       statuses: ["Pending", "Ready"],
       quality: ["HasIssues", "NoIssues"],
       sort: "MostRows",

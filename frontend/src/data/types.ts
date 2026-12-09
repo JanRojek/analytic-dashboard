@@ -47,7 +47,10 @@ export type DatasetSort =
   | "FewestRows"
   | "MostIssues";
 
+export type DatasetType = "Original" | "Prepared";
+
 export interface DatasetListParams extends PaginationParams {
+  datasetType?: DatasetType | "All";
   search?: string;
   readyOnly?: boolean;
   statuses?: readonly DatasetReadiness[];
@@ -89,7 +92,7 @@ export type DatasetUsageDashboard = Pick<DashboardListItem, "id" | "name">;
 
 export interface DatasetListItem extends Dataset {
   sourceFormat: "CSV";
-  datasetType: "Original" | "Prepared";
+  datasetType: DatasetType;
   status: DatasetReadiness;
   latestImportStatus: ImportJobStatus | null;
   qualityIssueCount: number | null;
