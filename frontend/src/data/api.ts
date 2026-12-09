@@ -8,7 +8,6 @@ import type {
   DatasetUsageDashboard,
   DatasetProfile,
   DatasetRowsPage,
-  DatasetSummary,
   PagedResult,
   QueryItem,
   User,
@@ -230,7 +229,6 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       if (sort !== "Newest") query.set("sort", sort);
       return send<PagedResult<DatasetListItem>>(`/datasets?${query}`);
     },
-    getDatasetsSummary: () => send<DatasetSummary>(`/datasets/summary`),
     getDataset: (datasetId) => send<DatasetDetails>(datasetPath(datasetId)),
     renameDataset: (datasetId, name) =>
       send<void>(datasetPath(datasetId), json({ name }, "PATCH")),

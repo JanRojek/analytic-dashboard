@@ -278,7 +278,6 @@ test("page cache entries remain distinct and list invalidation reaches every pag
         ["Ready"],
         "MostRows",
       ),
-      queryKeys.datasets.summary("api:owner:1"),
     ];
     for (const [index, key] of keys.entries())
       client.setQueryData(key, { index });
@@ -462,54 +461,9 @@ test("demo counts missing columns and filters and sorts quality before paging", 
   });
 });
 
-test("account summary includes off-page ready rows and ignores list filters", async () => {
-  await withDatasets(26, async (state) => {
-    state.datasets.forEach((item, index) => {
-      item.dataset.currentVersion =
-        index === 0 || index === 25
-          ? {
-              ...item.dataset.currentVersion,
-              rowCount: index === 0 ? 0 : 850000,
-            }
-          : null;
-    });
-    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
-    const expected = { totalCount: 26, readyCount: 2, totalRows: 850000 };
-    assert.deepEqual(await demoAdapter.getDatasetsSummary(), expected);
-
-    const secondPage = await demoAdapter.listDatasets({ page: 2 });
-    assert.equal(secondPage.items[0].currentVersion.rowCount, 850000);
-    await demoAdapter.listDatasets({
-      search: "absent",
-      readyOnly: true,
-    });
-    assert.deepEqual(await demoAdapter.getDatasetsSummary(), expected);
-  });
-});
-
-test("demo summary reflects import and deletion without loading every page", async () => {
-  await withDatasets(0, async () => {
-    const empty = { totalCount: 0, readyCount: 0, totalRows: 0 };
-    assert.deepEqual(await demoAdapter.getDatasetsSummary(), empty);
-    const file = new File(["region,amount\nEurope,12\nAsia,15"], "sales.csv", {
-      type: "text/csv",
-    });
-
-    const imported = await demoAdapter.importCsv(file);
-    assert.deepEqual(await demoAdapter.getDatasetsSummary(), {
-      totalCount: 1,
-      readyCount: 1,
-      totalRows: 2,
-    });
-    await demoAdapter.deleteDataset(imported.datasetId);
-    assert.deepEqual(await demoAdapter.getDatasetsSummary(), empty);
-  });
-});
-
-test("API sends combined encoded filters and requests the global summary directly", async () => {
+test("API sends combined encoded filters in one request", async () => {
   const previous = globalThis.fetch;
   const calls = [];
-  const summary = { totalCount: 125, readyCount: 110, totalRows: 850000 };
   const page = {
     items: [],
     page: 2,
@@ -520,13 +474,7 @@ test("API sends combined encoded filters and requests the global summary directl
   globalThis.fetch = async (url, options) => {
     calls.push(url);
     assert.equal(options.credentials, "include");
-    return new Response(
-      JSON.stringify(url.endsWith("/summary") ? summary : page),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      },
-    );
+    return Response.json(page);
   };
   try {
     assert.deepEqual(
@@ -546,12 +494,7 @@ test("API sends combined encoded filters and requests the global summary directl
       search: "Łódź & 100%_",
       readyOnly: "true",
     });
-    assert.deepEqual(
-      await apiAdapter.getDatasetsSummary("api:owner:1"),
-      summary,
-    );
-    assert.equal(calls.length, 2);
-    assert.equal(calls[1], "/api/datasets/summary");
+    assert.equal(calls.length, 1);
   } finally {
     globalThis.fetch = previous;
   }

@@ -121,7 +121,6 @@ const ready = {
     columnCount: 2,
   },
 };
-const summary = { totalCount: 125, readyCount: 110, totalRows: 850000 };
 
 test("DataPage forwards URL filters, sort and pagination and renders saved quality", async () => {
   const client = queryClient();
@@ -302,7 +301,6 @@ test("empty search results keep search and clear-filter controls available", () 
       totalPages: 1,
     },
   );
-  client.setQueryData(queryKeys.datasets.summary(cacheScope), summary);
   try {
     const html = render(h(DataPage), client, {
       path: "/data",
@@ -533,10 +531,9 @@ test("dataset mutations refresh all filtered pages and invalidate affected metad
     queryKeys.datasets.page(cacheScope, 1, 25),
     queryKeys.datasets.page(cacheScope, 2, 50, "sales", true),
     queryKeys.datasets.page(cacheScope, 1, 25, "revenue", false),
-    queryKeys.datasets.summary(cacheScope),
   ];
-  const otherKey = queryKeys.datasets.summary("api:other:1");
-  client.setQueryData(otherKey, summary);
+  const otherKey = queryKeys.datasets.page("api:other:1", 1, 25);
+  client.setQueryData(otherKey, {});
   let operations;
   function Mutations() {
     operations = {
@@ -745,7 +742,6 @@ test("delete dataset skips usage scans and invalidates dependent caches", async 
   const staleKeys = [
     queryKeys.datasets.page(cacheScope, 1, 25),
     queryKeys.datasets.page(cacheScope, 2, 50, "sales", true),
-    queryKeys.datasets.summary(cacheScope),
     queryKeys.dashboards.detail(cacheScope, "board"),
     queryKeys.dashboards.editorState(cacheScope, "board"),
     queryKeys.dashboards.widgets(cacheScope, "board"),
@@ -866,7 +862,7 @@ test("demo deletion detaches widgets and increments dashboard revisions", async 
       );
     }
     assert.equal(
-      (await demoAdapter.getDatasetsSummary()).totalCount,
+      (await demoAdapter.listDatasets()).totalCount,
       state.datasets.length - 1,
     );
 

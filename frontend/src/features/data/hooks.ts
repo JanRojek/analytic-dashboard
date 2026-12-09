@@ -96,7 +96,6 @@ export function useDeleteDataset() {
     mutationFn: (datasetId: string) => adapter.deleteDataset(datasetId),
 
     onSuccess: async (_, datasetId) => {
-      // All filtered pages and the account-wide summary share this prefix.
       await queryClient.invalidateQueries({
         queryKey: queryKeys.datasets.list(cacheScope),
       });

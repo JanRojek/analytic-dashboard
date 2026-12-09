@@ -58,12 +58,6 @@ export interface DatasetListParams extends PaginationParams {
   sort?: DatasetSort;
 }
 
-export interface DatasetSummary {
-  totalCount: number;
-  readyCount: number;
-  totalRows: number;
-}
-
 export interface PagedResult<T> {
   items: T[];
   page: number;
@@ -192,7 +186,6 @@ export interface DataAdapter {
   listDatasets(
     params?: DatasetListParams,
   ): Promise<PagedResult<DatasetListItem>>;
-  getDatasetsSummary(): Promise<DatasetSummary>;
   getDataset(datasetId: string): Promise<DatasetDetails>;
   renameDataset(datasetId: string, name: string): Promise<void>;
   getDatasetUsage(datasetId: string): Promise<DatasetUsageDashboard[]>;

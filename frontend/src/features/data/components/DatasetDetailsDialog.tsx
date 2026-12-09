@@ -82,7 +82,7 @@ export function DatasetDetailsDialog({
           </p>
         ) : (
           <>
-            <div className="dataset-dialog-indicators">
+            <div className="dataset-dialog-indicators aperture-library-status-group">
               <DatasetLibraryStatus
                 status={
                   version

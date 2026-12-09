@@ -35,8 +35,6 @@ export const queryKeys = {
         datasetType,
       ] as const,
 
-    summary: (scope: string) => ["datasets", scope, "summary"] as const,
-
     detail: (scope: string, datasetId: Id) =>
       ["dataset", scope, datasetId] as const,
 

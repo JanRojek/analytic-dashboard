@@ -14,7 +14,7 @@ export function DatasetUsageSection({
 
   return (
     <section className="dataset-dialog-section" aria-label="Used by dashboards">
-      <div className="dataset-dialog-usage-heading">
+      <div className="aperture-related-heading">
         <h3>Used by dashboards</h3>
         {usage.isSuccess && !usage.isFetching && dashboards && (
           <span className="muted">
@@ -41,11 +41,11 @@ export function DatasetUsageSection({
           </Button>
         </>
       ) : dashboards?.length ? (
-        <ul className="dataset-dialog-links" role="list">
+        <ul className="aperture-related-list" role="list">
           {dashboards.map(({ id, name }) => (
             <li key={id}>
               <Link to={`/dashboards/${encodeURIComponent(id)}/view`}>
-                <span className="dataset-dialog-dashboard-icon">
+                <span className="aperture-related-icon">
                   <LayoutDashboard
                     size={18}
                     strokeWidth={1.75}
@@ -59,7 +59,7 @@ export function DatasetUsageSection({
           ))}
         </ul>
       ) : (
-        <p className="dataset-dialog-usage-empty muted">
+        <p className="aperture-related-empty muted">
           <LayoutDashboard size={18} strokeWidth={1.75} aria-hidden="true" />
           No dashboards use this dataset.
         </p>

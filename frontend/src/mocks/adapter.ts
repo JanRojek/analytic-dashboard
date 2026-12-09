@@ -106,21 +106,6 @@ export const demoAdapter: DataAdapter = {
       totalPages,
     };
   },
-  async getDatasetsSummary() {
-    const state = readDemoState();
-    const datasets = state.datasets;
-    const ready = datasets.filter(
-      (item) => item.dataset.currentVersion !== null,
-    );
-    return {
-      totalCount: datasets.length,
-      readyCount: ready.length,
-      totalRows: ready.reduce(
-        (sum, item) => sum + item.dataset.currentVersion!.rowCount,
-        0,
-      ),
-    };
-  },
   async getDataset(d) {
     const { dataset, lastUpdatedAtUtc, sourceFileSizeBytes } = requireDataset(
       readDemoState(),

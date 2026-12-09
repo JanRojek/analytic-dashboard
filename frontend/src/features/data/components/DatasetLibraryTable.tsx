@@ -208,7 +208,10 @@ export function DatasetLibraryTable({
       )}
       <Table
         {...resourceTableProps}
-        className={resourceTableProps.className + " dataset-library-table"}
+        className={
+          resourceTableProps.className +
+          " aperture-library-table dataset-library-table"
+        }
         layout="fixed"
         aria-busy={!items || showingPreviousResults}
       >

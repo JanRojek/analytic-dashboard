@@ -227,8 +227,8 @@ export function DataPage() {
     .map((size) => ({ value: String(size), label: `${size} per page` }));
 
   return (
-    <div className="page-content dataset-library">
-      <header className="aperture-library-heading dataset-library-heading">
+    <div className="page-content aperture-library-page dataset-library">
+      <header className="aperture-library-heading aperture-library-title">
         <h1>
           <Database size={28} strokeWidth={1.75} aria-hidden="true" />
           Data
@@ -331,7 +331,7 @@ export function DataPage() {
             </Group>
           )}
 
-          <div className="dataset-library-results">
+          <div className="aperture-library-results dataset-library-results">
             {updating && (
               <DatasetLibraryLoading previous={showingPreviousResults} />
             )}
