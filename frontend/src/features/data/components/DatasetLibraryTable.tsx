@@ -1,92 +1,198 @@
-import { ActionIcon, Menu, Skeleton, Table, Tooltip } from "@mantine/core";
+import { useRef } from "react";
 import {
-  ChevronRight,
-  CircleCheck,
+  ActionIcon,
+  Menu,
+  Skeleton,
+  Table,
+  UnstyledButton,
+} from "@mantine/core";
+import {
+  CircleX,
   Ellipsis,
   Eye,
+  Info,
   Layers,
+  Pencil,
   Trash2,
-  TriangleAlert,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import {
-  ResourceStatus,
-  type ResourceStatusValue,
-} from "../../../components/feedback/WorkspaceFeedback";
 import { DataFormatIcon } from "../../../components/icons/DataFormatIcon";
-import type { DatasetListItem, DatasetReadiness } from "../../../data/types";
+import type { DatasetListItem } from "../../../data/types";
 import { resourceTableProps } from "../../../theme/library";
+import {
+  datasetWorkspacePath,
+  hasActiveImport,
+  type DatasetAction,
+} from "../datasetLibraryActions";
 import { date, number } from "../formatters";
+import {
+  DatasetLibraryQuality,
+  DatasetLibraryStatus,
+} from "./DatasetLibraryIndicators";
 
-const statusStyles = {
-  Ready: "ready",
-  Pending: "pending",
-  Importing: "importing",
-  Failed: "failed",
-  Unknown: "unknown",
-} satisfies Record<DatasetReadiness, ResourceStatusValue>;
+type DatasetActionHandler = (
+  action: DatasetAction,
+  dataset: DatasetListItem,
+  trigger: HTMLButtonElement,
+) => void;
 
-const issueDescription =
-  "This result covers the data quality rules currently supported.";
-
-function DatasetQuality({
+function DatasetLibraryRow({
   dataset,
-  href,
+  showingPreviousResults,
+  onAction,
 }: {
   dataset: DatasetListItem;
-  href?: string;
+  showingPreviousResults: boolean;
+  onAction: DatasetActionHandler;
 }) {
-  if (dataset.status !== "Ready" || !dataset.currentVersion) return "—";
+  const menuTrigger = useRef<HTMLButtonElement>(null);
 
-  const issues = dataset.qualityIssueCount;
-  if (issues == null) return <span className="muted">Not assessed</span>;
-  if (issues === 0)
-    return (
-      <Tooltip
-        label={issueDescription}
-        events={{ hover: true, focus: true, touch: false }}
-        openDelay={350}
-        classNames={{ tooltip: "aperture-help-surface aperture-help-tooltip" }}
-        multiline
-      >
-        <span
-          className="dataset-quality aperture-feedback-tone"
-          data-tone="success"
-          tabIndex={0}
-        >
-          <CircleCheck size={16} aria-hidden="true" />
-          No issues
+  function chooseAction(action: DatasetAction) {
+    if (menuTrigger.current) onAction(action, dataset, menuTrigger.current);
+  }
+  const href = datasetWorkspacePath(dataset.id);
+  const ready = dataset.status === "Ready" && dataset.currentVersion !== null;
+  const currentHref = ready && !showingPreviousResults ? href : undefined;
+  const failed = dataset.status === "Failed";
+  const canDelete = !hasActiveImport(dataset);
+  const prepared = dataset.datasetType === "Prepared";
+  const identity = (
+    <>
+      {prepared ? (
+        <span className="aperture-data-format-icon" aria-hidden="true">
+          <Layers size={24} strokeWidth={1.75} />
         </span>
-      </Tooltip>
-    );
+      ) : (
+        <DataFormatIcon format={dataset.sourceFormat} />
+      )}
+      <span className="dataset-library-name" title={dataset.name}>
+        <strong>{dataset.name}</strong>
+        <span className="muted">
+          {prepared ? "Prepared dataset" : dataset.sourceFormat}
+        </span>
+      </span>
+    </>
+  );
 
-  const warningClass =
-    "dataset-quality dataset-quality-warning aperture-feedback-tone";
-  const issueLabel = `${number.format(issues)} ${issues === 1 ? "issue" : "issues"} found`;
+  const actionsTrigger = (
+    <ActionIcon
+      ref={menuTrigger}
+      variant="subtle"
+      size="md"
+      disabled={showingPreviousResults}
+      aria-label={`Actions for ${dataset.name}`}
+    >
+      <Ellipsis size={18} aria-hidden="true" />
+    </ActionIcon>
+  );
 
-  return href ? (
-    <Link to={href} className={warningClass} data-tone="warning">
-      <TriangleAlert size={14} aria-hidden="true" />
-      {issueLabel}
-      <ChevronRight size={14} aria-hidden="true" />
-    </Link>
-  ) : (
-    <span className={warningClass} data-tone="warning">
-      <TriangleAlert size={14} aria-hidden="true" />
-      {issueLabel}
-    </span>
+  return (
+    <Table.Tr>
+      <Table.Td>
+        {currentHref ? (
+          <Link
+            to={currentHref}
+            title={dataset.name}
+            className="aperture-dataset-identity dataset-library-open"
+          >
+            {identity}
+          </Link>
+        ) : failed && !showingPreviousResults ? (
+          <UnstyledButton
+            className="aperture-dataset-identity dataset-library-open"
+            aria-label={`View import error for ${dataset.name}`}
+            onClick={(event) =>
+              onAction("import-error", dataset, event.currentTarget)
+            }
+          >
+            {identity}
+          </UnstyledButton>
+        ) : (
+          <div className="aperture-dataset-identity">{identity}</div>
+        )}
+      </Table.Td>
+      <Table.Td className="muted">{dataset.datasetType}</Table.Td>
+      <Table.Td data-numeric>
+        {dataset.currentVersion
+          ? number.format(dataset.currentVersion.rowCount)
+          : "—"}
+      </Table.Td>
+      <Table.Td data-numeric>
+        {dataset.currentVersion
+          ? number.format(dataset.currentVersion.columnCount)
+          : "—"}
+      </Table.Td>
+      <Table.Td>
+        <DatasetLibraryStatus status={dataset.status} />
+      </Table.Td>
+      <Table.Td className="muted">{date(dataset.createdAtUtc)}</Table.Td>
+      <Table.Td className="dataset-library-independent-cell">
+        <DatasetLibraryQuality dataset={dataset} href={currentHref} />
+      </Table.Td>
+      <Table.Td className="dataset-library-independent-cell">
+        {showingPreviousResults ? (
+          actionsTrigger
+        ) : (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>{actionsTrigger}</Menu.Target>
+            <Menu.Dropdown>
+              {currentHref ? (
+                <Menu.Item
+                  component={Link}
+                  to={currentHref}
+                  leftSection={<Eye size={16} />}
+                >
+                  Open dataset
+                </Menu.Item>
+              ) : failed ? (
+                <Menu.Item
+                  leftSection={<CircleX size={16} />}
+                  onClick={() => chooseAction("import-error")}
+                >
+                  View import error
+                </Menu.Item>
+              ) : null}
+              <Menu.Item
+                leftSection={<Pencil size={16} />}
+                onClick={() => chooseAction("rename")}
+              >
+                Rename
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<Info size={16} />}
+                onClick={() => chooseAction("details")}
+              >
+                View details
+              </Menu.Item>
+              {canDelete && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Item
+                    color="red"
+                    leftSection={<Trash2 size={16} />}
+                    onClick={() => chooseAction("delete")}
+                  >
+                    Delete dataset
+                  </Menu.Item>
+                </>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        )}
+      </Table.Td>
+    </Table.Tr>
   );
 }
 
 export function DatasetLibraryTable({
   items,
   showingPreviousResults = false,
-  onDelete,
+  onAction,
 }: {
   items?: DatasetListItem[];
   showingPreviousResults?: boolean;
-  onDelete: (dataset: DatasetListItem) => void;
+  onAction: DatasetActionHandler;
 }) {
   return (
     <div
@@ -136,115 +242,14 @@ export function DatasetLibraryTable({
         </Table.Thead>
         <Table.Tbody>
           {items
-            ? items.map((dataset) => {
-                const href = `/data/${encodeURIComponent(dataset.id)}`;
-                const ready =
-                  dataset.status === "Ready" && dataset.currentVersion !== null;
-                const currentHref =
-                  ready && !showingPreviousResults ? href : undefined;
-                const prepared = dataset.datasetType === "Prepared";
-                const identity = (
-                  <>
-                    {prepared ? (
-                      <span
-                        className="aperture-data-format-icon"
-                        aria-hidden="true"
-                      >
-                        <Layers size={24} strokeWidth={1.75} />
-                      </span>
-                    ) : (
-                      <DataFormatIcon format={dataset.sourceFormat} />
-                    )}
-                    <span className="dataset-library-name" title={dataset.name}>
-                      <strong>{dataset.name}</strong>
-                      <span className="muted">
-                        {prepared ? "Prepared dataset" : dataset.sourceFormat}
-                      </span>
-                    </span>
-                  </>
-                );
-
-                const actionsTrigger = (
-                  <ActionIcon
-                    variant="subtle"
-                    size="md"
-                    disabled={showingPreviousResults}
-                    aria-label={`Actions for ${dataset.name}`}
-                  >
-                    <Ellipsis size={18} aria-hidden="true" />
-                  </ActionIcon>
-                );
-
-                return (
-                  <Table.Tr key={dataset.id}>
-                    <Table.Td>
-                      {currentHref ? (
-                        <Link
-                          to={currentHref}
-                          title={dataset.name}
-                          className="aperture-dataset-identity dataset-library-open"
-                        >
-                          {identity}
-                        </Link>
-                      ) : (
-                        <div className="aperture-dataset-identity">
-                          {identity}
-                        </div>
-                      )}
-                    </Table.Td>
-                    <Table.Td className="muted">{dataset.datasetType}</Table.Td>
-                    <Table.Td data-numeric>
-                      {dataset.currentVersion
-                        ? number.format(dataset.currentVersion.rowCount)
-                        : "—"}
-                    </Table.Td>
-                    <Table.Td data-numeric>
-                      {dataset.currentVersion
-                        ? number.format(dataset.currentVersion.columnCount)
-                        : "—"}
-                    </Table.Td>
-                    <Table.Td>
-                      <ResourceStatus status={statusStyles[dataset.status]} />
-                    </Table.Td>
-                    <Table.Td className="muted">
-                      {date(dataset.createdAtUtc)}
-                    </Table.Td>
-                    <Table.Td className="dataset-library-independent-cell">
-                      <DatasetQuality dataset={dataset} href={currentHref} />
-                    </Table.Td>
-                    <Table.Td className="dataset-library-independent-cell">
-                      {showingPreviousResults ? (
-                        actionsTrigger
-                      ) : (
-                        <Menu position="bottom-end" withinPortal>
-                          <Menu.Target>{actionsTrigger}</Menu.Target>
-                          <Menu.Dropdown>
-                            {currentHref && (
-                              <>
-                                <Menu.Item
-                                  component={Link}
-                                  to={currentHref}
-                                  leftSection={<Eye size={16} />}
-                                >
-                                  Open dataset
-                                </Menu.Item>
-                                <Menu.Divider />
-                              </>
-                            )}
-                            <Menu.Item
-                              color="red"
-                              leftSection={<Trash2 size={16} />}
-                              onClick={() => onDelete(dataset)}
-                            >
-                              Delete dataset
-                            </Menu.Item>
-                          </Menu.Dropdown>
-                        </Menu>
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })
+            ? items.map((dataset) => (
+                <DatasetLibraryRow
+                  key={dataset.id}
+                  dataset={dataset}
+                  onAction={onAction}
+                  showingPreviousResults={showingPreviousResults}
+                />
+              ))
             : [66, 50, 58].map((width) => (
                 <Table.Tr key={width} aria-hidden="true">
                   <Table.Td>

@@ -8,12 +8,16 @@ type WorkspaceDialogProps = Pick<
   "opened" | "onClose" | "size" | "children"
 > & {
   title: string;
+  subtitle?: string;
+  busy?: boolean;
   icon: LucideIcon;
   tone: "standard" | "information" | "warning" | "destructive";
 };
 
 export function WorkspaceDialog({
   title,
+  subtitle,
+  busy = false,
   icon: Icon,
   tone,
   ...props
@@ -25,14 +29,20 @@ export function WorkspaceDialog({
       padding="var(--aperture-space-24)"
       centered
       closeOnClickOutside={false}
-      closeButtonProps={{ "aria-label": "Close dialog" }}
+      closeOnEscape={!busy}
+      closeButtonProps={{ "aria-label": "Close dialog", disabled: busy }}
       overlayProps={{ backgroundOpacity: 0.4, blur: 0 }}
       title={
         <>
           <span className="aperture-dialog-icon" data-tone={tone}>
             <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
           </span>
-          <span className="aperture-dialog-title-text">{title}</span>
+          <span className="aperture-dialog-title-text">
+            {title}
+            {subtitle && (
+              <span className="aperture-dialog-subtitle">{subtitle}</span>
+            )}
+          </span>
         </>
       }
       classNames={{

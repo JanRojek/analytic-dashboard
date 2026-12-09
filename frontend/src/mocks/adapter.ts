@@ -1,3 +1,4 @@
+import { normalizeDatasetName } from "../data/datasetName.ts";
 import type {
   DataAdapter,
   Dataset,
@@ -139,9 +140,8 @@ export const demoAdapter: DataAdapter = {
     };
   },
   async renameDataset(d, name) {
-    const normalized = normalizedName(name, 200);
-    if (normalized.includes("\0"))
-      throw new Error("Dataset name cannot contain a null character.");
+    const { name: normalized, error } = normalizeDatasetName(name);
+    if (error) throw new Error(error);
 
     mutateDemoState((state) => {
       const item = requireDataset(state, d);

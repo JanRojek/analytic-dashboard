@@ -23,6 +23,13 @@
   overflow-wrap: anywhere;
 }
 
+.aperture-dialog-subtitle {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
 .aperture-dialog-close {
   flex: none;
 }

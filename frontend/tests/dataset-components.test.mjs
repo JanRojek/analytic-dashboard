@@ -11,6 +11,8 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createServer } from "vite";
 import react from "@vitejs/plugin-react";
+import { normalizeDatasetName } from "../src/data/datasetName.ts";
+import { hasActiveImport } from "../src/features/data/datasetLibraryActions.ts";
 import { queryKeys } from "../src/data/queryKeys.ts";
 import { demoAdapter } from "../src/mocks/adapter.ts";
 import { createSeed } from "../src/mocks/seed.ts";
@@ -251,6 +253,41 @@ test("library keeps the previous page only within the same account session", asy
     stop();
     client.clear();
   }
+});
+
+test("dataset rename counts Unicode code points and matches server whitespace rules", () => {
+  const valid = "🧪".repeat(200);
+  assert.deepEqual(normalizeDatasetName(`\u0085 ${valid}\u2003`), {
+    name: valid,
+    error: null,
+  });
+  assert.match(normalizeDatasetName(valid + "x").error, /200 characters/);
+  assert.match(
+    normalizeDatasetName("\u0085\u2003").error,
+    /Enter a dataset name/,
+  );
+  assert.match(normalizeDatasetName("data\0set").error, /null character/);
+  assert.equal(normalizeDatasetName("\ufeffname").name, "\ufeffname");
+});
+
+test("a ready dataset with a pending publication is still protected from deletion", () => {
+  assert.equal(hasActiveImport(ready), false);
+  assert.equal(
+    hasActiveImport({ ...ready, latestImportStatus: "Pending" }),
+    true,
+  );
+  assert.equal(
+    hasActiveImport({ ...ready, latestImportStatus: "Running" }),
+    true,
+  );
+  assert.equal(
+    hasActiveImport({
+      ...ready,
+      status: "Importing",
+      latestImportStatus: null,
+    }),
+    true,
+  );
 });
 
 test("empty search results keep search and clear-filter controls available", () => {

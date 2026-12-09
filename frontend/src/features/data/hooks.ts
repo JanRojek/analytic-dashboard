@@ -8,6 +8,7 @@ import { useSession } from "../../session/SessionContext";
 import { queryKeys } from "../../data/queryKeys";
 import type { DatasetListParams } from "../../data/types";
 import { normalizeDatasetListParams } from "../../data/pagination";
+import { hasActiveImport } from "./datasetLibraryActions";
 
 export function useDatasets(
   params: DatasetListParams = {},
@@ -51,13 +52,7 @@ export function useDatasets(
       pollImports &&
       mode === "api" &&
       !query.state.error &&
-      query.state.data?.items.some(
-        ({ status, latestImportStatus }) =>
-          status === "Pending" ||
-          status === "Importing" ||
-          latestImportStatus === "Pending" ||
-          latestImportStatus === "Running",
-      )
+      query.state.data?.items.some(hasActiveImport)
         ? 4_000
         : false,
   });
@@ -65,7 +60,11 @@ export function useDatasets(
 
 const IMPORT_STATUS_POLL_INTERVAL_MS = 750;
 
-export function useImportStatus(datasetId: string, enabled = true) {
+export function useImportStatus(
+  datasetId: string,
+  enabled = true,
+  fresh = false,
+) {
   const { adapter, cacheScope, mode } = useSession();
 
   return useQuery({
@@ -73,6 +72,7 @@ export function useImportStatus(datasetId: string, enabled = true) {
     queryFn: () => adapter.getImportStatus(datasetId),
 
     enabled: mode === "api" && enabled && Boolean(datasetId),
+    refetchOnMount: fresh ? "always" : undefined,
 
     refetchInterval: (query) => {
       if (query.state.error) return false;
@@ -173,16 +173,18 @@ export function useDatasetUsage(datasetId: string, enabled: boolean) {
     queryFn: () => adapter.getDatasetUsage(datasetId),
     enabled: enabled && Boolean(datasetId),
     staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 
-export function useDataset(datasetId: string, enabled = true) {
+export function useDataset(datasetId: string, enabled = true, fresh = false) {
   const { adapter, cacheScope } = useSession();
 
   return useQuery({
     queryKey: queryKeys.datasets.detail(cacheScope, datasetId),
     queryFn: () => adapter.getDataset(datasetId),
     enabled: enabled && Boolean(datasetId),
+    refetchOnMount: fresh ? "always" : undefined,
   });
 }
 

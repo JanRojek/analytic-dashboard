@@ -1,19 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Group,
   Loader,
-  Modal,
   Pagination,
   Select,
   Tabs,
   TextInput,
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
+import { createNotificationsStore } from "@mantine/notifications";
 import { CircleX, Database, Layers, Plus, Search } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
-import { ErrorState } from "../../../components/Feedback";
+import { showToast } from "../../../components/feedback/showToast";
+import { WorkspaceNotifications } from "../../../components/feedback/WorkspaceNotifications";
 import { ResourceState } from "../../../components/feedback/WorkspaceFeedback";
 import {
   COLLECTION_PAGE_SIZES,
@@ -32,10 +33,15 @@ import {
   DatasetLibraryFilters,
 } from "../components/DatasetLibraryFilters";
 import { DatasetLibraryTable } from "../components/DatasetLibraryTable";
+import { DatasetDetailsDialog } from "../components/DatasetDetailsDialog";
+import { DeleteDatasetDialog } from "../components/DeleteDatasetDialog";
+import { ImportFailureDialog } from "../components/ImportFailureDialog";
+import { RenameDatasetDialog } from "../components/RenameDatasetDialog";
+import type { DatasetAction } from "../datasetLibraryActions";
 import { ImportDataDialog } from "../components/ImportDataDialog";
 import { qualityLabels, statusLabels } from "../datasetLibraryOptions";
 import { number } from "../formatters";
-import { useDatasets, useDeleteDataset } from "../hooks";
+import { useDatasets } from "../hooks";
 
 const sortLabels = {
   Newest: "Newest first",
@@ -69,9 +75,15 @@ function DatasetLibraryLoading({ previous }: { previous: boolean }) {
 
 export function DataPage() {
   const [importOpen, setImportOpen] = useState(false);
-  const [deleting, setDeleting] = useState<DatasetListItem | null>(null);
+  const [selection, setSelection] = useState<{
+    action: DatasetAction;
+    dataset: DatasetListItem;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
+  const focusAfterClose = useRef<HTMLButtonElement | null>(null);
+  const [toastStore] = useState(createNotificationsStore);
   const [params, setParams] = useSearchParams();
-  const remove = useDeleteDataset();
 
   const pagination = normalizePagination({
     page: Number(params.get("page") ?? 1),
@@ -110,6 +122,11 @@ export function DataPage() {
   const showingPreviousResults =
     Boolean(result) && (searching || datasets.isPlaceholderData);
   const updating = searching || datasets.isFetching;
+  const selectedDataset = selection
+    ? (!showingPreviousResults &&
+        result?.items.find(({ id }) => id === selection.dataset.id)) ||
+      selection.dataset
+    : null;
   const hasFilters = statuses.length > 0 || quality.length > 0;
   const filtered = Boolean(search.trim() || hasFilters);
 
@@ -169,6 +186,33 @@ export function DataPage() {
     });
   }
 
+  useEffect(() => {
+    if (selection || !focusAfterClose.current) return;
+
+    const trigger = focusAfterClose.current;
+    focusAfterClose.current = null;
+    const target = trigger.isConnected ? trigger : importButton.current;
+    target?.focus({ preventScroll: true });
+  }, [selection]);
+
+  function selectAction(
+    action: DatasetAction,
+    dataset: DatasetListItem,
+    trigger: HTMLButtonElement,
+  ) {
+    if (!showingPreviousResults) setSelection({ action, dataset, trigger });
+  }
+
+  function closeDialog() {
+    focusAfterClose.current = selection?.trigger ?? null;
+    setSelection(null);
+  }
+
+  function completeAction(title: string) {
+    closeDialog();
+    showToast(toastStore, { tone: "success", title });
+  }
+
   function changePage(page: number) {
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -190,6 +234,7 @@ export function DataPage() {
           Data
         </h1>
         <Button
+          ref={importButton}
           leftSection={<Plus size={18} />}
           onClick={() => setImportOpen(true)}
         >
@@ -291,7 +336,7 @@ export function DataPage() {
               <DatasetLibraryLoading previous={showingPreviousResults} />
             )}
             {!result && (searching || datasets.isPending) ? (
-              <DatasetLibraryTable onDelete={setDeleting} />
+              <DatasetLibraryTable onAction={selectAction} />
             ) : datasets.isError && !searching ? (
               <ResourceState
                 Icon={CircleX}
@@ -346,10 +391,7 @@ export function DataPage() {
                 <DatasetLibraryTable
                   items={result.items}
                   showingPreviousResults={showingPreviousResults}
-                  onDelete={(dataset) => {
-                    remove.reset();
-                    setDeleting(dataset);
-                  }}
+                  onAction={selectAction}
                 />
                 <footer className="aperture-library-footer">
                   <span className="muted">
@@ -383,47 +425,27 @@ export function DataPage() {
         opened={importOpen}
         onClose={() => setImportOpen(false)}
       />
-      <Modal
-        opened={!!deleting}
-        onClose={() => {
-          if (!remove.isPending) setDeleting(null);
-        }}
-        title="Delete this dataset?"
-        centered
-        closeOnClickOutside={!remove.isPending}
-        closeOnEscape={!remove.isPending}
-        withCloseButton={!remove.isPending}
-      >
-        <p className="data-dialog-description">
-          “{deleting?.name}” and its data will be permanently removed. This
-          cannot be undone. If dashboard widgets use this dataset, they will
-          keep their layout and settings but lose their data source.
-        </p>
-        {remove.error && <ErrorState error={remove.error} />}
-        <div className="dialog-footer">
-          <Button
-            variant="default"
-            disabled={remove.isPending}
-            onClick={() => setDeleting(null)}
-          >
-            Keep dataset
-          </Button>
-          <Button
-            color="red"
-            loading={remove.isPending}
-            disabled={remove.isPending || showingPreviousResults}
-            onClick={() => {
-              if (deleting && !showingPreviousResults) {
-                remove.mutate(deleting.id, {
-                  onSuccess: () => setDeleting(null),
-                });
-              }
-            }}
-          >
-            Delete dataset
-          </Button>
-        </div>
-      </Modal>
+      {selectedDataset && selection?.action === "rename" && (
+        <RenameDatasetDialog
+          dataset={selectedDataset}
+          onClose={closeDialog}
+          onSuccess={() => completeAction("Dataset renamed")}
+        />
+      )}
+      {selectedDataset && selection?.action === "details" && (
+        <DatasetDetailsDialog dataset={selectedDataset} onClose={closeDialog} />
+      )}
+      {selectedDataset && selection?.action === "delete" && (
+        <DeleteDatasetDialog
+          dataset={selectedDataset}
+          onClose={closeDialog}
+          onSuccess={() => completeAction("Dataset deleted")}
+        />
+      )}
+      {selectedDataset && selection?.action === "import-error" && (
+        <ImportFailureDialog dataset={selectedDataset} onClose={closeDialog} />
+      )}
+      <WorkspaceNotifications store={toastStore} />
     </div>
   );
 }

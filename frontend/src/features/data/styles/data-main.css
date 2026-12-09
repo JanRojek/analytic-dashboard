@@ -96,33 +96,6 @@
   text-decoration: underline;
 }
 
-.data-dialog-description {
-  color: #61715e;
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.dataset-usage-list {
-  margin: 12px 0 0;
-  padding-left: 18px;
-}
-
-.dataset-usage-list li {
-  margin: 5px 0;
-}
-
-.dataset-usage-list a {
-  color: #765c26;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.data-page :is(button, a):focus-visible:not(.aperture-button),
-.import-dialog button:focus-visible:not(.aperture-button) {
-  outline: 2px solid #28634f;
-  outline-offset: 3px;
-}
-
 .null-value {
   display: inline-block;
   padding: 2px 5px;
