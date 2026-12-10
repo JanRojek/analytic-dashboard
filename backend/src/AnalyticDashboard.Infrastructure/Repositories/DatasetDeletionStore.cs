@@ -13,15 +13,18 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
     private readonly AppDbContext _dbContext;
     private readonly IStorageCleanupQueue _cleanupQueue;
     private readonly IOwnerWriteTransactionFactory _transactionFactory;
+    private readonly TimeProvider _timeProvider;
 
     public DatasetDeletionStore(
         AppDbContext dbContext,
         IStorageCleanupQueue cleanupQueue,
-        IOwnerWriteTransactionFactory transactionFactory)
+        IOwnerWriteTransactionFactory transactionFactory,
+        TimeProvider timeProvider)
     {
         _dbContext = dbContext;
         _cleanupQueue = cleanupQueue;
         _transactionFactory = transactionFactory;
+        _timeProvider = timeProvider;
     }
 
     public async Task<DatasetDeletionOutcome> DeleteAsync(
@@ -85,8 +88,10 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
             widget.DetachDataset();
         }
 
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         foreach (var dashboard in dashboards)
         {
+            dashboard.MarkUpdated(nowUtc);
             dashboard.AdvanceRevision();
         }
 

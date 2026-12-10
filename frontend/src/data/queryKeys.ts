@@ -1,8 +1,10 @@
 import type {
+  DashboardListParams,
   DatasetQualityFilter,
   DatasetReadiness,
   DatasetSort,
   DatasetType,
+  LastUpdatedRange,
 } from "./types.ts";
 
 type Id = string | number | undefined;
@@ -21,6 +23,7 @@ export const queryKeys = {
       sort: DatasetSort = "Newest",
       quality: readonly DatasetQualityFilter[] = [],
       datasetType: DatasetType | "All" = "All",
+      updated: readonly LastUpdatedRange[] = [],
     ) =>
       [
         "datasets",
@@ -33,6 +36,7 @@ export const queryKeys = {
         sort,
         quality,
         datasetType,
+        updated,
       ] as const,
 
     detail: (scope: string, datasetId: Id) =>
@@ -57,8 +61,29 @@ export const queryKeys = {
   dashboards: {
     list: (scope: string) => ["dashboards", scope] as const,
 
-    page: (scope: string, page: number, pageSize: number) =>
-      ["dashboards", scope, page, pageSize] as const,
+    page: (
+      scope: string,
+      page: number,
+      pageSize: number,
+      {
+        search = "",
+        content = [],
+        datasetIds = [],
+        updated = [],
+        sort = "LastUpdated",
+      }: DashboardListParams = {},
+    ) =>
+      [
+        "dashboards",
+        scope,
+        page,
+        pageSize,
+        search,
+        content,
+        datasetIds,
+        updated,
+        sort,
+      ] as const,
 
     detail: (scope: string, dashboardId: Id) =>
       ["dashboard", scope, dashboardId] as const,

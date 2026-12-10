@@ -18,7 +18,7 @@ import type {
 
 import {
   normalizeDatasetListParams,
-  normalizePagination,
+  normalizeDashboardListParams,
 } from "./pagination.ts";
 
 const sessionExpiryListeners = new Set<() => void>();
@@ -207,6 +207,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
         sort,
         quality,
         datasetType,
+        updated,
       } = normalizeDatasetListParams(params);
       if (datasetType === "Prepared") {
         return Promise.resolve({
@@ -226,6 +227,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       if (readyOnly) query.set("readyOnly", "true");
       for (const status of statuses) query.append("status", status);
       for (const filter of quality) query.append("quality", filter);
+      for (const range of updated) query.append("updated", range);
       if (sort !== "Newest") query.set("sort", sort);
       return send<PagedResult<DatasetListItem>>(`/datasets?${query}`);
     },
@@ -269,10 +271,18 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       ).items;
     },
     listDashboards(params) {
-      const { page, pageSize } = normalizePagination(params);
-      return send<PagedResult<DashboardListItem>>(
-        `/dashboards?page=${page}&pageSize=${pageSize}`,
-      );
+      const { page, pageSize, search, content, datasetIds, updated, sort } =
+        normalizeDashboardListParams(params);
+      const query = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (search) query.set("search", search);
+      for (const filter of content) query.append("content", filter);
+      for (const id of datasetIds) query.append("datasetId", id);
+      for (const range of updated) query.append("updated", range);
+      if (sort !== "LastUpdated") query.set("sort", sort);
+      return send<PagedResult<DashboardListItem>>(`/dashboards?${query}`);
     },
     getDashboard: (dashboardId) => send<Dashboard>(dashboardPath(dashboardId)),
     async getDashboardEditorState(dashboardId) {

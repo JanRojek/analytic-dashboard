@@ -1128,6 +1128,72 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
     }
 
     [Fact]
+    public async Task UpdateDashboardWidgets_UpdatesDateOnlyWhenCommittedStateChanges()
+    {
+        var owner = Guid.NewGuid();
+        var seeded = await SeedDashboardAsync(owner);
+        var previousDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var dashboard = db.Dashboards.Where(item => item.Id == seeded.DashboardId);
+        Task<DateTime?> ReadDateAsync() => dashboard
+            .Select(item => item.LastUpdatedAtUtc)
+            .SingleAsync(CancellationToken);
+
+        var initial = ValidUpdateRequest(seeded).Widgets!.Select(widget => widget!).ToArray();
+        var same = initial
+            .Reverse()
+            .Select(widget => widget with { Title = $" {widget.Title} " })
+            .ToArray();
+        var moved = initial
+            .Select(widget => widget with { Layout = widget.Layout! with { Y = 40 } })
+            .ToArray();
+        var reconfigured = moved
+            .Select(widget => widget with { Title = "New title" })
+            .ToArray();
+        var added = reconfigured.Append(
+            CreateUpdate(Guid.NewGuid(), seeded.DatasetId, "New widget", new WidgetLayoutRequest(0, 70, 12, 20))
+        ).ToArray();
+
+        (DashboardWidgetUpdateRequest[] Widgets, long Expected, HttpStatusCode Status, bool ChangesDate)[] saves =
+        [
+            (initial, 0, HttpStatusCode.OK, true),
+            (same, 1, HttpStatusCode.OK, false),
+            (moved, 2, HttpStatusCode.OK, true),
+            (reconfigured, 3, HttpStatusCode.OK, true),
+            (added, 4, HttpStatusCode.OK, true),
+            (reconfigured, 5, HttpStatusCode.OK, true),
+            (added, 5, HttpStatusCode.Conflict, false)
+        ];
+
+        foreach (var (widgets, expected, status, changesDate) in saves)
+        {
+            await dashboard.ExecuteUpdateAsync(
+                setters => setters.SetProperty(item => item.LastUpdatedAtUtc, previousDate),
+                CancellationToken
+            );
+            using var request = CreatePutRequest(
+                seeded.DashboardId, new UpdateDashboardWidgetsRequest(widgets, expected), owner);
+            using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+            Assert.Equal(status, response.StatusCode);
+
+            var date = await ReadDateAsync();
+            if (changesDate)
+            {
+                Assert.True(date > previousDate);
+            }
+            else
+            {
+                Assert.Equal(previousDate, date);
+            }
+
+            Assert.Equal(status == HttpStatusCode.OK ? expected + 1 : 6,
+                await ReadDashboardRevisionAsync(seeded.DashboardId));
+        }
+    }
+
+    [Fact]
     public async Task UpdateDashboardWidgets_ShouldSynchronizeCreateUpdateDelete_WhenRequestIsValid()
     {
         var userId = Guid.NewGuid();

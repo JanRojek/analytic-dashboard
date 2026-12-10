@@ -1,6 +1,12 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using AnalyticDashboard.Api.Contracts.Dashboards;
+using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Dashboards.GetDashboards;
+using AnalyticDashboard.Application.Datasets.GetDatasets;
+using AnalyticDashboard.Domain.Analytics;
+using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Infrastructure.Repositories;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -23,9 +29,15 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     private static HttpRequestMessage CreateGetRequest(
         Guid? userId = null,
         int? page = null,
-        int? pageSize = null)
+        int? pageSize = null,
+        string? filters = null)
     {
         var queryParameters = new List<string>();
+
+        if (filters is not null)
+        {
+            queryParameters.Add(filters);
+        }
 
         if (page.HasValue)
         {
@@ -110,12 +122,14 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     private async Task<GetDashboardsResponse> GetSuccessfulResponseAsync(
         Guid userId,
         int? page = null,
-        int? pageSize = null)
+        int? pageSize = null,
+        string? filters = "sort=Newest")
     {
         using var request = CreateGetRequest(
             userId,
             page,
-            pageSize
+            pageSize,
+            filters
         );
 
         using var response = await _fixture.Client.SendAsync(
@@ -167,6 +181,8 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(dashboardA.Name, itemA.Name);
+        Assert.Equal(itemA.CreatedAtUtc, itemA.LastUpdatedAtUtc);
+        Assert.Equal(0, itemA.WidgetCount);
         Assert.InRange(
             itemA.CreatedAtUtc,
             dashboardA.CreatedAtUtc.AddMilliseconds(-1),
@@ -450,5 +466,199 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(1, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
         Assert.Equal(dashboards[0].Id, Assert.Single(result.Items).Id);
+    }
+
+    [Fact]
+    public async Task GetDashboards_FiltersWholeCollectionAndCountsOnlyActiveWidgets()
+    {
+        var owner = Guid.NewGuid();
+        var foreignOwner = Guid.NewGuid();
+        var source = new Dataset(owner, "Sales");
+        var otherSource = new Dataset(owner, "Expenses");
+        var foreignSource = new Dataset(foreignOwner, "Private");
+        var first = new Dashboard(owner, "Q%_ First");
+        var second = new Dashboard(owner, "Q%_ Second");
+        var empty = new Dashboard(owner, "Q%_ Empty");
+        var wrongName = new Dashboard(owner, "Qxx");
+        var noMatch = new Dashboard(owner, "Q%_ No match");
+        var foreign = new Dashboard(foreignOwner, "Q%_ Private");
+
+        Widget Connect(Dashboard dashboard, Dataset dataset) => new(
+            dashboard.Id, dataset.Id, WidgetType.BarChart, "Revenue",
+            "Country", "Amount", AggregationType.Sum, new WidgetLayout(0, 0, 12, 20)
+        );
+
+        var detached = Connect(first, source);
+        detached.DetachDataset();
+        var deleted = Connect(empty, source);
+        deleted.DetachDataset();
+        deleted.MarkDeleted();
+        var referenceTime = DateTime.UtcNow;
+        first.MarkUpdated(referenceTime.AddDays(-1));
+        second.MarkUpdated(referenceTime.AddDays(-12));
+        noMatch.MarkUpdated(referenceTime.AddDays(-40));
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(
+            source, otherSource, foreignSource, first, second, empty, wrongName, noMatch, foreign,
+            Connect(first, source), Connect(second, otherSource), Connect(wrongName, source),
+            Connect(noMatch, source), Connect(foreign, foreignSource), detached, deleted
+        );
+        await db.SaveChangesAsync(CancellationToken);
+
+        var search = Uri.EscapeDataString("q%_");
+        var page = await GetSuccessfulResponseAsync(
+            owner,
+            page: 2,
+            pageSize: 1,
+            filters: $"search={search}&content=ContainsWidgets&datasetId={source.Id}"
+                     + $"&datasetId={otherSource.Id}&updated=Last7Days&updated=Days8To30&sort=MostWidgets"
+        );
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(2, page.TotalPages);
+        var item = Assert.Single(page.Items);
+        Assert.Equal(second.Id, item.Id);
+        Assert.Equal(1, item.WidgetCount);
+
+        var both = await GetSuccessfulResponseAsync(
+            owner, filters: $"search={search}&content=Empty&content=ContainsWidgets");
+        Assert.Equal(4, both.TotalCount);
+        Assert.Equal(2, Assert.Single(both.Items, item => item.Id == first.Id).WidgetCount);
+
+        var emptyPage = await GetSuccessfulResponseAsync(owner, filters: "content=Empty");
+        Assert.Equal(empty.Id, Assert.Single(emptyPage.Items).Id);
+        Assert.Equal(0, Assert.Single(emptyPage.Items).WidgetCount);
+
+        var foreignSources = await GetSuccessfulResponseAsync(
+            owner, filters: $"datasetId={foreignSource.Id}");
+        Assert.Empty(foreignSources.Items);
+    }
+
+    [Fact]
+    public async Task GetDashboards_SortsEveryModeWithStableIdTiesAndUnknownDatesLast()
+    {
+        var owner = Guid.NewGuid();
+        var source = new Dataset(owner, "Source");
+        var alpha = new Dashboard(owner, "Alpha");
+        var beta = new Dashboard(owner, "Beta");
+        var unknown = new Dashboard(owner, "Zulu");
+        var baseline = new DateTime(2026, 8, 20, 10, 0, 0, DateTimeKind.Utc);
+        alpha.MarkUpdated(baseline.AddHours(1));
+        beta.MarkUpdated(baseline.AddHours(2));
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(
+            source, alpha, beta, unknown,
+            new Widget(beta.Id, source.Id, WidgetType.BarChart, "Revenue", "Country",
+                "Amount", AggregationType.Sum, new WidgetLayout(0, 0, 12, 20))
+        );
+        await db.SaveChangesAsync(CancellationToken);
+
+        await SetCreatedAtUtcAsync(
+            (alpha, baseline.AddHours(2)), (beta, baseline), (unknown, baseline.AddHours(1))
+        );
+        await db.Dashboards.Where(dashboard => dashboard.Id == unknown.Id)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(dashboard => dashboard.LastUpdatedAtUtc, (DateTime?)null),
+                CancellationToken
+            );
+
+        var tiedById = new[] { alpha.Id, unknown.Id }.Order().ToArray();
+        (string? Sort, Guid[] Ids)[] cases =
+        [
+            (null, [beta.Id, alpha.Id, unknown.Id]),
+            ("LastUpdated", [beta.Id, alpha.Id, unknown.Id]),
+            ("Newest", [alpha.Id, unknown.Id, beta.Id]),
+            ("Oldest", [beta.Id, unknown.Id, alpha.Id]),
+            ("NameAscending", [alpha.Id, beta.Id, unknown.Id]),
+            ("NameDescending", [unknown.Id, beta.Id, alpha.Id]),
+            ("MostWidgets", [beta.Id, .. tiedById]),
+            ("FewestWidgets", [.. tiedById, beta.Id])
+        ];
+
+        foreach (var (sort, ids) in cases)
+        {
+            var result = await GetSuccessfulResponseAsync(
+                owner, filters: sort is null ? null : $"sort={sort}");
+            Assert.Equal(ids, result.Items.Select(item => item.Id));
+            Assert.Null(Assert.Single(result.Items, item => item.Id == unknown.Id).LastUpdatedAtUtc);
+        }
+    }
+
+    [Theory]
+    [InlineData("content=Unknown")]
+    [InlineData("updated=0")]
+    [InlineData("sort=Unknown")]
+    [InlineData("datasetId=invalid")]
+    public async Task GetDashboards_RejectsInvalidFilters(string filters)
+    {
+        using var request = CreateGetRequest(Guid.NewGuid(), filters: filters);
+        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Lists_UseTheSameNonOverlappingUtcRangesAndPlaceUnknownDatesLast()
+    {
+        var owner = Guid.NewGuid();
+        var now = new DateTime(2026, 10, 8, 12, 0, 0, DateTimeKind.Utc);
+        var dates = new DateTime?[]
+        {
+            now,
+            now.AddDays(-7),
+            now.AddDays(-7).AddSeconds(-1),
+            now.AddDays(-30),
+            now.AddDays(-30).AddSeconds(-1),
+            null
+        };
+        var dashboards = dates.Select((_, index) => new Dashboard(owner, $"Board {index}")).ToArray();
+        var datasets = dates.Select((_, index) => new Dataset(owner, $"Data {index}")).ToArray();
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        for (var index = 0; index < dates.Length; index++)
+        {
+            db.Entry(dashboards[index]).State = EntityState.Added;
+            db.Entry(dashboards[index]).Property(item => item.LastUpdatedAtUtc).CurrentValue = dates[index];
+            db.Entry(datasets[index]).State = EntityState.Added;
+            db.Entry(datasets[index]).Property(item => item.LastUpdatedAtUtc).CurrentValue = dates[index];
+        }
+
+        await db.SaveChangesAsync(CancellationToken);
+
+        var clock = new FixedClock(now);
+        var dashboardRepository = new DashboardRepository(db, clock);
+        var datasetRepository = new DatasetRepository(db, clock);
+        (LastUpdatedRange[] Ranges, int[] Indexes)[] cases =
+        [
+            ([LastUpdatedRange.Last7Days], [0, 1]),
+            ([LastUpdatedRange.Days8To30], [2, 3]),
+            ([LastUpdatedRange.OlderThan30Days], [4]),
+            ([LastUpdatedRange.Last7Days, LastUpdatedRange.OlderThan30Days], [0, 1, 4]),
+            ([], [0, 1, 2, 3, 4, 5])
+        ];
+
+        foreach (var (ranges, indexes) in cases)
+        {
+            var dashboardPage = await dashboardRepository.GetPageByOwnerAsync(
+                new(owner, new(), null, [], [], ranges, DashboardSort.LastUpdated),
+                CancellationToken
+            );
+            var datasetPage = await datasetRepository.GetPageByOwnerAsync(
+                new(owner, new(), null, false, [], [], ranges, DatasetSort.LastUpdated),
+                CancellationToken
+            );
+
+            Assert.Equal(indexes.Select(index => dashboards[index].Id), dashboardPage.Items.Select(item => item.Id));
+            Assert.Equal(indexes.Select(index => datasets[index].Id), datasetPage.Items.Select(item => item.Id));
+            Assert.Equal(indexes.Select(index => dates[index]), datasetPage.Items.Select(item => item.LastUpdatedAtUtc));
+        }
+    }
+
+    private sealed class FixedClock(DateTime now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(now);
     }
 }

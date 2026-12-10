@@ -6,6 +6,7 @@ public sealed record GetDatasetsItem(
     Guid Id,
     string Name,
     DateTime CreatedAtUtc,
+    DateTime? LastUpdatedAtUtc,
     GetDatasetsItem.CurrentVersion? Version,
     DatasetReadiness Status,
     ImportJobStatus? LatestImportStatus

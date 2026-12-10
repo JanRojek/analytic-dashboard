@@ -8,5 +8,6 @@ public enum DatasetSort
     NameDescending,
     MostRows,
     FewestRows,
-    MostIssues
+    MostIssues,
+    LastUpdated
 }

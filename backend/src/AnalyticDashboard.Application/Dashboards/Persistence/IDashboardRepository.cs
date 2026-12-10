@@ -1,3 +1,5 @@
+using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Domain.Entities;
 
 namespace AnalyticDashboard.Application.Dashboards.Persistence;
@@ -39,15 +41,8 @@ public interface IDashboardRepository
         CancellationToken cancellationToken
     );
 
-    Task<int> CountByOwnerAsync(
-        Guid ownerId,
-        CancellationToken cancellationToken
-    );
-
-    Task<IReadOnlyList<Dashboard>> GetPageByOwnerAsync(
-        Guid ownerId,
-        int skip,
-        int take,
+    Task<PagedResult<GetDashboardsItem>> GetPageByOwnerAsync(
+        GetDashboardsQuery query,
         CancellationToken cancellationToken
     );
 }

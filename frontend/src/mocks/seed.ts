@@ -19,7 +19,7 @@ export interface StoredDataset {
 export interface DemoState {
   version: 2;
   datasets: StoredDataset[];
-  dashboards: Dashboard[];
+  dashboards: (Dashboard & { lastUpdatedAtUtc?: string })[];
   widgets: Widget[];
   recipes: Record<string, TransformStep[]>;
 }

@@ -21,6 +21,8 @@ using AnalyticDashboard.Domain.Entities;
 
 using Microsoft.AspNetCore.Mvc;
 
+using static AnalyticDashboard.Api.Endpoints.ListParameters;
+
 namespace AnalyticDashboard.Api.Endpoints;
 
 public static class DatasetEndpoints
@@ -139,6 +141,7 @@ public static class DatasetEndpoints
             bool readyOnly = false,
             [FromQuery(Name = "status")] string[]? statuses = null,
             [FromQuery(Name = "quality")] string[]? quality = null,
+            [FromQuery(Name = "updated")] string[]? updated = null,
             string sort = nameof(DatasetSort.Newest)) =>
         {
             if (!user.TryGetUserId(out var ownerId))
@@ -161,6 +164,11 @@ public static class DatasetEndpoints
                 return InvalidListParameter<DatasetQualityFilter>("quality");
             }
 
+            if (!TryParseNamedValues(updated, out LastUpdatedRange[] updatedRanges))
+            {
+                return InvalidListParameter<LastUpdatedRange>("updated");
+            }
+
             var query = new GetDatasetsQuery(
                 ownerId,
                 new PaginationRequest(page, pageSize),
@@ -168,6 +176,7 @@ public static class DatasetEndpoints
                 readyOnly,
                 readiness,
                 qualityFilters,
+                updatedRanges,
                 datasetSort
             );
 
@@ -187,6 +196,7 @@ public static class DatasetEndpoints
                                         item.Id,
                                         item.Name,
                                         item.CreatedAtUtc,
+                                        item.LastUpdatedAtUtc,
                                         item.Version is null
                                             ? null
                                             : new DatasetCurrentVersionResponse(
@@ -686,33 +696,4 @@ public static class DatasetEndpoints
 
         return app;
     }
-
-    private static IResult InvalidListParameter<TEnum>(string parameter)
-        where TEnum : struct, Enum =>
-        Results.ValidationProblem(new Dictionary<string, string[]>
-        {
-            [parameter] = [$"Allowed values: {string.Join(", ", Enum.GetNames<TEnum>())}."]
-        });
-
-    private static bool TryParseNamedValues<TEnum>(string[]? values, out TEnum[] result)
-        where TEnum : struct, Enum
-    {
-        values ??= [];
-        result = new TEnum[values.Length];
-
-        for (var index = 0; index < values.Length; index++)
-        {
-            if (!TryParseNamedValue(values[index], out result[index]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool TryParseNamedValue<TEnum>(string value, out TEnum result)
-        where TEnum : struct, Enum =>
-        Enum.TryParse(value, ignoreCase: true, out result)
-        && string.Equals(value, Enum.GetName(result), StringComparison.OrdinalIgnoreCase);
 }

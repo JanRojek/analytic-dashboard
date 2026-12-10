@@ -25,6 +25,8 @@ public sealed class DashboardConfiguration : IEntityTypeConfiguration<Dashboard>
         builder.Property(dashboard => dashboard.CreatedAtUtc)
             .IsRequired();
 
+        builder.Property(dashboard => dashboard.LastUpdatedAtUtc);
+
         builder.HasIndex(dashboard => new
             {
                 dashboard.OwnerId,

@@ -2,20 +2,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../data/api";
 import { useSession } from "../../session/SessionContext";
 import { queryKeys } from "../../data/queryKeys";
-import { normalizePagination } from "../../data/pagination";
-import type { DashboardWidgetUpdate, PaginationParams } from "../../data/types";
+import { normalizeDashboardListParams } from "../../data/pagination";
+import type {
+  DashboardListParams,
+  DashboardWidgetUpdate,
+} from "../../data/types";
 
-export function useDashboards(params: PaginationParams = {}) {
+export function useDashboards(params: DashboardListParams = {}) {
   const { adapter, cacheScope } = useSession();
-  const pagination = normalizePagination(params);
+  const filters = normalizeDashboardListParams(params);
 
   return useQuery({
     queryKey: queryKeys.dashboards.page(
       cacheScope,
-      pagination.page,
-      pagination.pageSize,
+      filters.page,
+      filters.pageSize,
+      filters,
     ),
-    queryFn: () => adapter.listDashboards(pagination),
+    queryFn: () => adapter.listDashboards(filters),
   });
 }
 
@@ -104,6 +108,9 @@ export function useUpdateDashboardWidgets() {
       adapter.updateDashboardWidgets(dashboardId, updates, expectedRevision),
 
     onSuccess: (_, { dashboardId }) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboards.list(cacheScope),
+      });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
       });

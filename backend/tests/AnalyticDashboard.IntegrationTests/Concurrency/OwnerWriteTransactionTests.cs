@@ -62,7 +62,7 @@ public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
         async Task DeleteDashboardAsync(AppDbContext writer)
         {
             var handler = new DeleteDashboardHandler(
-                new DashboardRepository(writer),
+                new DashboardRepository(writer, TimeProvider.System),
                 new OwnerWriteTransactionFactory(writer)
             );
             var result = await handler.HandleAsync(
@@ -78,7 +78,8 @@ public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
             var store = new DatasetDeletionStore(
                 writer,
                 new StorageCleanupQueue(writer),
-                new OwnerWriteTransactionFactory(writer)
+                new OwnerWriteTransactionFactory(writer),
+                TimeProvider.System
             );
             var result = await store.DeleteAsync(dataset.Id, resourceOwnerId, cancellationToken);
 

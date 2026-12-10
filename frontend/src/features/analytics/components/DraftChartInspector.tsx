@@ -97,6 +97,9 @@ export function DraftChartInspector({
 
         await Promise.all([
           queryClient.invalidateQueries({
+            queryKey: queryKeys.dashboards.list(cacheScope),
+          }),
+          queryClient.invalidateQueries({
             queryKey: queryKeys.dashboards.editorState(
               cacheScope,
               dashboard.id,

@@ -38,7 +38,10 @@ export type DatasetReadiness =
 
 export type DatasetQualityFilter = "HasIssues" | "NoIssues" | "NotAssessed";
 
+export type LastUpdatedRange = "Last7Days" | "Days8To30" | "OlderThan30Days";
+
 export type DatasetSort =
+  | "LastUpdated"
   | "Newest"
   | "Oldest"
   | "NameAscending"
@@ -55,6 +58,7 @@ export interface DatasetListParams extends PaginationParams {
   readyOnly?: boolean;
   statuses?: readonly DatasetReadiness[];
   quality?: readonly DatasetQualityFilter[];
+  updated?: readonly LastUpdatedRange[];
   sort?: DatasetSort;
 }
 
@@ -85,6 +89,7 @@ export interface DatasetDetails extends Dataset {
 export type DatasetUsageDashboard = Pick<DashboardListItem, "id" | "name">;
 
 export interface DatasetListItem extends Dataset {
+  lastUpdatedAtUtc: string | null;
   sourceFormat: "CSV";
   datasetType: DatasetType;
   status: DatasetReadiness;
@@ -119,13 +124,37 @@ export interface DatasetProfile {
   columns: ColumnProfile[];
   previewRows: DataRow[];
 }
+export type DashboardContentFilter = "Empty" | "ContainsWidgets";
+
+export type DashboardSort =
+  | "LastUpdated"
+  | "Newest"
+  | "Oldest"
+  | "NameAscending"
+  | "NameDescending"
+  | "MostWidgets"
+  | "FewestWidgets";
+
+export interface DashboardListParams extends PaginationParams {
+  search?: string;
+  content?: readonly DashboardContentFilter[];
+  datasetIds?: readonly string[];
+  updated?: readonly LastUpdatedRange[];
+  sort?: DashboardSort;
+}
+
 export interface DashboardListItem {
   id: string;
   name: string;
   createdAtUtc: string;
+  lastUpdatedAtUtc: string | null;
+  widgetCount: number;
 }
 
-export interface Dashboard extends DashboardListItem {
+export interface Dashboard extends Pick<
+  DashboardListItem,
+  "id" | "name" | "createdAtUtc"
+> {
   revision: number;
 }
 
@@ -200,7 +229,7 @@ export interface DataAdapter {
   deleteDataset(datasetId: string): Promise<void>;
   query(datasetId: string, config: QueryConfig): Promise<QueryItem[]>;
   listDashboards(
-    params?: PaginationParams,
+    params?: DashboardListParams,
   ): Promise<PagedResult<DashboardListItem>>;
   getDashboard(dashboardId: string): Promise<Dashboard>;
   getDashboardEditorState(dashboardId: string): Promise<DashboardEditorState>;

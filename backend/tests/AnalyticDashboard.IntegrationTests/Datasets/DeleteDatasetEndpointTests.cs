@@ -286,6 +286,10 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         var firstDashboard = new Dashboard(resourceOwnerId, "First dashboard");
         var secondDashboard = new Dashboard(resourceOwnerId, "Second dashboard");
         var unaffectedDashboard = new Dashboard(resourceOwnerId, "Unaffected dashboard");
+        var previousDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        firstDashboard.MarkUpdated(previousDate);
+        secondDashboard.MarkUpdated(previousDate);
+        unaffectedDashboard.MarkUpdated(previousDate);
 
         var firstWidget = new Widget(
             firstDashboard.Id,
@@ -424,18 +428,24 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(unaffectedWidget.Title, preservedWidget.Title);
         Assert.Equal(unaffectedWidget.Layout, preservedWidget.Layout);
 
-        var revisions = await verificationContext.Dashboards
+        var dashboardStates = await verificationContext.Dashboards
             .AsNoTracking()
             .Where(dashboard => dashboard.OwnerId == resourceOwnerId)
             .ToDictionaryAsync(
                 dashboard => dashboard.Id,
-                dashboard => dashboard.Revision,
+                dashboard => new { dashboard.Revision, dashboard.LastUpdatedAtUtc },
                 cancellationToken
             );
 
-        Assert.Equal(1L, revisions[firstDashboard.Id]);
-        Assert.Equal(1L, revisions[secondDashboard.Id]);
-        Assert.Equal(0L, revisions[unaffectedDashboard.Id]);
+        Assert.Equal(1L, dashboardStates[firstDashboard.Id].Revision);
+        Assert.Equal(1L, dashboardStates[secondDashboard.Id].Revision);
+        Assert.Equal(0L, dashboardStates[unaffectedDashboard.Id].Revision);
+        Assert.True(dashboardStates[firstDashboard.Id].LastUpdatedAtUtc > previousDate);
+        Assert.Equal(
+            dashboardStates[firstDashboard.Id].LastUpdatedAtUtc,
+            dashboardStates[secondDashboard.Id].LastUpdatedAtUtc
+        );
+        Assert.Equal(previousDate, dashboardStates[unaffectedDashboard.Id].LastUpdatedAtUtc);
 
         var cleanupJobs = await verificationContext.StorageCleanupJobs
             .AsNoTracking()

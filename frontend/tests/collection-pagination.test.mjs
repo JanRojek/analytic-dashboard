@@ -73,11 +73,52 @@ test(`demo dashboards pages are stable, disjoint and normalized`, async () => {
     }
     state.dashboards[100].createdAtUtc = "2027-01-01T00:00:00Z";
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
-    const newest = await list();
+    const newest = await list({ sort: "Newest" });
     assert.deepEqual(
       newest.items.slice(0, 3).map((item) => item.id),
       [`dashboards-100`, `dashboards-000`, `dashboards-001`],
     );
+  });
+});
+
+test("demo filters dashboard metadata before pagination", async () => {
+  await withDashboards(4, async ({ list, state }) => {
+    const [unknown, current, previous, empty] = state.dashboards;
+    current.lastUpdatedAtUtc = new Date(Date.now() - 3_600_000).toISOString();
+    previous.lastUpdatedAtUtc = new Date(
+      Date.now() - 10 * 86_400_000,
+    ).toISOString();
+    state.widgets = [
+      { dashboardId: current.id, datasetId: "source-a" },
+      { dashboardId: current.id, datasetId: null },
+      { dashboardId: previous.id, datasetId: "source-b" },
+      { dashboardId: unknown.id, datasetId: "source-a" },
+    ];
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+
+    const page = await list({
+      content: ["ContainsWidgets"],
+      datasetIds: ["SOURCE-A", "source-b"],
+      updated: ["Last7Days", "Days8To30"],
+      page: 2,
+      pageSize: 1,
+    });
+    assert.equal(page.totalCount, 2);
+    assert.deepEqual(
+      page.items.map(({ id }) => id),
+      [previous.id],
+    );
+
+    const result = await list();
+    assert.deepEqual(
+      result.items.map(({ id }) => id),
+      [current.id, previous.id, unknown.id, empty.id],
+    );
+    assert.deepEqual(
+      result.items.map(({ widgetCount }) => widgetCount),
+      [2, 1, 1, 0],
+    );
+    assert.equal(result.items[2].lastUpdatedAtUtc, null);
   });
 });
 
@@ -114,7 +155,7 @@ test("API collection adapters request one page and preserve actual JSON without 
     createdAtUtc: "2026-11-26T00:00:00Z",
   };
   const dashboardPage = {
-    items: [dashboard],
+    items: [{ ...dashboard, lastUpdatedAtUtc: null, widgetCount: 2 }],
     page: 2,
     pageSize: 48,
     totalCount: 49,
@@ -135,6 +176,11 @@ test("API collection adapters request one page and preserve actual JSON without 
     const dashboards = await apiAdapter.listDashboards({
       page: 2,
       pageSize: 48,
+      search: "  Sales  ",
+      content: ["ContainsWidgets", "Empty"],
+      datasetIds: ["d9389e56-fd60-4ad0-88ce-f552399937a1"],
+      updated: ["Last7Days", "Days8To30"],
+      sort: "MostWidgets",
     });
     assert.deepEqual(dashboards, dashboardPage);
     assert.equal(Object.hasOwn(dashboards.items[0], "revision"), false);
@@ -142,10 +188,24 @@ test("API collection adapters request one page and preserve actual JSON without 
       ...dashboard,
       revision: 7,
     });
-    assert.deepEqual(calls, [
-      "/api/dashboards?page=2&pageSize=48",
-      "/api/dashboards/off-page-dashboard",
-    ]);
+    assert.equal(calls.length, 2);
+    const listRequest = new URL(calls[0], "https://aperture.test");
+    assert.equal(listRequest.pathname, "/api/dashboards");
+    assert.deepEqual(
+      [...listRequest.searchParams],
+      [
+        ["page", "2"],
+        ["pageSize", "48"],
+        ["search", "Sales"],
+        ["content", "ContainsWidgets"],
+        ["content", "Empty"],
+        ["datasetId", "d9389e56-fd60-4ad0-88ce-f552399937a1"],
+        ["updated", "Days8To30"],
+        ["updated", "Last7Days"],
+        ["sort", "MostWidgets"],
+      ],
+    );
+    assert.equal(calls[1], "/api/dashboards/off-page-dashboard");
   } finally {
     globalThis.fetch = previous;
   }

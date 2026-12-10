@@ -1,3 +1,5 @@
+using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -67,7 +69,7 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             builder.ConfigureTestServices(services =>
             {
                 services.AddScoped<IDashboardRepository>(provider => new RecordingDashboardRepository(
-                    new DashboardRepository(provider.GetRequiredService<AppDbContext>()),
+                    new DashboardRepository(provider.GetRequiredService<AppDbContext>(), TimeProvider.System),
                     checkpoint
                 ));
                 services.AddScoped<IUnitOfWork>(provider => new CoordinatedUnitOfWork(
@@ -421,25 +423,10 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             CancellationToken cancellationToken) =>
             _inner.AddAsync(dashboard, cancellationToken);
 
-        public Task<int> CountByOwnerAsync(
-            Guid ownerId,
+        public Task<PagedResult<GetDashboardsItem>> GetPageByOwnerAsync(
+            GetDashboardsQuery query,
             CancellationToken cancellationToken) =>
-            _inner.CountByOwnerAsync(
-                ownerId,
-                cancellationToken
-            );
-
-        public Task<IReadOnlyList<Dashboard>> GetPageByOwnerAsync(
-            Guid ownerId,
-            int skip,
-            int take,
-            CancellationToken cancellationToken) =>
-            _inner.GetPageByOwnerAsync(
-                ownerId,
-                skip,
-                take,
-                cancellationToken
-            );
+            _inner.GetPageByOwnerAsync(query, cancellationToken);
 
         public Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
             Guid dashboardId,

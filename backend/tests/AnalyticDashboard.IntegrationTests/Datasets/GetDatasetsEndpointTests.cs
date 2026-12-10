@@ -38,7 +38,8 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         bool? readyOnly = null,
         string[]? statuses = null,
         string[]? quality = null,
-        string? sort = null)
+        string? sort = null,
+        string[]? updated = null)
     {
         var queryParameters = new List<string>();
 
@@ -73,6 +74,13 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         {
             queryParameters.AddRange(quality.Select(filter =>
                 $"quality={Uri.EscapeDataString(filter)}"
+            ));
+        }
+
+        if (updated is not null)
+        {
+            queryParameters.AddRange(updated.Select(range =>
+                $"updated={Uri.EscapeDataString(range)}"
             ));
         }
 
@@ -195,7 +203,8 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         bool? readyOnly = null,
         string[]? statuses = null,
         string[]? quality = null,
-        string? sort = null)
+        string? sort = null,
+        string[]? updated = null)
     {
         using var request = CreateGetRequest(
             userId,
@@ -205,7 +214,8 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             readyOnly,
             statuses,
             quality,
-            sort
+            sort,
+            updated
         );
 
         using var response = await _fixture.Client.SendAsync(
@@ -1098,5 +1108,44 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(25, result.PageSize);
         Assert.Equal(0, result.TotalCount);
         Assert.Equal(1, result.TotalPages);
+    }
+
+    [Fact]
+    public async Task GetDatasets_FiltersByUpdatedAndSortsBeforePaging()
+    {
+        var owner = Guid.NewGuid();
+        var datasets = await SeedDatasetsAsync(owner, "Sales recent", "Sales older", "Sales unknown", "Expenses");
+        var now = DateTime.UtcNow;
+        DateTime?[] updates = [now.AddDays(-1), now.AddDays(-14), null, now.AddDays(-1)];
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        for (var index = 0; index < datasets.Length; index++)
+        {
+            var id = datasets[index].Id;
+            var date = updates[index];
+            await db.Datasets.Where(dataset => dataset.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(dataset => dataset.LastUpdatedAtUtc, date),
+                    CancellationToken);
+        }
+
+        var page = await GetSuccessfulResponseAsync(
+            owner,
+            page: 2,
+            pageSize: 1,
+            search: "SALES",
+            sort: "LastUpdated",
+            updated: ["Last7Days", "Days8To30"]
+        );
+
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(2, page.Page);
+        var item = Assert.Single(page.Items);
+        Assert.Equal(datasets[1].Id, item.Id);
+        Assert.InRange(
+            item.LastUpdatedAtUtc!.Value,
+            updates[1]!.Value.AddMilliseconds(-1),
+            updates[1]!.Value.AddMilliseconds(1)
+        );
     }
 }

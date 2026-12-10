@@ -288,7 +288,8 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
             await new DatasetDeletionStore(
                 context,
                 queue,
-                new OwnerWriteTransactionFactory(context)
+                new OwnerWriteTransactionFactory(context),
+                TimeProvider.System
             ).DeleteAsync(
                 seed.Dataset.Id,
                 seed.Dataset.OwnerId,

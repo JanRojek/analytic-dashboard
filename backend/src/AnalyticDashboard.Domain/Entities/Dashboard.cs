@@ -12,6 +12,8 @@ public sealed class Dashboard
 
     public DateTime CreatedAtUtc { get; private set; }
 
+    public DateTime? LastUpdatedAtUtc { get; private set; }
+
     public const int MaxNameLength = 100;
 
     public Dashboard(
@@ -28,11 +30,24 @@ public sealed class Dashboard
         Name = NormalizeName(name);
         Revision = 0;
         CreatedAtUtc = DateTime.UtcNow;
+        LastUpdatedAtUtc = CreatedAtUtc;
     }
 
     public void Rename(string name)
     {
-        Name = NormalizeName(name);
+        var normalizedName = NormalizeName(name);
+        if (Name == normalizedName)
+        {
+            return;
+        }
+
+        Name = normalizedName;
+        MarkUpdated(DateTime.UtcNow);
+    }
+
+    public void MarkUpdated(DateTime nowUtc)
+    {
+        LastUpdatedAtUtc = nowUtc;
     }
 
     private static string NormalizeName(string name)

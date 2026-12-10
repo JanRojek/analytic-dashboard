@@ -26,6 +26,7 @@ export function useDatasets(
     sort,
     quality,
     datasetType,
+    updated,
   } = filters;
 
   return useQuery({
@@ -39,6 +40,7 @@ export function useDatasets(
       sort,
       quality,
       datasetType,
+      updated,
     ),
     queryFn: () => adapter.listDatasets(filters),
     enabled,
@@ -119,6 +121,9 @@ export function useDeleteDataset() {
       // Mark editor snapshots/details stale, but do not refetch an active editor:
       // its local unsaved state must not be replaced by a server snapshot.
       await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.list(cacheScope),
+        }),
         queryClient.invalidateQueries({
           queryKey: ["dashboard", cacheScope],
           refetchType: "inactive",

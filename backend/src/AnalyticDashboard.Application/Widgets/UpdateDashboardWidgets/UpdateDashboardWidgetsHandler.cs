@@ -3,6 +3,7 @@ using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Dashboards.Persistence;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Widgets.Persistence;
+using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 
@@ -14,6 +15,7 @@ public sealed class UpdateDashboardWidgetsHandler
     private readonly IDatasetRepository _datasetRepository;
     private readonly IWidgetRepository _widgetRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly TimeProvider _timeProvider;
     private readonly IOwnerWriteTransactionFactory _transactionFactory;
 
     public UpdateDashboardWidgetsHandler(
@@ -21,13 +23,15 @@ public sealed class UpdateDashboardWidgetsHandler
         IDatasetRepository datasetRepository,
         IWidgetRepository widgetRepository,
         IOwnerWriteTransactionFactory transactionFactory,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        TimeProvider timeProvider)
     {
         _dashboardRepository = dashboardRepository;
         _datasetRepository = datasetRepository;
         _widgetRepository = widgetRepository;
         _transactionFactory = transactionFactory;
         _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider;
     }
 
     public async Task<UpdateDashboardWidgetsResult> HandleAsync(
@@ -180,6 +184,8 @@ public sealed class UpdateDashboardWidgetsHandler
             .Where(widget => !widget.IsDeleted && !submittedWidgetIds.Contains(widget.Id))
             .ToList();
 
+        var changed = widgetsToCreate.Count > 0 || widgetsToDelete.Count > 0;
+
         foreach (var change in widgetsToCreate)
         {
             var newWidget = new Widget(
@@ -201,6 +207,8 @@ public sealed class UpdateDashboardWidgetsHandler
         {
             var widget = existingWidgetsById[change.WidgetId];
 
+            var previousState = GetSavedState(widget);
+
             widget.Restore();
             widget.UpdateLayout(change.Layout);
 
@@ -219,6 +227,8 @@ public sealed class UpdateDashboardWidgetsHandler
             {
                 widget.Rename(change.Title);
             }
+
+            changed |= previousState != GetSavedState(widget);
         }
 
         foreach (var widget in widgetsToDelete)
@@ -231,6 +241,11 @@ public sealed class UpdateDashboardWidgetsHandler
             {
                 _widgetRepository.StageRemove(widget);
             }
+        }
+
+        if (changed)
+        {
+            dashboard.MarkUpdated(_timeProvider.GetUtcNow().UtcDateTime);
         }
 
         dashboard.AdvanceRevision();
@@ -276,6 +291,19 @@ public sealed class UpdateDashboardWidgetsHandler
 
         return new UpdateDashboardWidgetsResult.Success(dashboard.Revision);
     }
+
+    private static (
+        bool IsDeleted,
+        Guid? DatasetId,
+        WidgetType Type,
+        string Title,
+        string GroupByColumn,
+        string MeasureColumn,
+        AggregationType Aggregation,
+        WidgetLayout Layout
+    ) GetSavedState(Widget widget) =>
+        (widget.IsDeleted, widget.DatasetId, widget.Type, widget.Title,
+            widget.GroupByColumn, widget.MeasureColumn, widget.Aggregation, widget.Layout);
 
     private static bool HasValidUniqueWidgetIds(
         IReadOnlyList<DashboardWidgetUpdate> changes)

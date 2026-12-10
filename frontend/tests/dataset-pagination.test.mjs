@@ -76,6 +76,7 @@ test("demo pages are disjoint, deterministic, and selected details remain availa
       id: detail.id,
       name: detail.name,
       createdAtUtc: detail.createdAtUtc,
+      lastUpdatedAtUtc: detail.lastUpdatedAtUtc,
       currentVersion: {
         id: detail.currentVersion.id,
         versionNumber: detail.currentVersion.versionNumber,
@@ -309,6 +310,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
     readyOnly: false,
     statuses: [],
     quality: [],
+    updated: [],
     sort: "Newest",
   });
   assert.deepEqual(
@@ -319,6 +321,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
       readyOnly: true,
       statuses: ["Ready", "Pending", "Ready"],
       quality: ["NoIssues", "HasIssues", "NoIssues"],
+      updated: ["Last7Days", "OlderThan30Days", "Last7Days"],
       sort: "MostRows",
     }),
     {
@@ -329,6 +332,7 @@ test("dataset filter normalization trims search and keeps the ready flag", () =>
       datasetType: "All",
       statuses: ["Pending", "Ready"],
       quality: ["HasIssues", "NoIssues"],
+      updated: ["Last7Days", "OlderThan30Days"],
       sort: "MostRows",
     },
   );
@@ -483,17 +487,25 @@ test("API sends combined encoded filters in one request", async () => {
         pageSize: 48,
         search: "  Łódź & 100%_  ",
         readyOnly: true,
+        updated: ["OlderThan30Days", "Last7Days"],
+        sort: "LastUpdated",
       }),
       page,
     );
     const requested = new URL(calls[0], "https://aperture.test");
     assert.equal(requested.pathname, "/api/datasets");
-    assert.deepEqual(Object.fromEntries(requested.searchParams), {
-      page: "2",
-      pageSize: "48",
-      search: "Łódź & 100%_",
-      readyOnly: "true",
-    });
+    assert.deepEqual(
+      [...requested.searchParams],
+      [
+        ["page", "2"],
+        ["pageSize", "48"],
+        ["search", "Łódź & 100%_"],
+        ["readyOnly", "true"],
+        ["updated", "Last7Days"],
+        ["updated", "OlderThan30Days"],
+        ["sort", "LastUpdated"],
+      ],
+    );
     assert.equal(calls.length, 1);
   } finally {
     globalThis.fetch = previous;

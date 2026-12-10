@@ -10,6 +10,10 @@ using AnalyticDashboard.Api.Contracts.Dashboards;
 using AnalyticDashboard.Application.Common.Pagination;
 using AnalyticDashboard.Application.Dashboards.GetDashboardSnapshot;
 
+using Microsoft.AspNetCore.Mvc;
+
+using static AnalyticDashboard.Api.Endpoints.ListParameters;
+
 namespace AnalyticDashboard.Api.Endpoints;
 
 public static class DashboardEndpoints
@@ -83,7 +87,12 @@ public static class DashboardEndpoints
             ClaimsPrincipal user,
             CancellationToken cancellationToken,
             int page = PaginationRequest.DefaultPage,
-            int pageSize = PaginationRequest.DefaultPageSize) =>
+            int pageSize = PaginationRequest.DefaultPageSize,
+            string? search = null,
+            [FromQuery(Name = "content")] string[]? content = null,
+            [FromQuery(Name = "datasetId")] string[]? datasetIds = null,
+            [FromQuery(Name = "updated")] string[]? updated = null,
+            string sort = nameof(DashboardSort.LastUpdated)) =>
         {
             if (!user.TryGetUserId(out var ownerId))
             {
@@ -94,9 +103,43 @@ public static class DashboardEndpoints
                 );
             }
 
+            if (!TryParseNamedValue(sort, out DashboardSort dashboardSort))
+            {
+                return InvalidListParameter<DashboardSort>("sort");
+            }
+
+            if (!TryParseNamedValues(content, out DashboardContentFilter[] contentFilters))
+            {
+                return InvalidListParameter<DashboardContentFilter>("content");
+            }
+
+            if (!TryParseNamedValues(updated, out LastUpdatedRange[] updatedRanges))
+            {
+                return InvalidListParameter<LastUpdatedRange>("updated");
+            }
+
+            var sourceIds = new HashSet<Guid>();
+            foreach (var value in datasetIds ?? [])
+            {
+                if (!Guid.TryParse(value, out var datasetId) || datasetId == Guid.Empty)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["datasetId"] = ["Dataset IDs must be non-empty GUIDs."]
+                    });
+                }
+
+                sourceIds.Add(datasetId);
+            }
+
             var query = new GetDashboardsQuery(
                 ownerId,
-                new PaginationRequest(page, pageSize)
+                new PaginationRequest(page, pageSize),
+                search,
+                contentFilters,
+                [.. sourceIds],
+                updatedRanges,
+                dashboardSort
             );
 
             var result = await handler.HandleAsync(
@@ -113,7 +156,9 @@ public static class DashboardEndpoints
                                 .Select(item => new GetDashboardsResponseItem(
                                     item.Id,
                                     item.Name,
-                                    item.CreatedAtUtc
+                                    item.CreatedAtUtc,
+                                    item.LastUpdatedAtUtc,
+                                    item.WidgetCount
                                 ))
                                 .ToList(),
                             success.Data.Page,
@@ -127,7 +172,8 @@ public static class DashboardEndpoints
             };
         })
         .WithName("GetDashboards")
-        .Produces<GetDashboardsResponse>();
+        .Produces<GetDashboardsResponse>()
+        .ProducesValidationProblem();
 
         dashboards.MapGet("/{dashboardId:guid}", async (
             Guid dashboardId,

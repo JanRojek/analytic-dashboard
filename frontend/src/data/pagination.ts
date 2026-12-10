@@ -1,4 +1,8 @@
-import type { DatasetListParams, PaginationParams } from "./types.ts";
+import type {
+  DashboardListParams,
+  DatasetListParams,
+  PaginationParams,
+} from "./types.ts";
 
 export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
@@ -28,6 +32,22 @@ export function normalizeDatasetListParams(
     readyOnly: params.readyOnly ?? false,
     statuses: [...new Set(params.statuses)].sort(),
     quality: [...new Set(params.quality)].sort(),
+    updated: [...new Set(params.updated)].sort(),
     sort: params.sort ?? "Newest",
+  };
+}
+
+export function normalizeDashboardListParams(
+  params: DashboardListParams = {},
+): Required<DashboardListParams> {
+  return {
+    ...normalizePagination(params),
+    search: params.search?.trim() ?? "",
+    content: [...new Set(params.content)].sort(),
+    datasetIds: [
+      ...new Set(params.datasetIds?.map((id) => id.toLowerCase())),
+    ].sort(),
+    updated: [...new Set(params.updated)].sort(),
+    sort: params.sort ?? "LastUpdated",
   };
 }

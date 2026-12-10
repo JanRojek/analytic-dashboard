@@ -51,7 +51,7 @@ const sortLabels = {
   MostRows: "Most rows",
   FewestRows: "Fewest rows",
   MostIssues: "Most issues",
-} satisfies Record<DatasetSort, string>;
+} satisfies Record<Exclude<DatasetSort, "LastUpdated">, string>;
 
 function DatasetLibraryLoading({ previous }: { previous: boolean }) {
   const [visible, setVisible] = useState(false);

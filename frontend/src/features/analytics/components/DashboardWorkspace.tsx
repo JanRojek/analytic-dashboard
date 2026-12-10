@@ -215,6 +215,9 @@ export function DashboardWorkspace({
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.list(cacheScope),
+        }),
+        queryClient.invalidateQueries({
           queryKey: queryKeys.dashboards.widgets(cacheScope, dashboard.id),
         }),
         queryClient.invalidateQueries({

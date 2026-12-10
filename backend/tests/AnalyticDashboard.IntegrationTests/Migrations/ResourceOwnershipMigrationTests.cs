@@ -68,10 +68,11 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
             .Select(dataset => dataset.OwnerId)
             .SingleAsync(cancellationToken);
         Assert.Equal(otherOwnerId, migratedDatasetOwner);
-        Assert.Equal(ownerId, (await context.Dashboards.SingleAsync(
-            dashboard => dashboard.Id == dashboardId,
-            cancellationToken
-        )).OwnerId);
+        var migratedDashboardOwner = await context.Dashboards
+            .Where(dashboard => dashboard.Id == dashboardId)
+            .Select(dashboard => dashboard.OwnerId)
+            .SingleAsync(cancellationToken);
+        Assert.Equal(ownerId, migratedDashboardOwner);
         Assert.Equal(ownerId, (await context.ImportSessions.SingleAsync(
             session => session.Id == sessionId,
             cancellationToken
@@ -115,6 +116,7 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
         Assert.Equal("Existing dataset", dataset.Name);
         Assert.Equal(dataset.CreatedAtUtc, dataset.LastUpdatedAtUtc);
         Assert.Equal("Existing dashboard", dashboard.Name);
+        Assert.Null(dashboard.LastUpdatedAtUtc);
         Assert.Equal(reservedDatasetId, session.DatasetId);
         Assert.Equal(reservedVersionId, session.DatasetVersionId);
         Assert.Equal(sourceKey, session.SourceStorageKey);

@@ -9,5 +9,6 @@ public sealed record GetDatasetsQuery(
     bool ReadyOnly,
     DatasetReadiness[] Statuses,
     DatasetQualityFilter[] Quality,
+    LastUpdatedRange[] Updated,
     DatasetSort Sort
 );

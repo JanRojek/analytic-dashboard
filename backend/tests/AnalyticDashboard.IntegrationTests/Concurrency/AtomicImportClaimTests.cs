@@ -423,7 +423,8 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
         var outcome = await new DatasetDeletionStore(
             context,
             cleanup,
-            new OwnerWriteTransactionFactory(context)
+            new OwnerWriteTransactionFactory(context),
+            TimeProvider.System
         ).DeleteAsync(
             seed.Datasets[0].Id,
             seed.Datasets[0].OwnerId,

@@ -7,6 +7,7 @@ public sealed record DatasetListItemResponse(
     Guid Id,
     string Name,
     DateTime CreatedAtUtc,
+    DateTime? LastUpdatedAtUtc,
     DatasetCurrentVersionResponse? CurrentVersion,
     string SourceFormat,
     string DatasetType,

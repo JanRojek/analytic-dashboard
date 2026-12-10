@@ -458,7 +458,7 @@ public sealed class GetDashboardSnapshotEndpointTests : IClassFixture<ApiFixture
 
         await using var readerContext = new AppDbContext(options);
 
-        var repository = new DashboardRepository(readerContext);
+        var repository = new DashboardRepository(readerContext, TimeProvider.System);
 
         var reading = repository.GetEditorSnapshotAsync(
             dashboard.Id,

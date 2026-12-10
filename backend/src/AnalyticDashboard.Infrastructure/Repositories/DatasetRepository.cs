@@ -12,10 +12,12 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 public sealed class DatasetRepository : IDatasetRepository
 {
     private readonly AppDbContext _dbContext;
+    private readonly TimeProvider _timeProvider;
 
-    public DatasetRepository(AppDbContext dbContext)
+    public DatasetRepository(AppDbContext dbContext, TimeProvider timeProvider)
     {
         _dbContext = dbContext;
+        _timeProvider = timeProvider;
     }
 
     private IQueryable<Dataset> BuildListQuery(
@@ -53,8 +55,25 @@ public sealed class DatasetRepository : IDatasetRepository
             && version.ColumnCount != null
         );
 
+        var datedDatasets = BuildListQuery(query.OwnerId, query.Search);
+        if (query.Updated.Length > 0)
+        {
+            var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+            var sevenDaysAgo = nowUtc.AddDays(-7);
+            var thirtyDaysAgo = nowUtc.AddDays(-30);
+            var lastWeek = query.Updated.Contains(LastUpdatedRange.Last7Days);
+            var lastMonth = query.Updated.Contains(LastUpdatedRange.Days8To30);
+            var older = query.Updated.Contains(LastUpdatedRange.OlderThan30Days);
+
+            datedDatasets = datedDatasets.Where(item =>
+                lastWeek && item.LastUpdatedAtUtc >= sevenDaysAgo && item.LastUpdatedAtUtc <= nowUtc
+                || lastMonth && item.LastUpdatedAtUtc >= thirtyDaysAgo && item.LastUpdatedAtUtc < sevenDaysAgo
+                || older && item.LastUpdatedAtUtc < thirtyDaysAgo
+            );
+        }
+
         var eligibleDatasets =
-            from dataset in BuildListQuery(query.OwnerId, query.Search)
+            from dataset in datedDatasets
             join version in readyVersions
                 on new { dataset.CurrentVersionId, DatasetId = dataset.Id }
                 equals new { CurrentVersionId = (Guid?)version.Id, version.DatasetId }
@@ -117,6 +136,8 @@ public sealed class DatasetRepository : IDatasetRepository
 
         var ordered = query.Sort switch
         {
+            DatasetSort.LastUpdated => datasets.OrderBy(item => item.Dataset.LastUpdatedAtUtc == null)
+                .ThenByDescending(item => item.Dataset.LastUpdatedAtUtc),
             DatasetSort.Newest => datasets.OrderByDescending(item => item.Dataset.CreatedAtUtc),
             DatasetSort.Oldest => datasets.OrderBy(item => item.Dataset.CreatedAtUtc),
             DatasetSort.NameAscending => datasets.OrderBy(item => item.Dataset.Name),
@@ -137,6 +158,7 @@ public sealed class DatasetRepository : IDatasetRepository
                 item.Dataset.Id,
                 item.Dataset.Name,
                 item.Dataset.CreatedAtUtc,
+                item.Dataset.LastUpdatedAtUtc,
                 item.Version == null
                     ? null
                     : new GetDatasetsItem.CurrentVersion(

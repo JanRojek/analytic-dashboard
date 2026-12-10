@@ -766,7 +766,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             await new DatasetDeletionStore(
                 context,
                 cleanupQueue,
-                new OwnerWriteTransactionFactory(context)
+                new OwnerWriteTransactionFactory(context),
+                TimeProvider.System
             ).DeleteAsync(
                 seed.Dataset.Id,
                 seed.Dataset.OwnerId,

@@ -3,11 +3,12 @@ import type {
   DataAdapter,
   Dataset,
   DatasetListItem,
+  LastUpdatedRange,
   Widget,
 } from "../data/types.ts";
 import {
   normalizeDatasetListParams,
-  normalizePagination,
+  normalizeDashboardListParams,
 } from "../data/pagination.ts";
 import { parseCsv } from "./csv.ts";
 import { profileRows, queryRows } from "./analytics.ts";
@@ -22,14 +23,36 @@ import {
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
 
+function matchesUpdated(
+  value: string | null | undefined,
+  ranges: readonly LastUpdatedRange[],
+  referenceTime: number,
+): boolean {
+  if (!ranges.length) return true;
+  if (!value) return false;
+
+  const ageInDays = (referenceTime - Date.parse(value)) / 86_400_000;
+  if (!Number.isFinite(ageInDays) || ageInDays < 0) return false;
+
+  const range =
+    ageInDays <= 7
+      ? "Last7Days"
+      : ageInDays <= 30
+        ? "Days8To30"
+        : "OlderThan30Days";
+
+  return ranges.includes(range);
+}
+
 export const demoAdapter: DataAdapter = {
   async listDatasets(params) {
     const state = readDemoState();
     const normalized = normalizeDatasetListParams(params);
     const term = normalized.search.toLowerCase();
+    const referenceTime = Date.now();
     const datasets = state.datasets
       .filter(
-        ({ dataset, datasetType }) =>
+        ({ dataset, datasetType, lastUpdatedAtUtc }) =>
           (normalized.datasetType === "All" ||
             normalized.datasetType === (datasetType ?? "Original")) &&
           (!normalized.readyOnly || dataset.currentVersion !== null) &&
@@ -37,19 +60,30 @@ export const demoAdapter: DataAdapter = {
             normalized.statuses.includes(
               dataset.currentVersion ? "Ready" : "Unknown",
             )) &&
-          dataset.name.toLowerCase().includes(term),
+          dataset.name.toLowerCase().includes(term) &&
+          matchesUpdated(lastUpdatedAtUtc, normalized.updated, referenceTime),
       )
-      .map(({ dataset, datasetType, columns, rows }): DatasetListItem => ({
-        ...dataset,
-        sourceFormat: "CSV",
-        datasetType: datasetType ?? "Original",
-        status: dataset.currentVersion ? "Ready" : "Unknown",
-        latestImportStatus: null,
-        qualityIssueCount: dataset.currentVersion
-          ? columns.filter((column) => rows.some((row) => row[column] === null))
-              .length
-          : null,
-      }))
+      .map(
+        ({
+          dataset,
+          datasetType,
+          columns,
+          rows,
+          lastUpdatedAtUtc,
+        }): DatasetListItem => ({
+          ...dataset,
+          lastUpdatedAtUtc: lastUpdatedAtUtc ?? null,
+          sourceFormat: "CSV",
+          datasetType: datasetType ?? "Original",
+          status: dataset.currentVersion ? "Ready" : "Unknown",
+          latestImportStatus: null,
+          qualityIssueCount: dataset.currentVersion
+            ? columns.filter((column) =>
+                rows.some((row) => row[column] === null),
+              ).length
+            : null,
+        }),
+      )
       .filter((dataset) => {
         if (!normalized.quality.length) return true;
         if (dataset.status !== "Ready") return false;
@@ -88,6 +122,12 @@ export const demoAdapter: DataAdapter = {
           case "MostIssues":
             return (
               (b.qualityIssueCount ?? -1) - (a.qualityIssueCount ?? -1) || tie
+            );
+          case "LastUpdated":
+            return (
+              (b.lastUpdatedAtUtc ?? "").localeCompare(
+                a.lastUpdatedAtUtc ?? "",
+              ) || tie
             );
           case "Newest":
             return b.createdAtUtc.localeCompare(a.createdAtUtc) || tie;
@@ -221,8 +261,11 @@ export const demoAdapter: DataAdapter = {
         affectedDashboards.add(widget.dashboardId);
       }
 
+      const updatedAt = now();
       for (const dashboard of state.dashboards) {
-        if (affectedDashboards.has(dashboard.id)) dashboard.revision += 1;
+        if (!affectedDashboards.has(dashboard.id)) continue;
+        dashboard.lastUpdatedAtUtc = updatedAt;
+        dashboard.revision += 1;
       }
 
       state.datasets = state.datasets.filter((item) => item.dataset.id !== d);
@@ -235,23 +278,74 @@ export const demoAdapter: DataAdapter = {
   },
   async listDashboards(params) {
     const state = readDemoState();
-    const dashboards = state.dashboards.sort(
-      (a, b) =>
-        b.createdAtUtc.localeCompare(a.createdAtUtc) ||
-        a.id.localeCompare(b.id),
-    );
-    const normalized = normalizePagination(params);
+    const normalized = normalizeDashboardListParams(params);
+    const term = normalized.search.toLowerCase();
+    const referenceTime = Date.now();
+    const widgetsByDashboard = new Map<string, Widget[]>();
+    for (const widget of state.widgets) {
+      const widgets = widgetsByDashboard.get(widget.dashboardId);
+      if (widgets) widgets.push(widget);
+      else widgetsByDashboard.set(widget.dashboardId, [widget]);
+    }
+
+    const dashboards = state.dashboards
+      .filter(({ id, name, lastUpdatedAtUtc }) => {
+        if (
+          !name.toLowerCase().includes(term) ||
+          !matchesUpdated(lastUpdatedAtUtc, normalized.updated, referenceTime)
+        ) {
+          return false;
+        }
+
+        const widgets = widgetsByDashboard.get(id) ?? [];
+        return (
+          (!normalized.content.length ||
+            normalized.content.includes(
+              widgets.length ? "ContainsWidgets" : "Empty",
+            )) &&
+          (!normalized.datasetIds.length ||
+            widgets.some(
+              (widget) =>
+                widget.datasetId !== null &&
+                normalized.datasetIds.includes(widget.datasetId.toLowerCase()),
+            ))
+        );
+      })
+      .map(({ id, name, createdAtUtc, lastUpdatedAtUtc }) => ({
+        id,
+        name,
+        createdAtUtc,
+        lastUpdatedAtUtc: lastUpdatedAtUtc ?? null,
+        widgetCount: widgetsByDashboard.get(id)?.length ?? 0,
+      }))
+      .sort((a, b) => {
+        const tie = a.id.localeCompare(b.id);
+        switch (normalized.sort) {
+          case "Newest":
+            return b.createdAtUtc.localeCompare(a.createdAtUtc) || tie;
+          case "Oldest":
+            return a.createdAtUtc.localeCompare(b.createdAtUtc) || tie;
+          case "NameAscending":
+            return a.name.localeCompare(b.name) || tie;
+          case "NameDescending":
+            return b.name.localeCompare(a.name) || tie;
+          case "MostWidgets":
+            return b.widgetCount - a.widgetCount || tie;
+          case "FewestWidgets":
+            return a.widgetCount - b.widgetCount || tie;
+          case "LastUpdated":
+            return (
+              (b.lastUpdatedAtUtc ?? "").localeCompare(
+                a.lastUpdatedAtUtc ?? "",
+              ) || tie
+            );
+        }
+      });
     const totalCount = dashboards.length;
     const totalPages = Math.max(1, Math.ceil(totalCount / normalized.pageSize));
     const page = normalized.page <= totalPages ? normalized.page : 1;
     const offset = (page - 1) * normalized.pageSize;
-    const items = dashboards
-      .slice(offset, offset + normalized.pageSize)
-      .map(({ id, name, createdAtUtc }) => ({
-        id,
-        name,
-        createdAtUtc,
-      }));
+    const items = dashboards.slice(offset, offset + normalized.pageSize);
     return {
       items,
       page,
@@ -283,11 +377,13 @@ export const demoAdapter: DataAdapter = {
   },
   async createDashboard(name) {
     return mutateDemoState((state) => {
+      const createdAtUtc = now();
       const dashboard = {
         id: id(),
         name: normalizedName(name),
         revision: 0,
-        createdAtUtc: now(),
+        createdAtUtc,
+        lastUpdatedAtUtc: createdAtUtc,
       };
       state.dashboards.unshift(dashboard);
       return dashboard;
@@ -442,6 +538,27 @@ export const demoAdapter: DataAdapter = {
           createdAtUtc: existing?.createdAtUtc ?? now(),
         };
       });
+
+      const changed =
+        synchronizedWidgets.length !== widgets.length ||
+        synchronizedWidgets.some((widget) => {
+          const previous = existingWidgetsById.get(widget.id);
+          return (
+            !previous ||
+            previous.datasetId !== widget.datasetId ||
+            previous.type !== widget.type ||
+            previous.title !== widget.title ||
+            previous.groupByColumn !== widget.groupByColumn ||
+            previous.measureColumn !== widget.measureColumn ||
+            previous.aggregation !== widget.aggregation ||
+            previous.layout.x !== widget.layout.x ||
+            previous.layout.y !== widget.layout.y ||
+            previous.layout.width !== widget.layout.width ||
+            previous.layout.height !== widget.layout.height
+          );
+        });
+
+      if (changed) dashboard.lastUpdatedAtUtc = now();
 
       state.widgets = [
         ...state.widgets.filter((widget) => widget.dashboardId !== d),
