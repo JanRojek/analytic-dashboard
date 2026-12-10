@@ -1,8 +1,10 @@
 ﻿using System.Data.Common;
 
 using AnalyticDashboard.Application.Dashboards.DeleteDashboard;
+using AnalyticDashboard.Application.Dashboards.DuplicateDashboard;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
+using AnalyticDashboard.Application.Widgets.UpdateDashboardWidgets;
 using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
@@ -201,6 +203,116 @@ public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
             Assert.Null(savedSession);
             Assert.Null(job);
         }
+    }
+
+    [Theory]
+    [InlineData("Autosave", true)]
+    [InlineData("Autosave", false)]
+    [InlineData("DeleteDashboard", true)]
+    [InlineData("DeleteDashboard", false)]
+    [InlineData("DeleteDataset", true)]
+    [InlineData("DeleteDataset", false)]
+    public async Task Duplicate_ObservesOneCommittedStateUnderTheOwnerLock(string operation, bool duplicateFirst)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        var cancellationToken = deadline.Token;
+        var owner = Guid.NewGuid();
+        var dashboard = new Dashboard(owner, "Dashboard");
+        var dataset = new Dataset(owner, "Source");
+        var initialLayout = new WidgetLayout(0, 0, 12, 20);
+        var savedLayout = new WidgetLayout(12, 20, 12, 20);
+        var widget = new Widget(
+            dashboard.Id, dataset.Id, WidgetType.BarChart, "Widget", "Country", "Amount",
+            AggregationType.Sum, initialLayout
+        );
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.AddRange(dashboard, dataset, widget);
+        await context.SaveChangesAsync(cancellationToken);
+
+        DuplicateDashboardResult? duplicate = null;
+        async Task DuplicateAsync(AppDbContext writer)
+        {
+            var handler = new DuplicateDashboardHandler(
+                new DashboardRepository(writer, TimeProvider.System),
+                new WidgetRepository(writer),
+                new DatasetRepository(writer, TimeProvider.System),
+                new OwnerWriteTransactionFactory(writer),
+                writer
+            );
+            duplicate = await handler.HandleAsync(new(dashboard.Id, owner, "Copy"), cancellationToken);
+        }
+
+        async Task ChangeSourceAsync(AppDbContext writer)
+        {
+            var transactionFactory = new OwnerWriteTransactionFactory(writer);
+
+            switch (operation)
+            {
+                case "Autosave":
+                    var handler = new UpdateDashboardWidgetsHandler(
+                        new DashboardRepository(writer, TimeProvider.System),
+                        new DatasetRepository(writer, TimeProvider.System),
+                        new WidgetRepository(writer),
+                        transactionFactory,
+                        writer,
+                        TimeProvider.System
+                    );
+                    var saved = new DashboardWidgetUpdate(
+                        widget.Id, dataset.Id, WidgetType.LineChart, "Updated", "Country",
+                        "Amount", AggregationType.Max, savedLayout
+                    );
+                    Assert.IsType<UpdateDashboardWidgetsResult.Success>(await handler.HandleAsync(
+                        new(dashboard.Id, owner, [saved], 0), cancellationToken));
+                    break;
+
+                case "DeleteDashboard":
+                    var deletion = new DeleteDashboardHandler(
+                        new DashboardRepository(writer, TimeProvider.System), transactionFactory);
+                    Assert.IsType<DeleteDashboardResult.Success>(await deletion.HandleAsync(
+                        new(dashboard.Id, owner), cancellationToken));
+                    break;
+
+                case "DeleteDataset":
+                    var store = new DatasetDeletionStore(
+                        writer, new StorageCleanupQueue(writer), transactionFactory, TimeProvider.System);
+                    Assert.Equal(DatasetDeletionOutcome.Deleted,
+                        await store.DeleteAsync(dataset.Id, owner, cancellationToken));
+                    break;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(operation));
+            }
+        }
+
+        await RunInOrderAsync(
+            context,
+            duplicateFirst ? DuplicateAsync : ChangeSourceAsync,
+            duplicateFirst ? ChangeSourceAsync : DuplicateAsync,
+            cancellationToken
+        );
+
+        if (operation == "DeleteDashboard" && !duplicateFirst)
+        {
+            Assert.IsType<DuplicateDashboardResult.NotFound>(duplicate);
+            Assert.False(await context.Dashboards.AnyAsync(item => item.OwnerId == owner, cancellationToken));
+            return;
+        }
+
+        var copyId = Assert.IsType<DuplicateDashboardResult.Success>(duplicate).Id;
+        var copy = await context.Dashboards.SingleAsync(item => item.Id == copyId, cancellationToken);
+        var copied = await context.Widgets.SingleAsync(item => item.DashboardId == copyId, cancellationToken);
+        Assert.NotEqual(widget.Id, copied.Id);
+
+        var autosaveFirst = operation == "Autosave" && !duplicateFirst;
+        Assert.Equal(autosaveFirst ? savedLayout : initialLayout, copied.Layout);
+        Assert.Equal(autosaveFirst ? "Updated" : "Widget", copied.Title);
+        Assert.Equal(autosaveFirst ? WidgetType.LineChart : WidgetType.BarChart, copied.Type);
+        Assert.Equal(autosaveFirst ? AggregationType.Max : AggregationType.Sum, copied.Aggregation);
+        Assert.Equal(operation == "DeleteDataset" ? null : dataset.Id, copied.DatasetId);
+        Assert.Equal(operation == "DeleteDataset" && duplicateFirst ? 1 : 0, copy.Revision);
     }
 
     private static async Task RunInOrderAsync(

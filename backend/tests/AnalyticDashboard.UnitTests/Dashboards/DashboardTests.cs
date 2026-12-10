@@ -13,13 +13,14 @@ public sealed class DashboardTests
         var previousUpdate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         dashboard.MarkUpdated(previousUpdate);
 
-        dashboard.Rename(" Original ");
+        var now = previousUpdate.AddDays(1);
+        Assert.False(dashboard.Rename(" Original ", now));
         Assert.Equal("Original", dashboard.Name);
         Assert.Equal(previousUpdate, dashboard.LastUpdatedAtUtc);
 
-        dashboard.Rename(" Updated ");
+        Assert.True(dashboard.Rename(" Updated ", now));
         Assert.Equal("Updated", dashboard.Name);
-        Assert.True(dashboard.LastUpdatedAtUtc > previousUpdate);
+        Assert.Equal(now, dashboard.LastUpdatedAtUtc);
         Assert.Equal(0L, dashboard.Revision);
     }
 }

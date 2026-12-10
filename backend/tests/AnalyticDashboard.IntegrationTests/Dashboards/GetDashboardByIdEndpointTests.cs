@@ -2,7 +2,9 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -62,18 +64,47 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
         var resourceOwnerId = ownerId;
         var dashboard = new Dashboard(resourceOwnerId, "Dashboard details");
         dashboard.AdvanceRevision();
-        await AddDashboardAsync(dashboard);
+        var dataset = new Dataset(ownerId, "Sales");
+        var secondDataset = new Dataset(ownerId, "Expenses");
+        var foreignDataset = new Dataset(Guid.NewGuid(), "Private");
+        var widgets = new[] { dataset, dataset, secondDataset, dataset, dataset, foreignDataset }
+            .Select((source, index) => new Widget(
+                dashboard.Id, source.Id, WidgetType.BarChart, "Revenue", "Country", "Amount",
+                AggregationType.Sum, new WidgetLayout(0, 20 * index, 12, 20)
+            ))
+            .ToArray();
+        widgets[3].DetachDataset();
+        widgets[4].DetachDataset();
+        widgets[4].MarkDeleted();
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(dashboard, dataset, secondDataset, foreignDataset);
+        db.Widgets.AddRange(widgets);
+        await db.SaveChangesAsync(CancellationToken);
+        await db.Entry(dashboard).ReloadAsync(CancellationToken);
 
         using var request = CreateGetRequest(dashboard.Id, ownerId);
         using var response = await _fixture.Client.SendAsync(request, CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
-        Assert.Equal(4, body.EnumerateObject().Count());
+        Assert.Equal(7, body.EnumerateObject().Count());
         Assert.Equal(dashboard.Id, body.GetProperty("id").GetGuid());
         Assert.Equal(dashboard.Name, body.GetProperty("name").GetString());
         Assert.Equal(dashboard.Revision, body.GetProperty("revision").GetInt64());
         Assert.Equal(dashboard.CreatedAtUtc, body.GetProperty("createdAtUtc").GetDateTime());
+        Assert.Equal(dashboard.LastUpdatedAtUtc, body.GetProperty("lastUpdatedAtUtc").GetDateTime());
+        Assert.Equal(5, body.GetProperty("widgetCount").GetInt32());
+
+        var sources = body.GetProperty("datasets").EnumerateArray().ToArray();
+        Assert.Equal(new[] { secondDataset.Id, dataset.Id }, sources.Select(item => item.GetProperty("id").GetGuid()));
+        Assert.Equal(new[] { secondDataset.Name, dataset.Name }, sources.Select(item => item.GetProperty("name").GetString()));
+        Assert.All(sources, item =>
+        {
+            Assert.Equal("Original", item.GetProperty("datasetType").GetString());
+            Assert.Equal("CSV", item.GetProperty("sourceFormat").GetString());
+        });
     }
 
     [Fact]

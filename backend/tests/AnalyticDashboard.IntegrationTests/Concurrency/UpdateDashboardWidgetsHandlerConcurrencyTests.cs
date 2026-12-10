@@ -1,4 +1,5 @@
 using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Dashboards.GetDashboardById;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using System.Net;
 using System.Net.Http.Json;
@@ -418,10 +419,7 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             _checkpoint = checkpoint;
         }
 
-        public Task AddAsync(
-            Dashboard dashboard,
-            CancellationToken cancellationToken) =>
-            _inner.AddAsync(dashboard, cancellationToken);
+        public void StageAdd(Dashboard dashboard) => _inner.StageAdd(dashboard);
 
         public Task<PagedResult<GetDashboardsItem>> GetPageByOwnerAsync(
             GetDashboardsQuery query,
@@ -454,11 +452,11 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
             return dashboard;
         }
 
-        public Task<Dashboard?> GetByIdAndOwnerAsync(
+        public Task<GetDashboardByIdResult.Found?> GetDetailsAsync(
             Guid dashboardId,
             Guid ownerId,
             CancellationToken cancellationToken) =>
-            _inner.GetByIdAndOwnerAsync(dashboardId, ownerId, cancellationToken);
+            _inner.GetDetailsAsync(dashboardId, ownerId, cancellationToken);
 
         public Task<bool> DeleteByIdAndOwnerAsync(
             Guid dashboardId,

@@ -29,6 +29,7 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
     [InlineData("Whitespace")]
     [InlineData("TooLong")]
     [InlineData("TooLongUnicode")]
+    [InlineData("NullCharacter")]
     public async Task CreateDashboard_ShouldRejectInvalidName_WithoutSaving(string scenario)
     {
         var userId = Guid.NewGuid();
@@ -42,6 +43,7 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
             "Whitespace" => " \t\r\n\u2003 ",
             "TooLong" => new string('a', Dashboard.MaxNameLength + 1),
             "TooLongUnicode" => string.Concat(Enumerable.Repeat("🚀", Dashboard.MaxNameLength + 1)),
+            "NullCharacter" => "Sales\0name",
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
 
@@ -60,9 +62,12 @@ public sealed class CreateDashboardEndpointTests : IClassFixture<ApiFixture>
         Assert.NotNull(problem);
         Assert.Equal(400, problem.Status);
         Assert.Equal(
-            scenario is "TooLong" or "TooLongUnicode"
-                ? $"Dashboard name cannot be longer than {Dashboard.MaxNameLength} characters."
-                : "Dashboard name cannot be empty.",
+            scenario switch
+            {
+                "TooLong" or "TooLongUnicode" => $"Dashboard name cannot be longer than {Dashboard.MaxNameLength} characters.",
+                "NullCharacter" => "Dashboard name cannot contain a null character.",
+                _ => "Dashboard name cannot be empty."
+            },
             Assert.Single(problem.Errors["Name"])
         );
         Assert.False(await dbContext.Dashboards.AnyAsync(

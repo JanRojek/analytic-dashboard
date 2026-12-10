@@ -1,3 +1,4 @@
+using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Dashboards.Persistence;
 using AnalyticDashboard.Domain.Entities;
 
@@ -7,10 +8,14 @@ public sealed class CreateDashboardHandler
 {
     private readonly IDashboardRepository _dashboardRepository;
 
+    private readonly IUnitOfWork _unitOfWork;
+
     public CreateDashboardHandler(
-        IDashboardRepository dashboardRepository)
+        IDashboardRepository dashboardRepository,
+        IUnitOfWork unitOfWork)
     {
         _dashboardRepository = dashboardRepository;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<CreateDashboardResult> HandleAsync(
@@ -34,7 +39,8 @@ public sealed class CreateDashboardHandler
             );
         }
 
-        await _dashboardRepository.AddAsync(dashboard, cancellationToken);
+        _dashboardRepository.StageAdd(dashboard);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return new CreateDashboardResult.Success(
             dashboard.Id

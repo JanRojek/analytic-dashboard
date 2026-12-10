@@ -1,5 +1,7 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AnalyticDashboard.Api.Contracts.Dashboards;
 using AnalyticDashboard.Application.Common.Pagination;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
@@ -17,6 +19,11 @@ namespace AnalyticDashboard.IntegrationTests.Dashboards;
 public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
 {
     private readonly ApiFixture _fixture;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     private static CancellationToken CancellationToken =>
         TestContext.Current.CancellationToken;
@@ -140,7 +147,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var result = await response.Content
-            .ReadFromJsonAsync<GetDashboardsResponse>(CancellationToken);
+            .ReadFromJsonAsync<GetDashboardsResponse>(JsonOptions, CancellationToken);
 
         return Assert.IsType<GetDashboardsResponse>(result);
     }
@@ -655,6 +662,58 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
             Assert.Equal(indexes.Select(index => datasets[index].Id), datasetPage.Items.Select(item => item.Id));
             Assert.Equal(indexes.Select(index => dates[index]), datasetPage.Items.Select(item => item.LastUpdatedAtUtc));
         }
+    }
+
+    [Fact]
+    public async Task GetDashboards_ProjectsOnlyActiveWidgetsInTheTopCropForEachPage()
+    {
+        var owner = Guid.NewGuid();
+        var source = new Dataset(owner, "Sales");
+        var first = new Dashboard(owner, "First");
+        var second = new Dashboard(owner, "Second");
+        var empty = new Dashboard(owner, "Empty");
+
+        Widget AddWidget(Dashboard dashboard, int x, int y) => new(
+            dashboard.Id, source.Id, WidgetType.LineChart, "Trend", "Date", "Revenue",
+            AggregationType.Sum, new WidgetLayout(x, y, 6, 14)
+        );
+
+        int[] visibleRows = [0, 14, 31];
+        var visible = visibleRows.SelectMany(y => new[] { 0, 6, 12, 18 }.Select(x => AddWidget(first, x, y)));
+        var archived = AddWidget(first, 0, 0);
+        archived.DetachDataset();
+        archived.MarkDeleted();
+        var detached = AddWidget(second, 0, 0);
+        detached.DetachDataset();
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(source, first, second, empty, AddWidget(first, 0, 60), AddWidget(second, 0, 32), archived, detached);
+        db.Widgets.AddRange(visible.Reverse());
+        await db.SaveChangesAsync(CancellationToken);
+
+        var firstPage = await GetSuccessfulResponseAsync(owner, page: 2, pageSize: 1, filters: "sort=NameAscending");
+        var firstItem = Assert.Single(firstPage.Items);
+        Assert.Equal(first.Id, firstItem.Id);
+        Assert.Equal(13, firstItem.WidgetCount);
+        Assert.Equal(12, firstItem.ThumbnailWidgets.Count);
+        Assert.Equal(visibleRows, firstItem.ThumbnailWidgets.Select(widget => widget.Y).Distinct());
+        Assert.Equal(new[] { 0, 6, 12, 18 }, firstItem.ThumbnailWidgets.Take(4).Select(widget => widget.X));
+        Assert.All(firstItem.ThumbnailWidgets, widget =>
+        {
+            Assert.Equal(WidgetType.LineChart, widget.Type);
+            Assert.Equal(6, widget.Width);
+            Assert.Equal(14, widget.Height);
+        });
+
+        var secondPage = await GetSuccessfulResponseAsync(owner, page: 3, pageSize: 1, filters: "sort=NameAscending");
+        var secondItem = Assert.Single(secondPage.Items);
+        Assert.Equal(second.Id, secondItem.Id);
+        Assert.Equal(2, secondItem.WidgetCount);
+        Assert.Equal(0, Assert.Single(secondItem.ThumbnailWidgets).Y);
+
+        var emptyPage = await GetSuccessfulResponseAsync(owner, pageSize: 1, filters: "sort=NameAscending");
+        Assert.Empty(Assert.Single(emptyPage.Items).ThumbnailWidgets);
     }
 
     private sealed class FixedClock(DateTime now) : TimeProvider

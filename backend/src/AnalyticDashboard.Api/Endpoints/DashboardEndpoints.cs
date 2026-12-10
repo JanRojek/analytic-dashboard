@@ -3,6 +3,8 @@ using System.Security.Claims;
 
 using AnalyticDashboard.Application.Dashboards.CreateDashboard;
 using AnalyticDashboard.Application.Dashboards.DeleteDashboard;
+using AnalyticDashboard.Application.Dashboards.DuplicateDashboard;
+using AnalyticDashboard.Application.Dashboards.RenameDashboard;
 using AnalyticDashboard.Application.Dashboards.GetDashboardById;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Api.Auth;
@@ -59,19 +61,8 @@ public static class DashboardEndpoints
 
             return result switch
             {
-                CreateDashboardResult.Success success =>
-                    Results.Created(
-                        $"/dashboards/{success.Id}",
-                        new CreateDashboardResponse(success.Id)
-                    ),
-
-                CreateDashboardResult.InvalidName invalidName =>
-                    Results.ValidationProblem(
-                        new Dictionary<string, string[]>
-                        {
-                            ["Name"] = [invalidName.Message]
-                        }
-                    ),
+                CreateDashboardResult.Success success => CreatedDashboard(success.Id),
+                CreateDashboardResult.InvalidName invalidName => InvalidName(invalidName.Message),
 
                 _ => throw new UnreachableException()
             };
@@ -158,7 +149,10 @@ public static class DashboardEndpoints
                                     item.Name,
                                     item.CreatedAtUtc,
                                     item.LastUpdatedAtUtc,
-                                    item.WidgetCount
+                                    item.WidgetCount,
+                                    item.ThumbnailWidgets.Select(widget => new DashboardThumbnailWidgetResponse(
+                                        widget.Type, widget.X, widget.Y, widget.Width, widget.Height
+                                    )).ToArray()
                                 ))
                                 .ToList(),
                             success.Data.Page,
@@ -207,21 +201,90 @@ public static class DashboardEndpoints
                         found.Id,
                         found.Name,
                         found.Revision,
-                        found.CreatedAtUtc
+                        found.CreatedAtUtc,
+                        found.LastUpdatedAtUtc,
+                        found.WidgetCount,
+                        found.Datasets.Select(dataset => new DashboardDatasetResponse(
+                            dataset.Id, dataset.Name, "Original", "CSV"
+                        )).ToArray()
                     )),
 
-                GetDashboardByIdResult.NotFound =>
-                    Results.Problem(
-                        statusCode: StatusCodes.Status404NotFound,
-                        title: "Dashboard not found",
-                        detail: "The dashboard does not exist or is not accessible by the current user."
-                    ),
+                GetDashboardByIdResult.NotFound => DashboardNotFound(),
 
                 _ => throw new UnreachableException()
             };
         })
         .WithName("GetDashboardById")
         .Produces<GetDashboardByIdResponse>()
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+
+        dashboards.MapPatch("/{dashboardId:guid}", async (
+            Guid dashboardId,
+            RenameDashboardRequest request,
+            RenameDashboardHandler handler,
+            ClaimsPrincipal user,
+            CancellationToken cancellationToken) =>
+        {
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status401Unauthorized,
+                    title: "Unauthorized",
+                    detail: "The authenticated user identifier is missing or invalid."
+                );
+            }
+
+            var result = await handler.HandleAsync(
+                new RenameDashboardCommand(dashboardId, ownerId, request.Name),
+                cancellationToken
+            );
+
+            return result switch
+            {
+                RenameDashboardResult.Success => Results.NoContent(),
+                RenameDashboardResult.InvalidName invalidName => InvalidName(invalidName.Message),
+                RenameDashboardResult.NotFound => DashboardNotFound(),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("RenameDashboard")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesValidationProblem()
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        dashboards.MapPost("/{dashboardId:guid}/duplicate", async (
+            Guid dashboardId,
+            CreateDashboardRequest request,
+            DuplicateDashboardHandler handler,
+            ClaimsPrincipal user,
+            CancellationToken cancellationToken) =>
+        {
+            if (!user.TryGetUserId(out var ownerId))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status401Unauthorized,
+                    title: "Unauthorized",
+                    detail: "The authenticated user identifier is missing or invalid."
+                );
+            }
+
+            var result = await handler.HandleAsync(
+                new DuplicateDashboardCommand(dashboardId, ownerId, request.Name),
+                cancellationToken
+            );
+
+            return result switch
+            {
+                DuplicateDashboardResult.Success success => CreatedDashboard(success.Id),
+                DuplicateDashboardResult.InvalidName invalidName => InvalidName(invalidName.Message),
+                DuplicateDashboardResult.NotFound => DashboardNotFound(),
+                _ => throw new UnreachableException()
+            };
+        })
+        .WithName("DuplicateDashboard")
+        .Produces<CreateDashboardResponse>(StatusCodes.Status201Created)
+        .ProducesValidationProblem()
         .ProducesProblem(StatusCodes.Status404NotFound);
 
         dashboards.MapGet("/{dashboardId:guid}/editor-state", async (
@@ -276,12 +339,7 @@ public static class DashboardEndpoints
                             .ToArray()
                     )),
 
-                GetDashboardSnapshotResult.NotFound =>
-                    Results.Problem(
-                        statusCode: StatusCodes.Status404NotFound,
-                        title: "Dashboard not found",
-                        detail: "The dashboard does not exist or is not accessible by the current user."
-                    ),
+                GetDashboardSnapshotResult.NotFound => DashboardNotFound(),
 
                 _ => throw new UnreachableException()
             };
@@ -319,12 +377,7 @@ public static class DashboardEndpoints
             {
                 DeleteDashboardResult.Success => Results.NoContent(),
 
-                DeleteDashboardResult.NotFound =>
-                    Results.Problem(
-                        statusCode: StatusCodes.Status404NotFound,
-                        title: "Dashboard not found",
-                        detail: "The dashboard does not exist or is not accessible by the current user."
-                    ),
+                DeleteDashboardResult.NotFound => DashboardNotFound(),
 
                 _ => throw new UnreachableException()
             };
@@ -338,4 +391,20 @@ public static class DashboardEndpoints
         );
         return app;
     }
+
+    private static IResult CreatedDashboard(Guid id) =>
+        Results.Created($"/dashboards/{id}", new CreateDashboardResponse(id));
+
+    private static IResult InvalidName(string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["Name"] = [message]
+        });
+
+    private static IResult DashboardNotFound() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status404NotFound,
+            title: "Dashboard not found",
+            detail: "The dashboard does not exist or is not accessible by the current user."
+        );
 }

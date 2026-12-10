@@ -1,15 +1,27 @@
+using System.Data;
+
 using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Dashboards.GetDashboardById;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Application.Dashboards.Persistence;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
+
 using Microsoft.EntityFrameworkCore;
-using System.Data;
 
 namespace AnalyticDashboard.Infrastructure.Repositories;
 
 public sealed class DashboardRepository : IDashboardRepository
 {
+    private const int ThumbnailCanvasWidth = 960;
+    private const int ThumbnailCanvasHeight = ThumbnailCanvasWidth * 9 / 16;
+    private const int GridRowStride = 5 + 12;
+    private const int ThumbnailGridRows = (ThumbnailCanvasHeight + GridRowStride - 1) / GridRowStride;
+    private const int ThumbnailWidgetLimit =
+        (ThumbnailGridRows + WidgetLayout.MinHeight - 1) / WidgetLayout.MinHeight
+        * (WidgetLayout.Columns / WidgetLayout.MinWidth);
+
     private readonly AppDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
 
@@ -19,17 +31,7 @@ public sealed class DashboardRepository : IDashboardRepository
         _timeProvider = timeProvider;
     }
 
-    public async Task AddAsync(
-        Dashboard dashboard,
-        CancellationToken cancellationToken)
-    {
-        await _dbContext.Dashboards.AddAsync(
-            dashboard,
-            cancellationToken
-        );
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
+    public void StageAdd(Dashboard dashboard) => _dbContext.Dashboards.Add(dashboard);
 
     public async Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
         Guid dashboardId,
@@ -41,11 +43,12 @@ public sealed class DashboardRepository : IDashboardRepository
             cancellationToken
         );
 
-        var dashboard = await GetByIdAndOwnerAsync(
-            dashboardId,
-            ownerId,
-            cancellationToken
-        );
+        var dashboard = await _dbContext.Dashboards
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.Id == dashboardId && item.OwnerId == ownerId,
+                cancellationToken
+            );
 
         if (dashboard == null)
         {
@@ -77,17 +80,31 @@ public sealed class DashboardRepository : IDashboardRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<Dashboard?> GetByIdAndOwnerAsync(
+    public async Task<GetDashboardByIdResult.Found?> GetDetailsAsync(
         Guid dashboardId,
         Guid ownerId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Dashboards
-            .Where(dashboard =>
-                dashboard.Id == dashboardId
-                && dashboard.OwnerId == ownerId)
             .AsNoTracking()
-            .FirstOrDefaultAsync(cancellationToken);
+            .AsSingleQuery()
+            .Where(dashboard => dashboard.Id == dashboardId && dashboard.OwnerId == ownerId)
+            .Select(dashboard => new GetDashboardByIdResult.Found(
+                dashboard.Id,
+                dashboard.Name,
+                dashboard.Revision,
+                dashboard.CreatedAtUtc,
+                dashboard.LastUpdatedAtUtc,
+                _dbContext.Widgets.Count(widget => widget.DashboardId == dashboard.Id),
+                _dbContext.Datasets
+                    .Where(dataset => dataset.OwnerId == ownerId && _dbContext.Widgets.Any(widget =>
+                        widget.DashboardId == dashboard.Id && widget.DatasetId == dataset.Id))
+                    .OrderBy(dataset => dataset.Name)
+                    .ThenBy(dataset => dataset.Id)
+                    .Select(dataset => new DashboardDatasetItem(dataset.Id, dataset.Name))
+                    .ToList()
+            ))
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task<bool> DeleteByIdAndOwnerAsync(
@@ -197,12 +214,27 @@ public sealed class DashboardRepository : IDashboardRepository
         var page = await ordered.ThenBy(item => item.Id)
             .Skip(pagination.Skip)
             .Take(pagination.PageSize)
+            .AsSingleQuery()
             .Select(item => new GetDashboardsItem(
                 item.Id,
                 item.Name,
                 item.CreatedAtUtc,
                 item.LastUpdatedAtUtc,
-                item.WidgetCount
+                item.WidgetCount,
+                _dbContext.Widgets
+                    .Where(widget => widget.DashboardId == item.Id && widget.Layout.Y < ThumbnailGridRows)
+                    .OrderBy(widget => widget.Layout.Y)
+                    .ThenBy(widget => widget.Layout.X)
+                    .ThenBy(widget => widget.Id)
+                    .Take(ThumbnailWidgetLimit)
+                    .Select(widget => new DashboardThumbnailWidget(
+                        widget.Type,
+                        widget.Layout.X,
+                        widget.Layout.Y,
+                        widget.Layout.Width,
+                        widget.Layout.Height
+                    ))
+                    .ToList()
             ))
             .ToListAsync(cancellationToken);
 

@@ -1,4 +1,5 @@
 using AnalyticDashboard.Application.Common.Pagination;
+using AnalyticDashboard.Application.Dashboards.GetDashboardById;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Domain.Entities;
 
@@ -6,10 +7,7 @@ namespace AnalyticDashboard.Application.Dashboards.Persistence;
 
 public interface IDashboardRepository
 {
-    Task AddAsync(
-        Dashboard dashboard,
-        CancellationToken cancellationToken
-    );
+    void StageAdd(Dashboard dashboard);
 
     Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
         Guid dashboardId,
@@ -23,7 +21,7 @@ public interface IDashboardRepository
         CancellationToken cancellationToken
     );
 
-    Task<Dashboard?> GetByIdAndOwnerAsync(
+    Task<GetDashboardByIdResult.Found?> GetDetailsAsync(
         Guid dashboardId,
         Guid ownerId,
         CancellationToken cancellationToken

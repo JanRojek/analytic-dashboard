@@ -149,6 +149,11 @@ export interface DashboardListItem {
   createdAtUtc: string;
   lastUpdatedAtUtc: string | null;
   widgetCount: number;
+  thumbnailWidgets: DashboardThumbnailWidget[];
+}
+
+export interface DashboardThumbnailWidget extends WidgetLayout {
+  type: WidgetType;
 }
 
 export interface Dashboard extends Pick<
@@ -156,6 +161,19 @@ export interface Dashboard extends Pick<
   "id" | "name" | "createdAtUtc"
 > {
   revision: number;
+}
+
+export interface DashboardDetails extends Dashboard {
+  lastUpdatedAtUtc: string | null;
+  widgetCount: number;
+  datasets: DashboardDataset[];
+}
+
+export interface DashboardDataset {
+  id: string;
+  name: string;
+  datasetType: DatasetType;
+  sourceFormat: DatasetListItem["sourceFormat"];
 }
 
 export type EditorDashboard = Pick<Dashboard, "id" | "name" | "revision">;
@@ -231,9 +249,14 @@ export interface DataAdapter {
   listDashboards(
     params?: DashboardListParams,
   ): Promise<PagedResult<DashboardListItem>>;
-  getDashboard(dashboardId: string): Promise<Dashboard>;
+  getDashboard(dashboardId: string): Promise<DashboardDetails>;
   getDashboardEditorState(dashboardId: string): Promise<DashboardEditorState>;
-  createDashboard(name: string): Promise<Dashboard>;
+  createDashboard(name: string): Promise<DashboardDetails>;
+  renameDashboard(dashboardId: string, name: string): Promise<void>;
+  duplicateDashboard(
+    dashboardId: string,
+    name: string,
+  ): Promise<{ id: string }>;
   deleteDashboard(dashboardId: string): Promise<void>;
   listWidgets(dashboardId: string): Promise<Widget[]>;
   widgetData(dashboardId: string, widgetId: string): Promise<QueryItem[]>;

@@ -23,6 +23,16 @@ export function useDashboards(params: DashboardListParams = {}) {
   });
 }
 
+export function useDashboard(dashboardId: string, enabled = true) {
+  const { adapter, cacheScope } = useSession();
+
+  return useQuery({
+    queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
+    queryFn: () => adapter.getDashboard(dashboardId),
+    enabled: enabled && Boolean(dashboardId),
+  });
+}
+
 export function useDashboardEditorState(dashboardId: string) {
   const { adapter, cacheScope } = useSession();
 
@@ -63,6 +73,63 @@ export function useCreateDashboard() {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.dashboards.list(cacheScope),
       });
+    },
+  });
+}
+
+export function useRenameDashboard() {
+  const { adapter, cacheScope } = useSession();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      dashboardId,
+      name,
+    }: {
+      dashboardId: string;
+      name: string;
+    }) => adapter.renameDashboard(dashboardId, name),
+    onSuccess: async (_, { dashboardId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.list(cacheScope),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.editorState(cacheScope, dashboardId),
+          refetchType: "inactive",
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.usageList(cacheScope),
+        }),
+      ]);
+    },
+  });
+}
+
+export function useDuplicateDashboard() {
+  const { adapter, cacheScope } = useSession();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      dashboardId,
+      name,
+    }: {
+      dashboardId: string;
+      name: string;
+    }) => adapter.duplicateDashboard(dashboardId, name),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.list(cacheScope),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.datasets.usageList(cacheScope),
+        }),
+      ]);
     },
   });
 }

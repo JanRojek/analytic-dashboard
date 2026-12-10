@@ -2,7 +2,7 @@ using AnalyticDashboard.Application.Dashboards.Persistence;
 
 namespace AnalyticDashboard.Application.Dashboards.GetDashboardById;
 
-public class GetDashboardByIdHandler
+public sealed class GetDashboardByIdHandler
 {
     private readonly IDashboardRepository _dashboardRepository;
 
@@ -15,22 +15,12 @@ public class GetDashboardByIdHandler
         GetDashboardByIdQuery query,
         CancellationToken cancellationToken)
     {
-        var dashboard = await _dashboardRepository.GetByIdAndOwnerAsync(
+        var dashboard = await _dashboardRepository.GetDetailsAsync(
             query.Id,
             query.OwnerId,
             cancellationToken
         );
 
-        if (dashboard == null)
-        {
-            return new GetDashboardByIdResult.NotFound();
-        }
-
-        return new GetDashboardByIdResult.Found(
-            dashboard.Id,
-            dashboard.Name,
-            dashboard.Revision,
-            dashboard.CreatedAtUtc
-        );
+        return dashboard is null ? new GetDashboardByIdResult.NotFound() : dashboard;
     }
 }

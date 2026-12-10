@@ -5,5 +5,6 @@ public sealed record GetDashboardsItem(
     string Name,
     DateTime CreatedAtUtc,
     DateTime? LastUpdatedAtUtc,
-    int WidgetCount
+    int WidgetCount,
+    IReadOnlyList<DashboardThumbnailWidget> ThumbnailWidgets
 );

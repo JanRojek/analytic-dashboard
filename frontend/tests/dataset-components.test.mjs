@@ -27,6 +27,8 @@ let useRenameDataset;
 let useDeleteDataset;
 let useCreateDashboard;
 let useDeleteDashboard;
+let useDuplicateDashboard;
+let useRenameDashboard;
 let DashboardsPage;
 let DashboardThumbnail;
 let ApiError;
@@ -49,9 +51,12 @@ before(async () => {
   ({ SessionContext } = await vite.ssrLoadModule(
     "/src/session/SessionContext.ts",
   ));
-  ({ useCreateDashboard, useDeleteDashboard } = await vite.ssrLoadModule(
-    "/src/features/dashboards/hooks.ts",
-  ));
+  ({
+    useCreateDashboard,
+    useDeleteDashboard,
+    useDuplicateDashboard,
+    useRenameDashboard,
+  } = await vite.ssrLoadModule("/src/features/dashboards/hooks.ts"));
   ({ DashboardsPage } = await vite.ssrLoadModule(
     "/src/features/analytics/pages/DashboardsPage.tsx",
   ));
@@ -695,12 +700,21 @@ test("dashboard mutations refresh all pages and isolate mode, account and sessio
     cacheScope,
     dashboard.id,
   );
-  const isolated = ["api:other:1", "demo:owner:1", "api:owner:2"].map((scope) =>
-    queryKeys.dashboards.page(scope, 1, 25),
+  const usage = queryKeys.datasets.usage(cacheScope, "dataset");
+  const isolated = ["api:other:1", "demo:owner:1", "api:owner:2"].flatMap(
+    (scope) => [
+      queryKeys.dashboards.page(scope, 1, 25),
+      queryKeys.datasets.usage(scope, "dataset"),
+    ],
   );
   let operations;
   function Mutations() {
-    operations = { create: useCreateDashboard(), remove: useDeleteDashboard() };
+    operations = {
+      create: useCreateDashboard(),
+      remove: useDeleteDashboard(),
+      rename: useRenameDashboard(),
+      duplicate: useDuplicateDashboard(),
+    };
     return null;
   }
   try {
@@ -708,6 +722,8 @@ test("dashboard mutations refresh all pages and isolate mode, account and sessio
       adapter: {
         createDashboard: async () => dashboard,
         deleteDashboard: async () => {},
+        renameDashboard: async () => {},
+        duplicateDashboard: async () => ({ id: "copy" }),
       },
     });
     for (const key of [...pages, ...isolated]) client.setQueryData(key, {});
@@ -715,6 +731,24 @@ test("dashboard mutations refresh all pages and isolate mode, account and sessio
     for (const key of pages)
       assert.equal(client.getQueryState(key).isInvalidated, true);
     assert.deepEqual(client.getQueryData(detail), dashboard);
+
+    for (const key of [...pages, usage, editorState])
+      client.setQueryData(key, {});
+    await operations.rename.mutateAsync({
+      dashboardId: dashboard.id,
+      name: "Renamed",
+    });
+    for (const key of [...pages, usage, detail, editorState])
+      assert.equal(client.getQueryState(key).isInvalidated, true);
+
+    for (const key of [...pages, usage]) client.setQueryData(key, {});
+    await operations.duplicate.mutateAsync({
+      dashboardId: dashboard.id,
+      name: "Copy",
+    });
+    for (const key of [...pages, usage])
+      assert.equal(client.getQueryState(key).isInvalidated, true);
+
     for (const key of [...pages, widgets, editorState])
       client.setQueryData(key, {});
     await operations.remove.mutateAsync(dashboard.id);

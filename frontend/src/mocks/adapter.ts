@@ -1,5 +1,10 @@
 import { normalizeDatasetName } from "../data/datasetName.ts";
+import {
+  DASHBOARD_GRID_GAP,
+  DASHBOARD_GRID_ROW_HEIGHT,
+} from "../data/dashboardGrid.ts";
 import type {
+  DashboardDataset,
   DataAdapter,
   Dataset,
   DatasetListItem,
@@ -42,6 +47,32 @@ function matchesUpdated(
         : "OlderThan30Days";
 
   return ranges.includes(range);
+}
+
+const thumbnailGridRows = Math.ceil(
+  540 / (DASHBOARD_GRID_ROW_HEIGHT + DASHBOARD_GRID_GAP),
+);
+const thumbnailWidgetLimit = 12;
+
+function dashboardName(value: string) {
+  const name = value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  if (!name) throw new Error("Dashboard name cannot be empty.");
+  if ([...name].length > 100)
+    throw new Error("Dashboard name cannot be longer than 100 characters.");
+  if (name.includes("\0"))
+    throw new Error("Dashboard name cannot contain a null character.");
+  return name;
+}
+
+function newDashboard(name: string) {
+  const createdAtUtc = now();
+  return {
+    id: id(),
+    name: dashboardName(name),
+    revision: 0,
+    createdAtUtc,
+    lastUpdatedAtUtc: createdAtUtc,
+  };
 }
 
 export const demoAdapter: DataAdapter = {
@@ -345,7 +376,21 @@ export const demoAdapter: DataAdapter = {
     const totalPages = Math.max(1, Math.ceil(totalCount / normalized.pageSize));
     const page = normalized.page <= totalPages ? normalized.page : 1;
     const offset = (page - 1) * normalized.pageSize;
-    const items = dashboards.slice(offset, offset + normalized.pageSize);
+    const items = dashboards
+      .slice(offset, offset + normalized.pageSize)
+      .map((dashboard) => ({
+        ...dashboard,
+        thumbnailWidgets: (widgetsByDashboard.get(dashboard.id) ?? [])
+          .filter((widget) => widget.layout.y < thumbnailGridRows)
+          .sort(
+            (a, b) =>
+              a.layout.y - b.layout.y ||
+              a.layout.x - b.layout.x ||
+              a.id.localeCompare(b.id),
+          )
+          .slice(0, thumbnailWidgetLimit)
+          .map(({ type, layout }) => ({ type, ...layout })),
+      }));
     return {
       items,
       page,
@@ -355,7 +400,27 @@ export const demoAdapter: DataAdapter = {
     };
   },
   async getDashboard(d) {
-    return requireDashboard(readDemoState(), d);
+    const state = readDemoState();
+    const dashboard = requireDashboard(state, d);
+    const widgets = state.widgets.filter((widget) => widget.dashboardId === d);
+    const sources = new Set(widgets.map((widget) => widget.datasetId));
+
+    return {
+      ...dashboard,
+      lastUpdatedAtUtc: dashboard.lastUpdatedAtUtc ?? null,
+      widgetCount: widgets.length,
+      datasets: state.datasets
+        .filter(({ dataset }) => sources.has(dataset.id))
+        .map(({ dataset, datasetType }): DashboardDataset => ({
+          id: dataset.id,
+          name: dataset.name,
+          datasetType: datasetType ?? "Original",
+          sourceFormat: "CSV",
+        }))
+        .sort(
+          (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+        ),
+    };
   },
   async getDashboardEditorState(d) {
     const state = readDemoState();
@@ -377,16 +442,52 @@ export const demoAdapter: DataAdapter = {
   },
   async createDashboard(name) {
     return mutateDemoState((state) => {
-      const createdAtUtc = now();
-      const dashboard = {
-        id: id(),
-        name: normalizedName(name),
-        revision: 0,
-        createdAtUtc,
-        lastUpdatedAtUtc: createdAtUtc,
-      };
+      const dashboard = newDashboard(name);
       state.dashboards.unshift(dashboard);
-      return dashboard;
+      return { ...dashboard, widgetCount: 0, datasets: [] };
+    });
+  },
+  async renameDashboard(d, name) {
+    mutateDemoState((state) => {
+      const dashboard = requireDashboard(state, d);
+      const normalized = dashboardName(name);
+      if (normalized !== dashboard.name) {
+        dashboard.name = normalized;
+        dashboard.lastUpdatedAtUtc = now();
+      }
+    });
+  },
+  async duplicateDashboard(d, name) {
+    return mutateDemoState((state) => {
+      requireDashboard(state, d);
+      const copy = newDashboard(name);
+      const widgets = state.widgets.filter(
+        (widget) => widget.dashboardId === d,
+      );
+      const ownedDatasets = new Set(
+        state.datasets.map(({ dataset }) => dataset.id),
+      );
+      if (
+        widgets.some(
+          ({ datasetId }) =>
+            datasetId !== null && !ownedDatasets.has(datasetId),
+        )
+      ) {
+        throw new Error("This dashboard was not found.");
+      }
+
+      state.dashboards.unshift(copy);
+      state.widgets.push(
+        ...widgets.map((widget) => ({
+          ...widget,
+          id: id(),
+          dashboardId: copy.id,
+          layout: { ...widget.layout },
+          createdAtUtc: copy.createdAtUtc,
+        })),
+      );
+
+      return { id: copy.id };
     });
   },
   async deleteDashboard(d) {

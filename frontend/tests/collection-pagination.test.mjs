@@ -93,7 +93,12 @@ test("demo filters dashboard metadata before pagination", async () => {
       { dashboardId: current.id, datasetId: null },
       { dashboardId: previous.id, datasetId: "source-b" },
       { dashboardId: unknown.id, datasetId: "source-a" },
-    ];
+    ].map((widget, index) => ({
+      ...widget,
+      id: `widget-${index}`,
+      type: "Kpi",
+      layout: { x: 0, y: index * 31, width: 12, height: 20 },
+    }));
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
 
     const page = await list({
@@ -119,6 +124,11 @@ test("demo filters dashboard metadata before pagination", async () => {
       [2, 1, 1, 0],
     );
     assert.equal(result.items[2].lastUpdatedAtUtc, null);
+    assert.deepEqual(
+      result.items[0].thumbnailWidgets.map(({ y }) => y),
+      [0, 31],
+    );
+    assert.deepEqual(result.items[1].thumbnailWidgets, []);
   });
 });
 
@@ -146,6 +156,68 @@ test("demo dashboard mutations update totals and off-page resources", async () =
   });
 });
 
+test("demo management duplicates only persisted widget state and keeps detail sources unique", async () => {
+  await withDashboards(1, async ({ list, state }) => {
+    const [original] = state.dashboards;
+    const { dataset } = state.datasets[0];
+    const widgets = [dataset.id, dataset.id, null].map((datasetId, index) => ({
+      id: `original-${index}`,
+      dashboardId: original.id,
+      datasetId,
+      type: "BarChart",
+      title: `Chart ${index}`,
+      aggregation: "Sum",
+      groupByColumn: "Region",
+      measureColumn: "Revenue",
+      createdAtUtc: original.createdAtUtc,
+      layout: { x: 0, y: index * 20, width: 12, height: 20 },
+    }));
+    state.widgets = widgets;
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+    const details = await demoAdapter.getDashboard(original.id);
+    assert.deepEqual(details.datasets, [
+      {
+        id: dataset.id,
+        name: dataset.name,
+        datasetType: "Original",
+        sourceFormat: "CSV",
+      },
+    ]);
+    assert.equal(details.widgetCount, 3);
+
+    const editorState = await demoAdapter.getDashboardEditorState(original.id);
+    editorState.widgets[0].layout.y = 100;
+    editorState.widgets[0].title = "Unsaved";
+    const { id } = await demoAdapter.duplicateDashboard(original.id, " Copy ");
+    const copied = (await demoAdapter.listWidgets(id)).sort(
+      (a, b) => a.layout.y - b.layout.y,
+    );
+    assert.equal(copied.length, widgets.length);
+    for (const [index, item] of copied.entries()) {
+      assert.notEqual(item.id, widgets[index].id);
+      assert.equal(item.dashboardId, id);
+      assert.deepEqual(item.layout, widgets[index].layout);
+      assert.equal(item.datasetId, widgets[index].datasetId);
+      assert.equal(item.title, widgets[index].title);
+    }
+
+    assert.equal((await demoAdapter.getDashboard(id)).revision, 0);
+    assert.deepEqual(await demoAdapter.getDashboard(original.id), details);
+    await demoAdapter.renameDashboard(original.id, `  ${details.name}  `);
+    assert.deepEqual(await demoAdapter.getDashboard(original.id), details);
+    await demoAdapter.renameDashboard(original.id, " Renamed ");
+    const renamed = await demoAdapter.getDashboard(original.id);
+    assert.equal(renamed.name, "Renamed");
+    assert.equal(renamed.revision, details.revision);
+    assert.ok(renamed.lastUpdatedAtUtc);
+    await assert.rejects(
+      demoAdapter.renameDashboard(original.id, "Bad\0name"),
+      /null character/,
+    );
+    assert.equal((await list()).totalCount, 2);
+  });
+});
+
 test("API collection adapters request one page and preserve actual JSON without a list revision", async () => {
   const previous = globalThis.fetch;
   const calls = [];
@@ -155,18 +227,39 @@ test("API collection adapters request one page and preserve actual JSON without 
     createdAtUtc: "2026-11-26T00:00:00Z",
   };
   const dashboardPage = {
-    items: [{ ...dashboard, lastUpdatedAtUtc: null, widgetCount: 2 }],
+    items: [
+      {
+        ...dashboard,
+        lastUpdatedAtUtc: null,
+        widgetCount: 2,
+        thumbnailWidgets: [],
+      },
+    ],
     page: 2,
     pageSize: 48,
     totalCount: 49,
     totalPages: 2,
   };
+  const dashboardDetails = {
+    ...dashboard,
+    revision: 7,
+    lastUpdatedAtUtc: null,
+    widgetCount: 2,
+    datasets: [],
+  };
   globalThis.fetch = async (url, options) => {
     calls.push(url);
     assert.equal(options.credentials, "include");
-    const body = url.includes("?")
-      ? dashboardPage
-      : { ...dashboard, revision: 7 };
+    if (options.method === "PATCH") {
+      assert.deepEqual(JSON.parse(options.body), { name: "Renamed" });
+      return new Response(null, { status: 204 });
+    }
+    if (options.method === "POST") {
+      assert.deepEqual(JSON.parse(options.body), { name: "Copy" });
+      return Response.json({ id: "copy-id" }, { status: 201 });
+    }
+
+    const body = url.includes("?") ? dashboardPage : dashboardDetails;
     return new Response(JSON.stringify(body), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -184,11 +277,16 @@ test("API collection adapters request one page and preserve actual JSON without 
     });
     assert.deepEqual(dashboards, dashboardPage);
     assert.equal(Object.hasOwn(dashboards.items[0], "revision"), false);
-    assert.deepEqual(await apiAdapter.getDashboard(dashboard.id), {
-      ...dashboard,
-      revision: 7,
-    });
-    assert.equal(calls.length, 2);
+    assert.deepEqual(
+      await apiAdapter.getDashboard(dashboard.id),
+      dashboardDetails,
+    );
+    await apiAdapter.renameDashboard(dashboard.id, "Renamed");
+    assert.deepEqual(
+      await apiAdapter.duplicateDashboard(dashboard.id, "Copy"),
+      { id: "copy-id" },
+    );
+    assert.equal(calls.length, 4);
     const listRequest = new URL(calls[0], "https://aperture.test");
     assert.equal(listRequest.pathname, "/api/dashboards");
     assert.deepEqual(
@@ -206,6 +304,8 @@ test("API collection adapters request one page and preserve actual JSON without 
       ],
     );
     assert.equal(calls[1], "/api/dashboards/off-page-dashboard");
+    assert.equal(calls[2], "/api/dashboards/off-page-dashboard");
+    assert.equal(calls[3], "/api/dashboards/off-page-dashboard/duplicate");
   } finally {
     globalThis.fetch = previous;
   }

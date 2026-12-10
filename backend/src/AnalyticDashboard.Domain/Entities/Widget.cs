@@ -84,6 +84,33 @@ public sealed class Widget
         Layout = null!;
     }
 
+    public Widget Duplicate(Guid dashboardId, DateTime nowUtc)
+    {
+        if (dashboardId == Guid.Empty)
+        {
+            throw new ArgumentException("DashboardId cannot be empty.", nameof(dashboardId));
+        }
+
+        if (IsDeleted)
+        {
+            throw new InvalidOperationException("An archived widget cannot be duplicated.");
+        }
+
+        return new Widget
+        {
+            Id = Guid.NewGuid(),
+            DashboardId = dashboardId,
+            DatasetId = DatasetId,
+            Type = Type,
+            Title = Title,
+            GroupByColumn = GroupByColumn,
+            MeasureColumn = MeasureColumn,
+            Aggregation = Aggregation,
+            Layout = Layout,
+            CreatedAtUtc = nowUtc
+        };
+    }
+
     public void MarkDeleted()
     {
         if (DatasetId is not null)

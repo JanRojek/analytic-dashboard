@@ -6,7 +6,10 @@ public abstract record GetDashboardByIdResult
         Guid Id,
         string Name,
         long Revision,
-        DateTime CreatedAtUtc
+        DateTime CreatedAtUtc,
+        DateTime? LastUpdatedAtUtc,
+        int WidgetCount,
+        IReadOnlyList<DashboardDatasetItem> Datasets
     ) : GetDashboardByIdResult;
 
     public sealed record NotFound : GetDashboardByIdResult;

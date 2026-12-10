@@ -1,5 +1,5 @@
 import type {
-  Dashboard,
+  DashboardDetails,
   DashboardListItem,
   DashboardEditorState,
   DataAdapter,
@@ -284,7 +284,8 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       if (sort !== "LastUpdated") query.set("sort", sort);
       return send<PagedResult<DashboardListItem>>(`/dashboards?${query}`);
     },
-    getDashboard: (dashboardId) => send<Dashboard>(dashboardPath(dashboardId)),
+    getDashboard: (dashboardId) =>
+      send<DashboardDetails>(dashboardPath(dashboardId)),
     async getDashboardEditorState(dashboardId) {
       const response = await send<GetDashboardEditorStateResponse>(
         `${dashboardPath(dashboardId)}/editor-state`,
@@ -304,8 +305,15 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
     },
     async createDashboard(name) {
       const result = await send<{ id: string }>("/dashboards", json({ name }));
-      return send<Dashboard>(dashboardPath(result.id));
+      return send<DashboardDetails>(dashboardPath(result.id));
     },
+    renameDashboard: (dashboardId, name) =>
+      send<void>(dashboardPath(dashboardId), json({ name }, "PATCH")),
+    duplicateDashboard: (dashboardId, name) =>
+      send<{ id: string }>(
+        `${dashboardPath(dashboardId)}/duplicate`,
+        json({ name }),
+      ),
     deleteDashboard: (dashboardId) =>
       send<void>(dashboardPath(dashboardId), { method: "DELETE" }),
     listWidgets: (dashboardId) => send<Widget[]>(widgetsPath(dashboardId)),

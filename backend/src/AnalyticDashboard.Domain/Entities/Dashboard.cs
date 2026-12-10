@@ -18,7 +18,7 @@ public sealed class Dashboard
 
     public Dashboard(
         Guid ownerId,
-        string name)
+        string? name)
     {
         if (ownerId == Guid.Empty)
         {
@@ -33,16 +33,17 @@ public sealed class Dashboard
         LastUpdatedAtUtc = CreatedAtUtc;
     }
 
-    public void Rename(string name)
+    public bool Rename(string? name, DateTime nowUtc)
     {
         var normalizedName = NormalizeName(name);
         if (Name == normalizedName)
         {
-            return;
+            return false;
         }
 
         Name = normalizedName;
-        MarkUpdated(DateTime.UtcNow);
+        MarkUpdated(nowUtc);
+        return true;
     }
 
     public void MarkUpdated(DateTime nowUtc)
@@ -50,7 +51,7 @@ public sealed class Dashboard
         LastUpdatedAtUtc = nowUtc;
     }
 
-    private static string NormalizeName(string name)
+    private static string NormalizeName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -66,6 +67,11 @@ public sealed class Dashboard
             throw new InvalidEntityNameException(
                 nameof(Dashboard),
                 $"Dashboard name cannot be longer than {MaxNameLength} characters.");
+        }
+
+        if (name.Contains('\0'))
+        {
+            throw new InvalidEntityNameException(nameof(Dashboard), "Dashboard name cannot contain a null character.");
         }
 
         return name;
