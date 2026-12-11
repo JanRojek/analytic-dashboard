@@ -49,13 +49,14 @@ export function useDashboard(dashboardId: string, enabled = true) {
   });
 }
 
-export function useDashboardEditorState(dashboardId: string) {
+export function useDashboardEditorState(dashboardId: string, enabled = true) {
   const { adapter, cacheScope } = useSession();
 
   return useQuery({
     queryKey: queryKeys.dashboards.editorState(cacheScope, dashboardId),
-    queryFn: () => adapter.getDashboardEditorState(dashboardId),
-    enabled: Boolean(dashboardId),
+    queryFn: ({ signal }) =>
+      adapter.getDashboardEditorState(dashboardId, signal),
+    enabled: enabled && Boolean(dashboardId),
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

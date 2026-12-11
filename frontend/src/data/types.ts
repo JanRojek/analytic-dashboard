@@ -149,6 +149,7 @@ export interface DashboardListItem {
   createdAtUtc: string;
   lastUpdatedAtUtc: string | null;
   widgetCount: number;
+  visualRevision: number;
   thumbnailPublicationId: string | null;
 }
 
@@ -251,7 +252,10 @@ export interface DataAdapter {
     params?: DashboardListParams,
   ): Promise<PagedResult<DashboardListItem>>;
   getDashboard(dashboardId: string): Promise<DashboardDetails>;
-  getDashboardEditorState(dashboardId: string): Promise<DashboardEditorState>;
+  getDashboardEditorState(
+    dashboardId: string,
+    signal?: AbortSignal,
+  ): Promise<DashboardEditorState>;
   getDashboardThumbnail(
     dashboardId: string,
     publicationId?: string,

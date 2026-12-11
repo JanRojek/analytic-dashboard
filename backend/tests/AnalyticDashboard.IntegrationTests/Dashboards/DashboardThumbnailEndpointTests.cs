@@ -52,7 +52,9 @@ public sealed class DashboardThumbnailEndpointTests(ApiFixture fixture) : IClass
 
         using var list = await SendAsync(HttpMethod.Get, "/dashboards", dashboard.OwnerId);
         var page = await list.Content.ReadFromJsonAsync<GetDashboardsResponse>(Token);
-        Assert.Equal(publicationId, Assert.Single(page!.Items).ThumbnailPublicationId);
+        var listed = Assert.Single(page!.Items);
+        Assert.Equal(publicationId, listed.ThumbnailPublicationId);
+        Assert.Equal(published.VisualRevision, listed.VisualRevision);
 
         using var read = await SendAsync(HttpMethod.Get, ThumbnailPath(dashboard), dashboard.OwnerId);
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);

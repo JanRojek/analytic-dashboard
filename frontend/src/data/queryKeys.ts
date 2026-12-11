@@ -104,6 +104,9 @@ export const queryKeys = {
     thumbnail: (scope: string, dashboardId: string, publicationId: string) =>
       ["dashboard-thumbnail", scope, dashboardId, publicationId] as const,
 
+    thumbnailWork: (scope: string, dashboardId: string) =>
+      ["dashboard-thumbnail-work", scope, dashboardId] as const,
+
     missingThumbnail: (
       scope: string,
       dashboardId: string,

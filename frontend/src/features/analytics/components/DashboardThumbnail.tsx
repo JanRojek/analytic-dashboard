@@ -1,22 +1,57 @@
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@mantine/core";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImageOff, LayoutDashboard } from "lucide-react";
 
 import { ApiError } from "../../../data/api";
 import { queryKeys } from "../../../data/queryKeys";
+import { useDashboardEditorState } from "../../dashboards/hooks";
 import { useSession } from "../../../session/SessionContext";
 
 export function DashboardThumbnail({
   dashboardId,
   widgetCount,
+  visualRevision,
   publicationId,
 }: {
   dashboardId: string;
   widgetCount: number;
+  visualRevision: number;
   publicationId: string | null;
 }) {
   const { cacheScope } = useSession();
+  const { data: snapshot } = useDashboardEditorState(dashboardId, false);
+  const { data: work } = useQuery<{
+    visualRevision: number;
+    previousPublicationId: string | null;
+  } | null>({
+    queryKey: queryKeys.dashboards.thumbnailWork(cacheScope, dashboardId),
+    queryFn: skipToken,
+  });
+
+  // While the list refreshes after autosave, prefer a newer confirmed revision.
+  if (snapshot && snapshot.dashboard.visualRevision > visualRevision) {
+    visualRevision = snapshot.dashboard.visualRevision;
+    widgetCount = snapshot.widgets.length;
+    publicationId = snapshot.dashboard.thumbnailPublicationId;
+  }
+
+  if (
+    widgetCount > 0 &&
+    work &&
+    work.visualRevision === visualRevision &&
+    work.previousPublicationId === publicationId
+  ) {
+    return (
+      <div
+        className="dashboard-thumbnail"
+        data-thumbnail-state="loading"
+        aria-busy="true"
+      >
+        <ThumbnailSkeleton />
+      </div>
+    );
+  }
 
   if (widgetCount > 0 && publicationId) {
     return (
@@ -39,6 +74,16 @@ export function DashboardThumbnail({
         <PreviewUnavailable />
       )}
     </div>
+  );
+}
+
+function ThumbnailSkeleton() {
+  return (
+    <Skeleton
+      className="dashboard-thumbnail-loading"
+      radius={0}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -183,13 +228,7 @@ function PublishedThumbnail({
       aria-busy={(priority !== undefined && status === "loading") || undefined}
     >
       {status === "unavailable" && <PreviewUnavailable />}
-      {status === "loading" && showSkeleton && (
-        <Skeleton
-          className="dashboard-thumbnail-loading"
-          radius={0}
-          aria-hidden="true"
-        />
-      )}
+      {status === "loading" && showSkeleton && <ThumbnailSkeleton />}
       {blob && (
         <img ref={image} alt="" decoding="async" hidden={status !== "ready"} />
       )}

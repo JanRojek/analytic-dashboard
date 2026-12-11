@@ -15,6 +15,29 @@ export function widgetChartKey(scope: string, widget: Widget) {
   });
 }
 
+export function matchesSavedWidgets(visible: Widget[], saved: Widget[]) {
+  if (visible === saved) return true;
+  if (visible.length !== saved.length) return false;
+
+  const byId = new Map(saved.map((widget) => [widget.id, widget]));
+  return visible.every((widget) => {
+    const other = byId.get(widget.id);
+    return (
+      other &&
+      widget.datasetId === other.datasetId &&
+      widget.title === other.title &&
+      widget.type === other.type &&
+      widget.groupByColumn === other.groupByColumn &&
+      widget.measureColumn === other.measureColumn &&
+      widget.aggregation === other.aggregation &&
+      widget.layout.x === other.layout.x &&
+      widget.layout.y === other.layout.y &&
+      widget.layout.width === other.layout.width &&
+      widget.layout.height === other.layout.height
+    );
+  });
+}
+
 export function readThumbnailGeometry(root: HTMLElement, widgets: Widget[]) {
   const box = root.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return null;

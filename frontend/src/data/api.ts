@@ -297,9 +297,10 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
     },
     getDashboard: (dashboardId) =>
       send<DashboardDetails>(dashboardPath(dashboardId)),
-    async getDashboardEditorState(dashboardId) {
+    async getDashboardEditorState(dashboardId, signal) {
       const response = await send<GetDashboardEditorStateResponse>(
         `${dashboardPath(dashboardId)}/editor-state`,
+        { signal },
       );
 
       return {

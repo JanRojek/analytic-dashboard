@@ -150,6 +150,7 @@ public static class DashboardEndpoints
                                     item.CreatedAtUtc,
                                     item.LastUpdatedAtUtc,
                                     item.WidgetCount,
+                                    item.VisualRevision,
                                     item.ThumbnailPublicationId
                                 ))
                                 .ToList(),

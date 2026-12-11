@@ -38,6 +38,7 @@ export function DashboardCard({
       <DashboardThumbnail
         dashboardId={dashboard.id}
         widgetCount={dashboard.widgetCount}
+        visualRevision={dashboard.visualRevision}
         publicationId={dashboard.thumbnailPublicationId}
       />
       <div className="dashboard-card-info">

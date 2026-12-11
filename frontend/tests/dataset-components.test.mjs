@@ -659,6 +659,8 @@ test("dashboard library uses server-side URL criteria and needs only the list qu
         createdAtUtc: "2026-11-26T00:00:00Z",
         lastUpdatedAtUtc: null,
         widgetCount: 1,
+        visualRevision: 7,
+        thumbnailPublicationId: null,
       },
     ],
   };
@@ -682,12 +684,21 @@ test("dashboard library uses server-side URL criteria and needs only the list qu
     assert.match(markup, /href="\/dashboards\/board\/view"/);
     assert.match(markup, /Remove filter: Last 7 days/);
     const query = client.getQueryCache().find({ queryKey: key, exact: true });
+    const thumbnailObservers = client
+      .getQueryCache()
+      .getAll()
+      .filter((entry) => entry !== query);
     assert.deepEqual(
-      client
-        .getQueryCache()
-        .getAll()
-        .map((entry) => entry.queryKey),
-      [key],
+      thumbnailObservers.map((entry) => entry.queryKey),
+      [
+        queryKeys.dashboards.editorState(cacheScope, "board"),
+        queryKeys.dashboards.thumbnailWork(cacheScope, "board"),
+      ],
+    );
+    assert.ok(
+      thumbnailObservers.every(
+        (entry) => entry.isDisabled() && entry.state.fetchStatus === "idle",
+      ),
     );
     assert.equal(query.options.placeholderData(page, query), page);
     assert.equal(
@@ -1004,14 +1015,47 @@ test("demo deletion detaches widgets and increments dashboard revisions", async 
 test("dashboard thumbnails show the right placeholder without issuing requests", () => {
   const client = queryClient();
   try {
-    const empty = render(h(DashboardThumbnail, { widgetCount: 0 }), client);
+    const dashboardId = "board";
+    const props = { dashboardId, visualRevision: 7, publicationId: null };
+    const empty = render(
+      h(DashboardThumbnail, { ...props, widgetCount: 0 }),
+      client,
+    );
     assert.match(empty, /Empty dashboard/);
     assert.doesNotMatch(empty, /Preview unavailable/);
-    const active = render(h(DashboardThumbnail, { widgetCount: 1 }), client);
+
+    const card = (options = {}, metadata = props) =>
+      render(
+        h(DashboardThumbnail, { ...metadata, widgetCount: 1 }),
+        client,
+        options,
+      );
+    const active = card();
     assert.match(active, /Preview unavailable/);
     assert.match(active, /lucide-image-off/);
     assert.doesNotMatch(active, /Empty dashboard/);
-    assert.equal(client.getQueryCache().getAll().length, 0);
+
+    const work = queryKeys.dashboards.thumbnailWork(cacheScope, dashboardId);
+    client.setQueryData(work, {
+      visualRevision: 7,
+      previousPublicationId: null,
+    });
+    assert.match(card(), /dashboard-thumbnail-loading/);
+    assert.doesNotMatch(card(), /Preview unavailable/);
+    assert.match(
+      card({}, { ...props, visualRevision: 8 }),
+      /Preview unavailable/,
+    );
+    assert.match(card({ scope: "api:another-owner:2" }), /Preview unavailable/);
+
+    client.setQueryData(work, null);
+    assert.match(card(), /Preview unavailable/);
+    assert.ok(
+      client
+        .getQueryCache()
+        .getAll()
+        .every((query) => query.state.fetchStatus === "idle"),
+    );
   } finally {
     client.clear();
   }

@@ -6,5 +6,6 @@ public sealed record GetDashboardsItem(
     DateTime CreatedAtUtc,
     DateTime? LastUpdatedAtUtc,
     int WidgetCount,
+    long VisualRevision,
     Guid? ThumbnailPublicationId
 );

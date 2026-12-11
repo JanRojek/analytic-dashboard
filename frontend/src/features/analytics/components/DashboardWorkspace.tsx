@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@mantine/core";
 import { useNavigate, useOutletContext } from "react-router-dom";
@@ -50,6 +50,7 @@ import type { RegisterNavigationGuard } from "../../../layout/AppLayout";
 import { useDatasetProfile } from "../../data/hooks";
 import { chartTypes } from "../chartConfig";
 import { useDashboardThumbnailCapture } from "../thumbnails/useDashboardThumbnailCapture";
+import { matchesSavedWidgets } from "../thumbnails/thumbnailSource";
 import { orderedWidgets } from "../dashboardUtils";
 import {
   createDraftWidget,
@@ -153,13 +154,6 @@ export function DashboardWorkspace({
   const [saveMessage, setSaveMessage] = useState("");
 
   const paper = useRef<HTMLDivElement>(null);
-  useDashboardThumbnailCapture({
-    enabled: !editing && snapshotReady && !showTable,
-    paper,
-    dashboard,
-    widgets: sourceWidgets,
-  });
-
   const autosave = useDashboardAutosave({
     enabled: mode === "api" && editing,
     suspend: editingInspectorField,
@@ -179,6 +173,26 @@ export function DashboardWorkspace({
       : orderedWidgets(sourceWidgets, document);
   const visibleDrafts = editing ? draftWidgets : [];
   const chartCount = widgets.length + visibleDrafts.length;
+  const editorShowsSavedWidgets = useMemo(
+    () => matchesSavedWidgets(editor.snapshot.widgets, sourceWidgets),
+    [editor.snapshot.widgets, sourceWidgets],
+  );
+
+  useDashboardThumbnailCapture({
+    enabled:
+      snapshotReady &&
+      !showTable &&
+      !deleteOpen &&
+      (!editing ||
+        (autosave.status === "saved" &&
+          !editingInspectorField &&
+          draftWidgets.length === 0 &&
+          editorShowsSavedWidgets)),
+    editing,
+    paper,
+    dashboard,
+    widgets: sourceWidgets,
+  });
   const canvasGeometry =
     mode === "api"
       ? {

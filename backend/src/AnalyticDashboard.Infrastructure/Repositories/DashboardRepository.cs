@@ -193,6 +193,7 @@ public sealed class DashboardRepository : IDashboardRepository
             item.Name,
             item.CreatedAtUtc,
             item.LastUpdatedAtUtc,
+            item.VisualRevision,
             item.ThumbnailPublicationId,
             WidgetCount = _dbContext.Widgets.Count(widget => widget.DashboardId == item.Id)
         });
@@ -219,6 +220,7 @@ public sealed class DashboardRepository : IDashboardRepository
                 item.CreatedAtUtc,
                 item.LastUpdatedAtUtc,
                 item.WidgetCount,
+                item.VisualRevision,
                 item.ThumbnailPublicationId
             ))
             .ToListAsync(cancellationToken);

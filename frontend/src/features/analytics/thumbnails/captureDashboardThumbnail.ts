@@ -45,6 +45,7 @@ export async function captureDashboardThumbnail(
   geometry: Geometry,
   signal: AbortSignal,
   requireSource: () => void,
+  freezeSource?: () => void,
 ) {
   const started = performance.now();
   let budget = 12;
@@ -142,7 +143,7 @@ export async function captureDashboardThumbnail(
     context.fillStyle = geometry.background;
     context.fillRect(0, 0, width, height);
 
-    for (const tile of geometry.tiles) {
+    for (const [index, tile] of geometry.tiles.entries()) {
       await yieldSlice();
 
       const labels: CSSStyleDeclaration[] = [];
@@ -162,9 +163,16 @@ export async function captureDashboardThumbnail(
           return true;
         },
       };
-      const offset = measure("tile style", () =>
-        getComputedStyle(tile.node).boxShadow === "none" ? 0 : 24,
-      );
+      const { offset, defaultBorder } = measure("tile style", () => {
+        const selected = tile.node.classList.contains("is-selected");
+        const style = getComputedStyle(tile.node);
+        return {
+          offset: style.boxShadow === "none" || selected ? 0 : 24,
+          defaultBorder: selected
+            ? style.getPropertyValue("--dashboard-chart-border")
+            : null,
+        };
+      });
       const bounds = {
         width: tile.width + offset * 2,
         height: Math.min(
@@ -196,6 +204,10 @@ export async function captureDashboardThumbnail(
 
       const svg = measure("SVG styles and wrapper", () => {
         applyCaptureStyles(clone, labels);
+        if (defaultBorder) {
+          clone.style.borderColor = defaultBorder;
+          clone.style.boxShadow = "none";
+        }
         if (clipped) {
           const spacer = document.createElement("div");
           spacer.style.height = `${clipped.height}px`;
@@ -221,6 +233,7 @@ export async function captureDashboardThumbnail(
         return wrap(clip, bounds);
       });
       const xml = await serializeTile(svg);
+      if (index === geometry.tiles.length - 1) freezeSource?.();
       await yieldSlice();
 
       const image = new Image();

@@ -336,8 +336,9 @@ body.aperture-canvas-interacting * {
 .canvas-chart {
   position: relative;
   min-width: 0;
+  --dashboard-chart-border: #e7ebe2;
   padding: 20px 18px 13px;
-  border: 1px solid #e7ebe2;
+  border: 1px solid var(--dashboard-chart-border);
   border-radius: 5px;
   background: #fff;
   transition:

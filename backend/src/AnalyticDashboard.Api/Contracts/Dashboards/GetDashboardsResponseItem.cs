@@ -6,5 +6,6 @@ public sealed record GetDashboardsResponseItem(
     DateTime CreatedAtUtc,
     DateTime? LastUpdatedAtUtc,
     int WidgetCount,
+    long VisualRevision,
     Guid? ThumbnailPublicationId
 );

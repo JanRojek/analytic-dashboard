@@ -354,6 +354,7 @@ export const demoAdapter: DataAdapter = {
         createdAtUtc: dashboard.createdAtUtc,
         lastUpdatedAtUtc: dashboard.lastUpdatedAtUtc ?? null,
         widgetCount: widgetsByDashboard.get(dashboard.id)?.length ?? 0,
+        visualRevision: dashboard.visualRevision ?? 0,
         thumbnailPublicationId:
           currentThumbnail(dashboard)?.publicationId ?? null,
       }))
