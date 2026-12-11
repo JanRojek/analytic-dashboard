@@ -2,7 +2,11 @@ namespace AnalyticDashboard.Application.Widgets.UpdateDashboardWidgets;
 
 public abstract record UpdateDashboardWidgetsResult
 {
-    public sealed record Success(long CurrentRevision) : UpdateDashboardWidgetsResult;
+    public sealed record Success(
+        long CurrentRevision,
+        long VisualRevision,
+        Guid? ThumbnailPublicationId
+    ) : UpdateDashboardWidgetsResult;
 
     public sealed record DashboardNotFound : UpdateDashboardWidgetsResult;
 

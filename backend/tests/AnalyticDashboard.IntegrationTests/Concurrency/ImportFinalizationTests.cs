@@ -3,6 +3,8 @@ using System.Data.Common;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.Analytics;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Repositories;
 using AnalyticDashboard.Infrastructure.Services.Import;
@@ -33,9 +35,19 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         using var deadline = CreateDeadline();
         var cancellationToken = deadline.Token;
         var seed = await SeedAsync(cancellationToken);
+        var dashboard = new Dashboard(seed.Dataset.OwnerId, "Pending data");
+        var publicationId = Guid.NewGuid();
+        dashboard.PublishThumbnail(publicationId, new string('0', 64));
 
         try
         {
+            await using var setup = CreateContext();
+            setup.AddRange(dashboard, new Widget(
+                dashboard.Id, seed.Dataset.Id, WidgetType.LineChart, "Trend", "Country", "Amount",
+                AggregationType.Sum, new WidgetLayout(0, 0, 12, 20)
+            ));
+            await setup.SaveChangesAsync(cancellationToken);
+
             await using var context = CreateContext();
             var repository = CreateRepository(context);
             var workItem = Assert.IsType<ImportJobWorkItem>(
@@ -64,6 +76,14 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             Assert.Equal(completed.CompletedAtUtc, completed.LastUpdatedAtUtc);
             Assert.Equal(seed.Version.Id, completed.CurrentVersionId);
             Assert.True(await ResultExistsAsync(result, cancellationToken));
+
+            var invalidated = await context.Dashboards.AsNoTracking().SingleAsync(
+                item => item.Id == dashboard.Id, cancellationToken);
+            Assert.Equal(1, invalidated.VisualRevision);
+            Assert.Equal(0, invalidated.Revision);
+            Assert.Null(invalidated.ThumbnailPublicationId);
+            Assert.True(await context.StorageCleanupJobs.AnyAsync(
+                job => job.ThumbnailPublicationId == publicationId, cancellationToken));
 
             Assert.Equal(
                 ImportJobCompletionOutcome.AlreadyCompleted,
@@ -98,6 +118,11 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         }
         finally
         {
+            await using var cleanup = CreateContext();
+            await cleanup.Dashboards.Where(item => item.Id == dashboard.Id).ExecuteDeleteAsync(CancellationToken.None);
+            await cleanup.StorageCleanupJobs
+                .Where(job => job.ThumbnailPublicationId == publicationId)
+                .ExecuteDeleteAsync(CancellationToken.None);
             await CleanupAsync(seed);
         }
     }

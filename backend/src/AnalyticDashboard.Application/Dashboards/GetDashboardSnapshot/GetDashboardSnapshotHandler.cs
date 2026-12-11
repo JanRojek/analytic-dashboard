@@ -49,6 +49,8 @@ public sealed class GetDashboardSnapshotHandler
             snapshot.Dashboard.Id,
             snapshot.Dashboard.Name,
             snapshot.Dashboard.Revision,
+            snapshot.Dashboard.VisualRevision,
+            snapshot.Dashboard.ThumbnailPublicationId,
             widgets
         );
     }

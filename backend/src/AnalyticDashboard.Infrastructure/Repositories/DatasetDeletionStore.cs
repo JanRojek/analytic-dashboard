@@ -1,8 +1,9 @@
-﻿using AnalyticDashboard.Application.Common.Persistence;
+using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
+using AnalyticDashboard.Infrastructure.Storage;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -93,6 +94,7 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
         {
             dashboard.MarkUpdated(nowUtc);
             dashboard.AdvanceRevision();
+            StorageCleanupQueue.InvalidateDashboardThumbnail(_dbContext, dashboard);
         }
 
         _cleanupQueue.EnqueueDatasetDeletion(datasetId);

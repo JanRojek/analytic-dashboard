@@ -246,6 +246,7 @@ public sealed class UpdateDashboardWidgetsHandler
         if (changed)
         {
             dashboard.MarkUpdated(_timeProvider.GetUtcNow().UtcDateTime);
+            _dashboardRepository.InvalidateThumbnail(dashboard);
         }
 
         dashboard.AdvanceRevision();
@@ -289,7 +290,8 @@ public sealed class UpdateDashboardWidgetsHandler
 
         await transaction.CommitAsync(cancellationToken);
 
-        return new UpdateDashboardWidgetsResult.Success(dashboard.Revision);
+        return new UpdateDashboardWidgetsResult.Success(
+            dashboard.Revision, dashboard.VisualRevision, dashboard.ThumbnailPublicationId);
     }
 
     private static (

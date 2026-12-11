@@ -1,25 +1,24 @@
 import { useState } from "react";
-import {
-  Button,
-  Checkbox,
-  CloseButton,
-  Group,
-  Popover,
-  Stack,
-} from "@mantine/core";
-import { Filter } from "lucide-react";
 
-import { HelpPopover } from "../../../components/overlays/HelpPopover";
+import {
+  LibraryCheckboxFilter,
+  LibraryFilters,
+} from "../../../components/library/LibraryFilters";
+import { updatedLabels } from "../../../components/library/libraryOptions";
 import type {
   DatasetQualityFilter,
   DatasetReadiness,
+  LastUpdatedRange,
 } from "../../../data/types";
 import { qualityLabels, statusLabels } from "../datasetLibraryOptions";
 
 type Filters = {
   statuses: DatasetReadiness[];
   quality: DatasetQualityFilter[];
+  updated: LastUpdatedRange[];
 };
+
+const emptyFilters: Filters = { statuses: [], quality: [], updated: [] };
 
 export function DatasetLibraryFilters({
   filters,
@@ -29,111 +28,38 @@ export function DatasetLibraryFilters({
   onChange: (filters: Filters) => void;
 }) {
   const [opened, setOpened] = useState(false);
-  const [draftStatuses, setDraftStatuses] = useState<string[]>([]);
-  const [draftQuality, setDraftQuality] = useState<string[]>([]);
+  const [draft, setDraft] = useState(emptyFilters);
 
   return (
-    <HelpPopover
+    <LibraryFilters
+      label="Dataset filters"
       opened={opened}
       onChange={setOpened}
-      position="bottom-end"
-      trapFocus
+      onOpen={() => setDraft(filters)}
+      filtered={Object.values(filters).some((values) => values.length > 0)}
+      onReset={() => setDraft(emptyFilters)}
+      onApply={() => onChange(draft)}
     >
-      <Popover.Target>
-        <Button
-          variant="outline"
-          className="dataset-library-filter-toggle"
-          data-filtered={
-            filters.statuses.length > 0 ||
-            filters.quality.length > 0 ||
-            undefined
-          }
-          leftSection={<Filter size={16} />}
-          onClick={() => {
-            if (!opened) {
-              setDraftStatuses(filters.statuses);
-              setDraftQuality(filters.quality);
-            }
-            setOpened(!opened);
-          }}
-        >
-          Filters
-        </Button>
-      </Popover.Target>
-      <Popover.Dropdown aria-label="Dataset filters">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            onChange({
-              statuses: draftStatuses.filter((item): item is DatasetReadiness =>
-                Object.hasOwn(statusLabels, item),
-              ),
-              quality: draftQuality.filter(
-                (item): item is DatasetQualityFilter =>
-                  Object.hasOwn(qualityLabels, item),
-              ),
-            });
-            setOpened(false);
-          }}
-        >
-          <div className="dataset-library-filter-groups">
-            <Checkbox.Group
-              label="Status"
-              value={draftStatuses}
-              onChange={setDraftStatuses}
-            >
-              <Stack gap={8} mt={8}>
-                {Object.entries(statusLabels).map(([value, label]) => (
-                  <Checkbox key={value} value={value} label={label} />
-                ))}
-              </Stack>
-            </Checkbox.Group>
-            <Checkbox.Group
-              label="Quality"
-              value={draftQuality}
-              onChange={setDraftQuality}
-            >
-              <Stack gap={8} mt={8}>
-                {Object.entries(qualityLabels).map(([value, label]) => (
-                  <Checkbox key={value} value={value} label={label} />
-                ))}
-              </Stack>
-            </Checkbox.Group>
-          </div>
-          <Group justify="space-between" mt={16} gap={8}>
-            <Button
-              type="button"
-              variant="subtle"
-              onClick={() => {
-                setDraftStatuses([]);
-                setDraftQuality([]);
-              }}
-            >
-              Reset
-            </Button>
-            <Button type="submit">Apply filters</Button>
-          </Group>
-        </form>
-      </Popover.Dropdown>
-    </HelpPopover>
-  );
-}
-
-export function DatasetLibraryFilterChip({
-  label,
-  onRemove,
-}: {
-  label: string;
-  onRemove: () => void;
-}) {
-  return (
-    <span className="dataset-library-filter-chip">
-      {label}
-      <CloseButton
-        size={24}
-        aria-label={`Remove filter: ${label}`}
-        onClick={onRemove}
-      />
-    </span>
+      <div className="dataset-library-filter-groups">
+        <LibraryCheckboxFilter
+          label="Status"
+          labels={statusLabels}
+          value={draft.statuses}
+          onChange={(statuses) => setDraft({ ...draft, statuses })}
+        />
+        <LibraryCheckboxFilter
+          label="Quality"
+          labels={qualityLabels}
+          value={draft.quality}
+          onChange={(quality) => setDraft({ ...draft, quality })}
+        />
+        <LibraryCheckboxFilter
+          label="Last updated"
+          labels={updatedLabels}
+          value={draft.updated}
+          onChange={(updated) => setDraft({ ...draft, updated })}
+        />
+      </div>
+    </LibraryFilters>
   );
 }

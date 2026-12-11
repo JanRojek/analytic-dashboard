@@ -1,4 +1,4 @@
-﻿import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { ErrorState, LoadingState } from "../../../components/Feedback";
 import { useDashboardEditorState } from "../../dashboards/hooks";
@@ -63,6 +63,7 @@ function DashboardLoaderContent({
     <DashboardWorkspace
       dashboard={editorState.data.dashboard}
       sourceWidgets={editorState.data.widgets}
+      snapshotReady={!editorState.isFetching}
       editing={editing}
     />
   );

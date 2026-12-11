@@ -7,38 +7,11 @@
 }
 
 .dataset-library-results {
-  position: relative;
   gap: var(--aperture-space-16);
-}
-
-.dataset-library-loading {
-  position: absolute;
-  inset-block-end: 100%;
-  inset-inline-end: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--aperture-space-4);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
 }
 
 .dataset-library-tabs .mantine-Tabs-tabLabel {
   font-size: 15px;
-}
-
-.dataset-library .dataset-library-filter-toggle {
-  border-color: var(--mantine-color-ink-2);
-}
-
-.dataset-library .dataset-library-filter-toggle:hover {
-  border-color: var(--muted);
-}
-
-.dataset-library-filter-toggle[data-filtered],
-.dataset-library-filter-toggle[aria-expanded="true"] {
-  background: var(--soft-green);
-  color: var(--mantine-color-forest-9);
 }
 
 .dataset-library .aperture-library-toolbar > :first-child {
@@ -54,32 +27,45 @@
 }
 
 .aperture-resource-table.dataset-library-table {
-  min-inline-size: 986px;
+  width: 100%;
+  min-inline-size: 964px;
 }
 
-.dataset-column-type {
-  inline-size: 105px;
-}
-.dataset-column-rows {
-  inline-size: 94px;
-}
-.dataset-column-columns {
-  inline-size: 98px;
-}
-.dataset-column-status {
-  inline-size: 136px;
-}
-.dataset-column-date {
-  inline-size: 124px;
-}
-.dataset-column-quality {
-  inline-size: 184px;
-}
-.dataset-column-actions {
-  inline-size: 72px;
+.dataset-library-table .aperture-resource-status {
+  min-inline-size: max-content;
+  max-inline-size: none;
+  white-space: nowrap;
 }
 
-.dataset-library-table tr {
+.aperture-resource-table.dataset-library-table :is(th, td) {
+  padding-inline: var(--aperture-space-16);
+  text-align: start;
+}
+
+.dataset-library-table :is(th, td):not(:first-child) {
+  width: 1px;
+  white-space: nowrap;
+}
+
+.aperture-resource-table.dataset-library-table :is(th, td)[data-numeric] {
+  text-align: start;
+}
+
+.aperture-resource-table.dataset-library-table :is(th, td):last-child {
+  width: 1px;
+  text-align: center;
+}
+
+.dataset-library-table :is(th, td):first-child {
+  min-inline-size: 200px;
+}
+
+.dataset-library-table td:first-child .aperture-dataset-identity {
+  inline-size: 0;
+  min-inline-size: 100%;
+}
+
+.dataset-library-table tbody tr {
   position: relative;
 }
 
@@ -105,15 +91,16 @@
 }
 
 .dataset-library-name {
+  position: relative;
+  z-index: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
   gap: var(--aperture-space-4);
 }
 
-.dataset-library-name strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dataset-library-table td[data-missing] {
+  color: var(--muted);
 }
 
 .dataset-library-table .aperture-data-format-icon {
@@ -154,19 +141,8 @@ a.dataset-quality-warning:hover {
 
 .dataset-library-filter-groups {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--aperture-space-16);
-}
-
-.dataset-library-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--aperture-space-4);
-  padding-inline-start: var(--aperture-space-8);
-  border-radius: 6px;
-  background: var(--soft-green);
-  color: var(--mantine-color-forest-9);
-  font-size: 13px;
 }
 
 .dataset-library .aperture-library-footer {
@@ -192,45 +168,9 @@ a.dataset-quality-warning:hover {
   overflow-wrap: anywhere;
 }
 
-.dataset-dialog-section {
-  display: grid;
-  justify-items: start;
-  gap: var(--aperture-space-8);
-  min-inline-size: 0;
-}
-
-.dataset-dialog-section h3 {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.dataset-dialog-section .aperture-feedback-alert {
-  inline-size: 100%;
-}
-
 .dataset-dialog-indicators {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--aperture-space-12);
-}
-
-.dataset-dialog-metadata {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-  inline-size: 100%;
-  gap: var(--aperture-space-12) var(--aperture-space-24);
-  margin: 0;
-}
-
-.dataset-dialog-metadata dt {
-  display: flex;
-  align-items: center;
-  gap: var(--aperture-space-4);
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.dataset-dialog-metadata dd {
-  margin: 0;
 }

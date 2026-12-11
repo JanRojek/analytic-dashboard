@@ -1,57 +1,130 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Button, Group, Select, Skeleton, TextInput } from "@mantine/core";
+import { useDebouncedValue } from "@mantine/hooks";
+import { notificationsStore } from "@mantine/notifications";
+import { CircleX, LayoutDashboard, Plus, Search } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+
+import { ResourceState } from "../../../components/feedback/WorkspaceFeedback";
+import { showToast } from "../../../components/feedback/showToast";
+import { LibraryFilterChip } from "../../../components/library/LibraryFilters";
+import { updatedLabels } from "../../../components/library/libraryOptions";
+import {
+  LibraryLoading,
+  LibraryPagination,
+} from "../../../components/library/LibraryResults";
 import {
   COLLECTION_PAGE_SIZES,
   DEFAULT_PAGE_SIZE,
   normalizePagination,
 } from "../../../data/pagination";
-import {
-  ActionIcon,
-  Button,
-  Group,
-  Menu,
-  Modal,
-  Pagination,
-  Select,
-  TextInput,
-} from "@mantine/core";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  PageHeading,
-} from "../../../components/Feedback";
-import { Icon } from "../../../components/Icon";
-import type { DashboardListItem } from "../../../data/types";
+import type {
+  DashboardContentFilter,
+  DashboardListItem,
+  DashboardSort,
+  LastUpdatedRange,
+} from "../../../data/types";
 import { editorScope, removeEditor } from "../../../mocks/editor";
 import { useSession } from "../../../session/SessionContext";
-
+import {
+  DashboardDetailsDialog,
+  DashboardNameDialog,
+  DeleteDashboardDialog,
+} from "../../dashboards/DashboardDialogs";
+import { DashboardLibraryFilters } from "../../dashboards/DashboardLibraryFilters";
+import {
+  dashboardContentLabels,
+  emptyDashboardFilters,
+  type DashboardFilters,
+} from "../../dashboards/dashboardFilters";
 import {
   useCreateDashboard,
+  useDashboardDatasetNames,
   useDashboards,
   useDeleteDashboard,
+  useDuplicateDashboard,
+  useRenameDashboard,
 } from "../../dashboards/hooks";
+import {
+  DashboardCard,
+  type DashboardAction,
+} from "../components/DashboardCard";
 
-import { DashboardThumbnail } from "../components/DashboardThumbnail";
+const sortLabels = {
+  LastUpdated: "Last updated",
+  Newest: "Newest first",
+  Oldest: "Oldest first",
+  NameAscending: "Name A–Z",
+  NameDescending: "Name Z–A",
+  MostWidgets: "Most widgets",
+  FewestWidgets: "Fewest widgets",
+} satisfies Record<DashboardSort, string>;
+
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export function DashboardsPage() {
+  const { cacheScope } = useSession();
+  return <DashboardLibrary key={cacheScope} />;
+}
+
+function DashboardLibrary() {
   const { mode, session } = useSession();
   const navigate = useNavigate();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [search, setSearch] = useState("");
-  const [deleting, setDeleting] = useState<DashboardListItem | null>(null);
   const [params, setParams] = useSearchParams();
+  const [dialog, setDialog] = useState<
+    | { action: "create" }
+    | { action: DashboardAction; dashboard: DashboardListItem }
+    | null
+  >(null);
+  const createButton = useRef<HTMLButtonElement>(null);
+  const dialogTrigger = useRef<HTMLButtonElement | null>(null);
+  const focusAfterClose = useRef(false);
+
+  const search = params.get("search") ?? "";
+  const sortParam = params.get("sort") ?? "";
+  const sort = Object.hasOwn(sortLabels, sortParam)
+    ? (sortParam as DashboardSort)
+    : "LastUpdated";
   const pagination = normalizePagination({
     page: Number(params.get("page") ?? 1),
     pageSize: Number(params.get("pageSize") ?? DEFAULT_PAGE_SIZE),
   });
-  const dashboards = useDashboards(pagination);
+  const filters: DashboardFilters = {
+    content: [...new Set(params.getAll("content"))].filter(
+      (value): value is DashboardContentFilter =>
+        Object.hasOwn(dashboardContentLabels, value),
+    ),
+    datasetIds: [...new Set(params.getAll("datasetId"))].filter((id) =>
+      mode === "demo"
+        ? Boolean(id)
+        : uuid.test(id) && id !== "00000000-0000-0000-0000-000000000000",
+    ),
+    updated: [...new Set(params.getAll("updated"))].filter(
+      (value): value is LastUpdatedRange => Object.hasOwn(updatedLabels, value),
+    ),
+  };
+  const names = useDashboardDatasetNames(filters.datasetIds);
+  const hasFilters = Object.values(filters).some((values) => values.length > 0);
+  const filtered = Boolean(search.trim() || hasFilters);
+  const [debouncedSearch] = useDebouncedValue(search, 300);
+  const searching = search.trim() !== debouncedSearch.trim();
+  const dashboards = useDashboards(
+    { ...pagination, search: debouncedSearch, sort, ...filters },
+    !searching,
+    true,
+  );
   const result = dashboards.data;
+  const previous =
+    Boolean(result) && (searching || dashboards.isPlaceholderData);
+  const updating = searching || dashboards.isFetching;
+
+  const create = useCreateDashboard();
+  const rename = useRenameDashboard();
+  const duplicate = useDuplicateDashboard();
+  const remove = useDeleteDashboard();
 
   useEffect(() => {
-    if (!result || dashboards.isFetching) return;
+    if (!result || previous || updating || dashboards.isError) return;
     if (
       params.get("page") === String(result.page) &&
       params.get("pageSize") === String(result.pageSize)
@@ -66,300 +139,341 @@ export function DashboardsPage() {
       },
       { replace: true },
     );
-  }, [result, dashboards.isFetching, params, setParams]);
+  }, [dashboards.isError, params, previous, result, setParams, updating]);
 
-  function changePage(
-    page: number,
-    pageSize = result?.pageSize ?? pagination.pageSize,
-  ) {
-    setSearch("");
+  useEffect(() => {
+    if (dialog || !focusAfterClose.current) return;
+    focusAfterClose.current = false;
+    const trigger = dialogTrigger.current;
+    if (trigger?.isConnected && !trigger.disabled)
+      trigger.focus({ preventScroll: true });
+    else createButton.current?.focus({ preventScroll: true });
+  }, [dialog]);
+
+  function changeOption(key: string, value: string, replace = false) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        if (key !== "page") next.set("page", "1");
+        return next;
+      },
+      { replace },
+    );
+  }
+
+  function applyFilters(value: DashboardFilters, clearSearch = false) {
     setParams((current) => {
       const next = new URLSearchParams(current);
-      next.set("page", String(page));
-      next.set("pageSize", String(pageSize));
+      for (const [key, values] of [
+        ["content", value.content],
+        ["datasetId", value.datasetIds],
+        ["updated", value.updated],
+      ] as const) {
+        next.delete(key);
+        for (const item of values) next.append(key, item);
+      }
+      if (clearSearch) next.delete("search");
+      next.set("page", "1");
       return next;
     });
   }
-  const create = useCreateDashboard();
-  const remove = useDeleteDashboard();
-  const filtered =
-    dashboards.data?.items.filter((item) =>
-      item.name.toLowerCase().includes(search.toLowerCase()),
-    ) || [];
+
+  function closeDialog() {
+    focusAfterClose.current = true;
+    setDialog(null);
+  }
+
+  function openCreate() {
+    dialogTrigger.current = createButton.current;
+    setDialog({ action: "create" });
+  }
+
+  function selectAction(
+    action: DashboardAction,
+    dashboard: DashboardListItem,
+    trigger: HTMLButtonElement,
+  ) {
+    if (previous) return;
+    dialogTrigger.current = trigger;
+    setDialog({ action, dashboard });
+  }
+
+  async function saveName(name: string) {
+    if (!dialog) return;
+    try {
+      if (dialog.action === "create") {
+        const created = await create.mutateAsync(name);
+        showToast(notificationsStore, {
+          tone: "success",
+          title: "Dashboard created",
+        });
+        navigate(`/dashboards/${encodeURIComponent(created.id)}/edit`);
+      } else if (dialog.action === "rename") {
+        await rename.mutateAsync({ dashboardId: dialog.dashboard.id, name });
+        closeDialog();
+        showToast(notificationsStore, {
+          tone: "success",
+          title: "Dashboard renamed",
+        });
+      } else if (dialog.action === "duplicate") {
+        await duplicate.mutateAsync({ dashboardId: dialog.dashboard.id, name });
+        closeDialog();
+        showToast(notificationsStore, {
+          tone: "success",
+          title: "Dashboard duplicated",
+        });
+      }
+    } catch (error) {
+      const title =
+        dialog.action === "create"
+          ? "Could not create dashboard"
+          : dialog.action === "rename"
+            ? "Could not rename dashboard"
+            : "Could not duplicate dashboard";
+      showToast(notificationsStore, { tone: "error", title });
+      throw error;
+    }
+  }
+
+  async function deleteDashboard(dashboardId: string) {
+    try {
+      await remove.mutateAsync(dashboardId);
+    } catch (error) {
+      showToast(notificationsStore, {
+        tone: "error",
+        title: "Could not delete dashboard",
+      });
+      throw error;
+    }
+    try {
+      removeEditor(editorScope(mode, session?.user.id ?? ""), dashboardId);
+    } catch {
+      // The server deletion remains successful if local storage is unavailable.
+    }
+    closeDialog();
+    showToast(notificationsStore, {
+      tone: "success",
+      title: "Dashboard deleted",
+    });
+  }
+
+  const pageSizes = [
+    ...new Set([...COLLECTION_PAGE_SIZES, pagination.pageSize]),
+  ]
+    .sort((a, b) => a - b)
+    .map((size) => ({ value: String(size), label: `${size} per page` }));
+
   return (
-    <div className="page-content analytics-page">
-      <PageHeading
-        eyebrow="THE BIGGER PICTURE"
-        title="Your data, brought together."
-        description="A home for the questions that matter. Build a clear picture, one insight at a time."
-        actions={
-          <Button
-            leftSection={<Icon name="plus" size={17} />}
-            onClick={() => {
-              setName("");
-              create.reset();
-              setCreateOpen(true);
-            }}
-          >
-            New dashboard
-          </Button>
-        }
-      />
-      <div className="dashboard-list-toolbar">
-        <strong>
-          All dashboards <span>{dashboards.data?.totalCount ?? "—"}</span>
-        </strong>
+    <div className="page-content aperture-library-page dashboard-library">
+      <header className="aperture-library-heading aperture-library-title">
+        <h1>
+          <LayoutDashboard size={28} strokeWidth={1.75} aria-hidden="true" />{" "}
+          Dashboards
+        </h1>
+        <Button
+          ref={createButton}
+          leftSection={<Plus size={18} aria-hidden="true" />}
+          onClick={openCreate}
+        >
+          Create dashboard
+        </Button>
+      </header>
+
+      <div className="aperture-library-toolbar">
         <TextInput
-          aria-label="Filter dashboards on this page"
-          placeholder="Filter this page…"
-          description="Filters dashboards on the current page only."
-          leftSection={<Icon name="search" size={16} />}
+          placeholder="Search dashboards..."
+          aria-label="Search dashboards"
           value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
+          leftSection={<Search size={16} aria-hidden="true" />}
+          onChange={(event) =>
+            changeOption("search", event.currentTarget.value, true)
+          }
         />
+        <Group gap={8} className="dashboard-toolbar-actions">
+          <DashboardLibraryFilters filters={filters} onApply={applyFilters} />
+          <Select
+            aria-label="Sort dashboards"
+            className="dashboard-library-sort"
+            value={sort}
+            data={Object.entries(sortLabels).map(([value, label]) => ({
+              value,
+              label,
+            }))}
+            allowDeselect={false}
+            onChange={(value) =>
+              value &&
+              changeOption("sort", value === "LastUpdated" ? "" : value)
+            }
+          />
+          <Select
+            aria-label="Dashboards per page"
+            className="dashboard-library-page-size"
+            value={String(pagination.pageSize)}
+            data={pageSizes}
+            allowDeselect={false}
+            onChange={(value) => value && changeOption("pageSize", value)}
+          />
+        </Group>
       </div>
-      {dashboards.isPending ? (
-        <LoadingState />
-      ) : dashboards.isError ? (
-        <ErrorState
-          error={dashboards.error}
-          retry={() => dashboards.refetch()}
-        />
-      ) : !dashboards.data.totalCount ? (
-        <EmptyState
-          icon="dashboard"
-          title="A blank canvas. A clearer picture."
-          description="Bring your charts together in a dashboard you can come back to."
-          action={
-            <Button
-              onClick={() => setCreateOpen(true)}
-              leftSection={<Icon name="plus" />}
-            >
-              Create your first dashboard
-            </Button>
-          }
-        />
-      ) : !filtered.length ? (
-        <EmptyState
-          icon="search"
-          title="No matching dashboards on this page"
-          description="Clear the filter or browse another page."
-          action={
-            <Button variant="default" onClick={() => setSearch("")}>
-              Clear search
-            </Button>
-          }
-        />
-      ) : (
-        <div className="dashboard-card-grid">
-          {filtered.map((dashboard) => (
-            <article className="dashboard-card" key={dashboard.id}>
-              <Link
-                to={`/dashboards/${dashboard.id}/edit`}
-                className="dashboard-card-link"
-              >
-                <DashboardThumbnail dashboardId={dashboard.id} />
-                <div className="dashboard-card-info">
-                  <span className="dashboard-card-icon">
-                    <Icon name="dashboard" />
-                  </span>
-                  <div>
-                    <h2>{dashboard.name}</h2>
-                    <p>
-                      Created{" "}
-                      {new Date(dashboard.createdAtUtc).toLocaleDateString(
-                        "en",
-                        { month: "short", day: "numeric", year: "numeric" },
-                      )}
-                    </p>
-                  </div>
-                  <Icon name="arrow" size={17} />
-                </div>
-              </Link>
-              <Menu position="bottom-end">
-                <Menu.Target>
-                  <ActionIcon
-                    variant="subtle"
-                    className="dashboard-card-menu"
-                    aria-label={`Options for ${dashboard.name}`}
-                  >
-                    <Icon name="more" />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item
-                    component={Link}
-                    to={`/dashboards/${dashboard.id}/view`}
-                    leftSection={<Icon name="eye" size={16} />}
-                  >
-                    View dashboard
-                  </Menu.Item>
-                  <Menu.Item
-                    component={Link}
-                    to={`/dashboards/${dashboard.id}/edit`}
-                    leftSection={<Icon name="edit" size={16} />}
-                  >
-                    Edit dashboard
-                  </Menu.Item>
-                  <Menu.Divider />
-                  <Menu.Item
-                    color="red"
-                    leftSection={<Icon name="trash" size={16} />}
-                    onClick={() => {
-                      remove.reset();
-                      setDeleting(dashboard);
-                    }}
-                  >
-                    Delete dashboard
-                  </Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
-            </article>
-          ))}
-          <button
-            className="dashboard-create-card"
-            onClick={() => setCreateOpen(true)}
-          >
-            <span>
-              <Icon name="plus" size={24} />
-            </span>
-            <strong>Start with a blank canvas</strong>
-            <small>Make room for a new perspective</small>
-          </button>
-        </div>
-      )}
-      {result && result.totalCount > 0 && (
-        <Group justify="space-between" mt="xl" gap="md">
-          <span className="muted">
-            Page {result.page} of {result.totalPages} · {result.totalCount}{" "}
-            dashboards
-          </span>
-          <Group gap="sm">
-            {result.totalPages > 1 && (
-              <Pagination
-                aria-label="Dashboard pages"
-                value={result.page}
-                total={result.totalPages}
-                onChange={(page) => changePage(page)}
-                size="sm"
-              />
-            )}
-            <Select
-              aria-label="Dashboards per page"
-              size="xs"
-              w={145}
-              value={String(result.pageSize)}
-              data={[...new Set([...COLLECTION_PAGE_SIZES, result.pageSize])]
-                .sort((a, b) => a - b)
-                .map((size) => ({
-                  value: String(size),
-                  label: `${size} per page`,
-                }))}
-              allowDeselect={false}
-              onChange={(value) => value && changePage(1, Number(value))}
+
+      {hasFilters && (
+        <Group gap={8} role="group" aria-label="Active filters">
+          {filters.content.map((value) => (
+            <LibraryFilterChip
+              key={value}
+              label={dashboardContentLabels[value]}
+              onRemove={() =>
+                applyFilters({
+                  ...filters,
+                  content: filters.content.filter((item) => item !== value),
+                })
+              }
             />
-          </Group>
+          ))}
+          {filters.datasetIds.map((id) => (
+            <LibraryFilterChip
+              key={id}
+              label={names.get(id) ?? "Dataset"}
+              onRemove={() =>
+                applyFilters({
+                  ...filters,
+                  datasetIds: filters.datasetIds.filter((item) => item !== id),
+                })
+              }
+            />
+          ))}
+          {filters.updated.map((value) => (
+            <LibraryFilterChip
+              key={value}
+              label={updatedLabels[value]}
+              onRemove={() =>
+                applyFilters({
+                  ...filters,
+                  updated: filters.updated.filter((item) => item !== value),
+                })
+              }
+            />
+          ))}
+          <Button
+            size="sm"
+            variant="subtle"
+            onClick={() => applyFilters(emptyDashboardFilters)}
+          >
+            Clear all
+          </Button>
         </Group>
       )}
-      <Modal
-        opened={createOpen}
-        onClose={create.isPending ? () => {} : () => setCreateOpen(false)}
-        title="Create a dashboard"
-        centered
-      >
-        <form
-          className="analytics-dialog"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim())
-              create.mutate(name.trim(), {
-                onSuccess: (dashboard) => {
-                  navigate(`/dashboards/${dashboard.id}/edit`);
-                },
-              });
-          }}
-        >
-          <p className="muted">
-            Give your dashboard a purpose. You can add charts from any dataset
-            in your workspace.
-          </p>
-          <TextInput
-            label="Dashboard name"
-            placeholder="e.g. Commercial overview"
-            required
-            maxLength={100}
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
-            data-autofocus
+
+      <div className="aperture-library-results">
+        {updating && (
+          <LibraryLoading previous={previous} resource="dashboards" />
+        )}
+        {!result && (searching || dashboards.isPending) ? (
+          <div
+            className="dashboard-card-grid"
+            role="status"
+            aria-label="Loading dashboards"
+          >
+            {[0, 1, 2].map((item) => (
+              <div className="dashboard-card" key={item} aria-hidden="true">
+                <Skeleton className="dashboard-thumbnail" />
+                <div className="dashboard-card-info">
+                  <Skeleton height={15} width="56%" />
+                  <Skeleton height={12} width="68%" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : dashboards.isLoadingError && !searching ? (
+          <ResourceState
+            Icon={CircleX}
+            tone="error"
+            title="Could not load dashboards"
+            description="Try again to load your dashboards."
+            action={
+              <Button
+                variant="outline"
+                onClick={() => void dashboards.refetch()}
+              >
+                Try again
+              </Button>
+            }
           />
-          {create.isError && <ErrorState error={create.error} />}
-          <div className="analytics-dialog-actions">
-            <Button
-              variant="default"
-              onClick={() => setCreateOpen(false)}
-              disabled={create.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={!name.trim()}
-              loading={create.isPending}
-            >
-              Create dashboard
-            </Button>
-          </div>
-        </form>
-      </Modal>
-      <Modal
-        opened={Boolean(deleting)}
-        onClose={remove.isPending ? () => {} : () => setDeleting(null)}
-        title="Delete this dashboard?"
-        centered
-      >
-        <div className="analytics-dialog">
-          <p>
-            <strong>{deleting?.name}</strong> and its saved charts will be
-            permanently deleted. Your datasets will remain available.
-          </p>
-          {remove.isError && <ErrorState error={remove.error} />}
-          <div className="analytics-dialog-actions">
-            <Button
-              variant="default"
-              onClick={() => setDeleting(null)}
-              disabled={remove.isPending}
-            >
-              Keep dashboard
-            </Button>
-            <Button
-              color="red"
-              loading={remove.isPending}
-              onClick={() => {
-                if (!deleting) return;
+        ) : previous && !result?.totalCount ? null : !result?.totalCount &&
+          filtered ? (
+          <ResourceState
+            Icon={Search}
+            title="No matching dashboards"
+            description="Try a different search term or adjust your filters."
+            action={
+              <Button
+                variant="outline"
+                onClick={() => applyFilters(emptyDashboardFilters, true)}
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        ) : !result?.totalCount ? (
+          <ResourceState
+            Icon={LayoutDashboard}
+            title="No dashboards yet"
+            description="Create a dashboard to start adding charts."
+            action={<Button onClick={openCreate}>Create dashboard</Button>}
+          />
+        ) : (
+          <>
+            <div className="dashboard-card-grid">
+              {result.items.map((dashboard) => (
+                <DashboardCard
+                  key={dashboard.id}
+                  dashboard={dashboard}
+                  disabled={previous}
+                  onAction={selectAction}
+                />
+              ))}
+            </div>
+            <LibraryPagination
+              result={result}
+              previous={previous}
+              resource="dashboards"
+              label="Dashboard pagination"
+              onChange={(page) => changeOption("page", String(page))}
+            />
+          </>
+        )}
+      </div>
 
-                const dashboard = deleting;
-
-                remove.mutate(dashboard.id, {
-                  onSuccess: () => {
-                    try {
-                      removeEditor(
-                        editorScope(mode, session?.user.id || ""),
-                        dashboard.id,
-                      );
-                    } catch {
-                      // The dashboard was deleted; unavailable local storage must not undo that result.
-                    }
-
-                    setDeleting(null);
-                  },
-                });
-              }}
-            >
-              Delete dashboard
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      {dialog?.action === "create" && (
+        <DashboardNameDialog
+          action="create"
+          onClose={closeDialog}
+          onSave={saveName}
+        />
+      )}
+      {(dialog?.action === "rename" || dialog?.action === "duplicate") && (
+        <DashboardNameDialog
+          action={dialog.action}
+          currentName={dialog.dashboard.name}
+          onClose={closeDialog}
+          onSave={saveName}
+        />
+      )}
+      {dialog?.action === "details" && (
+        <DashboardDetailsDialog
+          dashboard={dialog.dashboard}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.action === "delete" && (
+        <DeleteDashboardDialog
+          dashboard={dialog.dashboard}
+          onClose={closeDialog}
+          onDelete={() => deleteDashboard(dialog.dashboard.id)}
+        />
+      )}
     </div>
   );
 }

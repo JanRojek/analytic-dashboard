@@ -1,6 +1,8 @@
 import { Modal, type ModalProps } from "@mantine/core";
 import type { LucideIcon } from "lucide-react";
 
+import { ResourceName } from "../library/ResourceName";
+
 import "./overlays.css";
 
 type WorkspaceDialogProps = Pick<
@@ -9,6 +11,7 @@ type WorkspaceDialogProps = Pick<
 > & {
   title: string;
   subtitle?: string;
+  truncateTitle?: boolean;
   busy?: boolean;
   icon: LucideIcon;
   tone: "standard" | "information" | "warning" | "destructive";
@@ -17,6 +20,7 @@ type WorkspaceDialogProps = Pick<
 export function WorkspaceDialog({
   title,
   subtitle,
+  truncateTitle = false,
   busy = false,
   icon: Icon,
   tone,
@@ -38,7 +42,7 @@ export function WorkspaceDialog({
             <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
           </span>
           <span className="aperture-dialog-title-text">
-            {title}
+            {truncateTitle ? <ResourceName name={title} focusable /> : title}
             {subtitle && (
               <span className="aperture-dialog-subtitle">{subtitle}</span>
             )}

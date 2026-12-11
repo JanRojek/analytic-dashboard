@@ -44,7 +44,7 @@ export function useDashboardAutosave({
   hasRecoveredDraft,
 }: DashboardAutosaveOptions) {
   const { cacheScope } = useSession();
-  const mutation = useUpdateDashboardWidgets();
+  const mutation = useUpdateDashboardWidgets(dashboardId);
   const queryClient = useQueryClient();
   const mutateRef = useRef(mutation.mutateAsync);
   mutateRef.current = mutation.mutateAsync;
@@ -149,7 +149,6 @@ export function useDashboardAutosave({
 
     try {
       const result = await mutateRef.current({
-        dashboardId,
         updates,
         expectedRevision: revisionAtSubmission,
       });
@@ -172,7 +171,12 @@ export function useDashboardAutosave({
           queryClient.getQueryData<DashboardEditorState>(editorStateKey);
         if (cachedState?.dashboard.revision === revisionAtSubmission) {
           queryClient.setQueryData<DashboardEditorState>(editorStateKey, {
-            dashboard: { ...cachedState.dashboard, revision: result.revision },
+            dashboard: {
+              ...cachedState.dashboard,
+              revision: result.revision,
+              visualRevision: result.visualRevision,
+              thumbnailPublicationId: result.thumbnailPublicationId,
+            },
             widgets: submittedSnapshot.widgets.map((widget) => ({
               ...widget,
               layout: { ...widget.layout },

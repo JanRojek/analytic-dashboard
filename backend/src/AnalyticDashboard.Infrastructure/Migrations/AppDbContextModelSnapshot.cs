@@ -47,6 +47,16 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("ThumbnailPublicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ThumbnailSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("VisualRevision")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerId", "CreatedAtUtc", "Id")
@@ -448,11 +458,20 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("DatasetId")
+                    b.Property<Guid?>("DashboardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DatasetId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("NextAttemptAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ThumbnailPublicationId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -461,7 +480,10 @@ namespace AnalyticDashboard.Infrastructure.Migrations
 
                     b.HasIndex("NextAttemptAtUtc");
 
-                    b.ToTable("storage_cleanup_jobs", (string)null);
+                    b.ToTable("storage_cleanup_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StorageCleanupJobs_Target", "(\"DatasetId\" IS NOT NULL AND \"DashboardId\" IS NULL AND \"OwnerId\" IS NULL AND \"ThumbnailPublicationId\" IS NULL) OR (\"DatasetId\" IS NULL AND \"DashboardId\" IS NOT NULL AND \"OwnerId\" IS NOT NULL AND \"ThumbnailPublicationId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>

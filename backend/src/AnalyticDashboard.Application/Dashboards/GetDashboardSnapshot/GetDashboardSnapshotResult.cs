@@ -6,6 +6,8 @@ public abstract record GetDashboardSnapshotResult
         Guid DashboardId,
         string Name,
         long Revision,
+        long VisualRevision,
+        Guid? ThumbnailPublicationId,
         IReadOnlyList<WidgetSnapshotItem> Widgets
     ) : GetDashboardSnapshotResult;
 

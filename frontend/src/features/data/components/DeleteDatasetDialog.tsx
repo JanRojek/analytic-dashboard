@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 
 import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
+import { ResourceName } from "../../../components/library/ResourceName";
 import { WorkspaceDialog } from "../../../components/overlays/WorkspaceDialog";
 import { ApiError } from "../../../data/api";
 import { queryKeys } from "../../../data/queryKeys";
@@ -52,9 +53,12 @@ export function DeleteDatasetDialog({
       tone="destructive"
     >
       <div className="aperture-dialog-scroll dataset-dialog">
-        <p>
-          <strong>{dataset.name}</strong> and its data will be permanently
-          deleted. This action cannot be undone.
+        <p className="aperture-delete-warning">
+          <strong>
+            <ResourceName name={dataset.name} inline focusable />
+          </strong>{" "}
+          and its data will be permanently deleted. This action cannot be
+          undone.
         </p>
         {hasUsage && (
           <InlineMessage

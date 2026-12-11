@@ -25,6 +25,7 @@
 
 .aperture-dialog-subtitle {
   display: block;
+  margin-block-start: var(--aperture-space-4);
   color: var(--muted);
   font-size: 13px;
   font-weight: 400;
@@ -123,4 +124,8 @@
 
 .aperture-help-popover p {
   margin-block-start: var(--aperture-space-8);
+}
+
+.aperture-delete-warning {
+  min-inline-size: 0;
 }

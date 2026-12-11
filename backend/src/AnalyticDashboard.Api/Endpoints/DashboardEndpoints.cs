@@ -150,9 +150,7 @@ public static class DashboardEndpoints
                                     item.CreatedAtUtc,
                                     item.LastUpdatedAtUtc,
                                     item.WidgetCount,
-                                    item.ThumbnailWidgets.Select(widget => new DashboardThumbnailWidgetResponse(
-                                        widget.Type, widget.X, widget.Y, widget.Width, widget.Height
-                                    )).ToArray()
+                                    item.ThumbnailPublicationId
                                 ))
                                 .ToList(),
                             success.Data.Page,
@@ -319,6 +317,8 @@ public static class DashboardEndpoints
                         success.DashboardId,
                         success.Name,
                         success.Revision,
+                        success.VisualRevision,
+                        success.ThumbnailPublicationId,
                         success.Widgets
                             .Select(widget => new WidgetSnapshotResponse(
                                 widget.Id,
@@ -389,6 +389,7 @@ public static class DashboardEndpoints
         .ProducesProblem(
             StatusCodes.Status404NotFound
         );
+        dashboards.MapDashboardThumbnailEndpoints();
         return app;
     }
 

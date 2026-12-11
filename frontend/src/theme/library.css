@@ -240,6 +240,7 @@
 }
 
 .aperture-library-results {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -298,6 +299,9 @@
   font-size: 13px;
   padding-inline: var(--aperture-space-8);
   background: var(--aperture-feedback-tint);
+  color: var(--aperture-feedback-ink);
+  text-transform: none;
+  letter-spacing: normal;
   vertical-align: middle;
 }
 
@@ -378,4 +382,104 @@
 
 .aperture-related-empty > svg {
   flex: none;
+}
+
+.aperture-library-loading {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--aperture-space-4);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.aperture-library-page .aperture-library-filter-toggle {
+  border-color: var(--mantine-color-ink-2);
+}
+
+.aperture-library-page .aperture-library-filter-toggle:hover {
+  border-color: var(--muted);
+}
+
+.aperture-library-filter-toggle[data-filtered],
+.aperture-library-filter-toggle[aria-expanded="true"] {
+  background: var(--soft-green);
+  color: var(--mantine-color-forest-9);
+}
+
+.aperture-library-filter-chip {
+  display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  align-items: center;
+  gap: var(--aperture-space-4);
+  padding-inline-start: var(--aperture-space-8);
+  border-radius: 6px;
+  background: var(--soft-green);
+  color: var(--mantine-color-forest-9);
+  font-size: 13px;
+}
+
+.aperture-resource-dialog-section {
+  display: grid;
+  justify-items: start;
+  gap: var(--aperture-space-8);
+  min-inline-size: 0;
+}
+
+.aperture-resource-dialog-section h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.aperture-resource-dialog-section .aperture-feedback-alert {
+  inline-size: 100%;
+}
+
+.aperture-resource-dialog-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  inline-size: 100%;
+  gap: var(--aperture-space-12) var(--aperture-space-24);
+  margin: 0;
+}
+
+.aperture-resource-dialog-metadata dt {
+  display: flex;
+  align-items: center;
+  gap: var(--aperture-space-4);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.aperture-resource-dialog-metadata dd {
+  margin: 0;
+}
+
+.aperture-related-label {
+  min-inline-size: 0;
+}
+.aperture-related-label > .muted {
+  display: block;
+  font-size: 13px;
+}
+.aperture-related-icon .aperture-data-format-icon {
+  width: auto;
+  height: auto;
+  background: transparent;
+}
+.aperture-related-icon .aperture-data-format-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.aperture-help-popover.aperture-library-filter-dropdown {
+  max-inline-size: min(430px, calc(100vw - 24px));
+}
+
+.aperture-library-filter-chip > button {
+  flex-shrink: 0;
 }

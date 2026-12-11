@@ -57,7 +57,7 @@ export function ImportFailureDialog({
         <p>
           <strong>{dataset.name}</strong>
         </p>
-        <dl className="dataset-dialog-metadata">
+        <dl className="aperture-resource-dialog-metadata">
           <div>
             <dt>Source format</dt>
             <dd>{dataset.sourceFormat}</dd>
@@ -80,7 +80,7 @@ export function ImportFailureDialog({
         {mode !== "api" ? (
           <p className="muted">Import status is unavailable in the demo.</p>
         ) : statusQuery.isError ? (
-          <section className="dataset-dialog-section">
+          <section className="aperture-resource-dialog-section">
             <InlineMessage
               tone="error"
               title="Could not load import status"

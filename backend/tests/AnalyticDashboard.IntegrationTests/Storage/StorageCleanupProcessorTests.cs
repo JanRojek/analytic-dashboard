@@ -1,4 +1,4 @@
-﻿using AnalyticDashboard.Application.Storage;
+using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Storage;
 
@@ -36,7 +36,8 @@ public sealed class StorageCleanupProcessorTests : IClassFixture<ApiFixture>
             context,
             storage,
             storage,
-            NullLogger<StorageCleanupProcessor>.Instance
+            NullLogger<StorageCleanupProcessor>.Instance,
+            new LocalFileStorage(Path.GetTempPath())
         );
 
         var processed = await processor.ProcessNextAsync(CancellationToken);
@@ -86,7 +87,8 @@ public sealed class StorageCleanupProcessorTests : IClassFixture<ApiFixture>
             context,
             storage,
             storage,
-            NullLogger<StorageCleanupProcessor>.Instance
+            NullLogger<StorageCleanupProcessor>.Instance,
+            new LocalFileStorage(Path.GetTempPath())
         );
 
         var processed = await processor.ProcessNextAsync(CancellationToken);

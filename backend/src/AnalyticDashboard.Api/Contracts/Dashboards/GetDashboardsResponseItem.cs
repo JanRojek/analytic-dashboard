@@ -6,5 +6,5 @@ public sealed record GetDashboardsResponseItem(
     DateTime CreatedAtUtc,
     DateTime? LastUpdatedAtUtc,
     int WidgetCount,
-    IReadOnlyList<DashboardThumbnailWidgetResponse> ThumbnailWidgets
+    Guid? ThumbnailPublicationId
 );

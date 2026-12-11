@@ -421,6 +421,8 @@ public sealed class UpdateDashboardWidgetsHandlerConcurrencyTests : IClassFixtur
 
         public void StageAdd(Dashboard dashboard) => _inner.StageAdd(dashboard);
 
+        public void InvalidateThumbnail(Dashboard dashboard) => _inner.InvalidateThumbnail(dashboard);
+
         public Task<PagedResult<GetDashboardsItem>> GetPageByOwnerAsync(
             GetDashboardsQuery query,
             CancellationToken cancellationToken) =>

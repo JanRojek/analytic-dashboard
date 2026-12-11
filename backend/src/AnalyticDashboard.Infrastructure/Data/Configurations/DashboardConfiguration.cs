@@ -26,6 +26,8 @@ public sealed class DashboardConfiguration : IEntityTypeConfiguration<Dashboard>
             .IsRequired();
 
         builder.Property(dashboard => dashboard.LastUpdatedAtUtc);
+        builder.Property(dashboard => dashboard.ThumbnailSha256)
+            .HasMaxLength(64);
 
         builder.HasIndex(dashboard => new
             {

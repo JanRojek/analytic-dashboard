@@ -1,6 +1,6 @@
 import { Button } from "@mantine/core";
-import { ChevronRight, LayoutDashboard } from "lucide-react";
-import { Link } from "react-router-dom";
+import { LayoutDashboard } from "lucide-react";
+import { RelatedResources } from "../../../components/library/RelatedResources";
 
 import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
 import type { useDatasetUsage } from "../hooks";
@@ -13,7 +13,10 @@ export function DatasetUsageSection({
   const dashboards = usage.data;
 
   return (
-    <section className="dataset-dialog-section" aria-label="Used by dashboards">
+    <section
+      className="aperture-resource-dialog-section"
+      aria-label="Used by dashboards"
+    >
       <div className="aperture-related-heading">
         <h3>Used by dashboards</h3>
         {usage.isSuccess && !usage.isFetching && dashboards && (
@@ -41,23 +44,20 @@ export function DatasetUsageSection({
           </Button>
         </>
       ) : dashboards?.length ? (
-        <ul className="aperture-related-list" role="list">
-          {dashboards.map(({ id, name }) => (
-            <li key={id}>
-              <Link to={`/dashboards/${encodeURIComponent(id)}/view`}>
-                <span className="aperture-related-icon">
-                  <LayoutDashboard
-                    size={18}
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                </span>
-                <span>{name}</span>
-                <ChevronRight className="muted" size={16} aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <RelatedResources
+          items={dashboards.map(({ id, name }) => ({
+            id,
+            name,
+            href: "/dashboards/" + encodeURIComponent(id) + "/view",
+            icon: (
+              <LayoutDashboard
+                size={18}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            ),
+          }))}
+        />
       ) : (
         <p className="aperture-related-empty muted">
           <LayoutDashboard size={18} strokeWidth={1.75} aria-hidden="true" />

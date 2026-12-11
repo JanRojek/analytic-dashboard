@@ -695,7 +695,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
         await using var context = CreateContext();
         var datasets = seed.Datasets.Select(dataset => dataset.Id).ToArray();
         await context.Datasets.Where(dataset => datasets.Contains(dataset.Id)).ExecuteDeleteAsync(CancellationToken.None);
-        await context.StorageCleanupJobs.Where(job => datasets.Contains(job.DatasetId)).ExecuteDeleteAsync(CancellationToken.None);
+        await context.StorageCleanupJobs.Where(job => job.DatasetId.HasValue && datasets.Contains(job.DatasetId.Value)).ExecuteDeleteAsync(CancellationToken.None);
         foreach (var dataset in seed.Datasets)
         {
             await Storage.DeleteDirectoryAsync($"datasets/{dataset.Id:N}", CancellationToken.None);

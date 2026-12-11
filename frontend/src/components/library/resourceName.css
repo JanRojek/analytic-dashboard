@@ -1,0 +1,17 @@
+.aperture-resource-name {
+  display: block;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aperture-resource-name[data-inline] {
+  display: inline-block;
+  vertical-align: bottom;
+}
+
+.aperture-resource-name-tooltip {
+  overflow-wrap: anywhere;
+}

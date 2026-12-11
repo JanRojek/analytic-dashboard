@@ -47,6 +47,7 @@ export function DatasetDetailsDialog({
   return (
     <WorkspaceDialog
       opened
+      truncateTitle
       onClose={onClose}
       size={640}
       title={`${metadata?.name ?? dataset.name} – details`}
@@ -61,7 +62,7 @@ export function DatasetDetailsDialog({
       <div className="aperture-dialog-scroll dataset-dialog">
         {details.isError ? (
           <section
-            className="dataset-dialog-section"
+            className="aperture-resource-dialog-section"
             aria-label="General information"
           >
             <InlineMessage
@@ -104,11 +105,11 @@ export function DatasetDetailsDialog({
               )}
             </div>
             <section
-              className="dataset-dialog-section"
+              className="aperture-resource-dialog-section"
               aria-label="General information"
             >
               <h3>General information</h3>
-              <dl className="dataset-dialog-metadata">
+              <dl className="aperture-resource-dialog-metadata">
                 <div>
                   <dt>Source file</dt>
                   <dd>{version?.originalFileName ?? "—"}</dd>

@@ -1,0 +1,26 @@
+.thumbnail-lab {
+  display: grid;
+  gap: var(--aperture-space-16);
+  min-inline-size: 0;
+}
+
+.thumbnail-lab-source {
+  max-inline-size: 960px;
+  background: var(--paper);
+}
+
+.thumbnail-lab-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--aperture-space-16);
+}
+
+.thumbnail-lab-comparison figure {
+  margin: 0;
+}
+
+.thumbnail-lab img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}

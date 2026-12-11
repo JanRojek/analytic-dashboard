@@ -9,6 +9,9 @@ public sealed class Dashboard
     public string Name { get; private set; }
 
     public long Revision { get; private set; }
+    public long VisualRevision { get; private set; }
+    public Guid? ThumbnailPublicationId { get; private set; }
+    public string? ThumbnailSha256 { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -75,6 +78,19 @@ public sealed class Dashboard
         }
 
         return name;
+    }
+
+    public void PublishThumbnail(Guid publicationId, string sha256)
+    {
+        ThumbnailPublicationId = publicationId;
+        ThumbnailSha256 = sha256;
+    }
+
+    public void AdvanceVisualRevision()
+    {
+        VisualRevision = checked(VisualRevision + 1);
+        ThumbnailPublicationId = null;
+        ThumbnailSha256 = null;
     }
 
     public void AdvanceRevision()

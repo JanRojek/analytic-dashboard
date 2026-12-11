@@ -36,7 +36,10 @@ export function Chart({
 }) {
   const id = useId();
   const plot = useRef<HTMLDivElement>(null);
-  const [plotSize, setPlotSize] = useState({ width: 640, height: 260 });
+  const [plotSize, setPlotSize] = useState<{
+    width: number;
+    height: number;
+  }>();
   const valid = items.filter((item) => Number.isFinite(item.value));
   const hasValues = valid.length > 0;
   useEffect(() => {
@@ -51,12 +54,12 @@ export function Chart({
       if (nextWidth <= 0) return;
 
       setPlotSize((current) =>
-        current.width === nextWidth &&
+        current?.width === nextWidth &&
         (!fillHeight || current.height === nextHeight)
           ? current
           : {
               width: nextWidth,
-              height: fillHeight ? nextHeight : current.height,
+              height: fillHeight ? nextHeight : (current?.height ?? 260),
             },
       );
     });
@@ -233,11 +236,11 @@ export function Chart({
     );
   }
   const shown = valid.slice(0, 24);
-  const width = Math.max(compact ? 120 : 260, plotSize.width);
+  const width = Math.max(compact ? 120 : 260, plotSize?.width ?? 640);
   const height = compact
     ? 115
     : fillHeight
-      ? Math.max(100, plotSize.height)
+      ? Math.max(100, plotSize?.height ?? 260)
       : Math.max(225, Math.min(290, width * 0.6));
   const left = compact ? 6 : 46,
     right = 14,
@@ -255,7 +258,11 @@ export function Chart({
     .map((item, index) => `${x(index)},${y(item.value)}`)
     .join(" ");
   return (
-    <div ref={plot} className={`chart-cartesian ${compact ? "compact" : ""}`}>
+    <div
+      ref={plot}
+      className={`chart-cartesian ${compact ? "compact" : ""}`}
+      data-chart-unmeasured={!plotSize || undefined}
+    >
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={id}>
         <title id={id}>
           {title}.{" "}

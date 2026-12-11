@@ -18,6 +18,7 @@ import {
 import { Link } from "react-router-dom";
 
 import { DataFormatIcon } from "../../../components/icons/DataFormatIcon";
+import { ResourceName } from "../../../components/library/ResourceName";
 import type { DatasetListItem } from "../../../data/types";
 import { resourceTableProps } from "../../../theme/library";
 import {
@@ -66,8 +67,10 @@ function DatasetLibraryRow({
       ) : (
         <DataFormatIcon format={dataset.sourceFormat} />
       )}
-      <span className="dataset-library-name" title={dataset.name}>
-        <strong>{dataset.name}</strong>
+      <span className="dataset-library-name">
+        <strong>
+          <ResourceName name={dataset.name} />
+        </strong>
         <span className="muted">
           {prepared ? "Prepared dataset" : dataset.sourceFormat}
         </span>
@@ -93,7 +96,6 @@ function DatasetLibraryRow({
         {currentHref ? (
           <Link
             to={currentHref}
-            title={dataset.name}
             className="aperture-dataset-identity dataset-library-open"
           >
             {identity}
@@ -112,13 +114,19 @@ function DatasetLibraryRow({
           <div className="aperture-dataset-identity">{identity}</div>
         )}
       </Table.Td>
-      <Table.Td className="muted">{dataset.datasetType}</Table.Td>
-      <Table.Td data-numeric>
+      <Table.Td>{dataset.datasetType}</Table.Td>
+      <Table.Td
+        data-numeric
+        data-missing={!dataset.currentVersion || undefined}
+      >
         {dataset.currentVersion
           ? number.format(dataset.currentVersion.rowCount)
           : "—"}
       </Table.Td>
-      <Table.Td data-numeric>
+      <Table.Td
+        data-numeric
+        data-missing={!dataset.currentVersion || undefined}
+      >
         {dataset.currentVersion
           ? number.format(dataset.currentVersion.columnCount)
           : "—"}
@@ -126,8 +134,8 @@ function DatasetLibraryRow({
       <Table.Td>
         <DatasetLibraryStatus status={dataset.status} />
       </Table.Td>
-      <Table.Td className="muted">{date(dataset.createdAtUtc)}</Table.Td>
-      <Table.Td className="dataset-library-independent-cell">
+      <Table.Td>{date(dataset.createdAtUtc)}</Table.Td>
+      <Table.Td className="dataset-library-independent-cell dataset-library-quality-cell">
         <DatasetLibraryQuality dataset={dataset} href={currentHref} />
       </Table.Td>
       <Table.Td className="dataset-library-independent-cell">
@@ -212,19 +220,9 @@ export function DatasetLibraryTable({
           resourceTableProps.className +
           " aperture-library-table dataset-library-table"
         }
-        layout="fixed"
+        layout="auto"
         aria-busy={!items || showingPreviousResults}
       >
-        <colgroup>
-          <col />
-          <col className="dataset-column-type" />
-          <col className="dataset-column-rows" />
-          <col className="dataset-column-columns" />
-          <col className="dataset-column-status" />
-          <col className="dataset-column-date" />
-          <col className="dataset-column-quality" />
-          <col className="dataset-column-actions" />
-        </colgroup>
         <Table.Thead>
           <Table.Tr>
             <Table.Th scope="col">Name</Table.Th>
@@ -237,7 +235,9 @@ export function DatasetLibraryTable({
             </Table.Th>
             <Table.Th scope="col">Status</Table.Th>
             <Table.Th scope="col">Created</Table.Th>
-            <Table.Th scope="col">Quality</Table.Th>
+            <Table.Th scope="col" className="dataset-library-quality-cell">
+              Quality
+            </Table.Th>
             <Table.Th scope="col">
               <span className="sr-only">Actions</span>
             </Table.Th>

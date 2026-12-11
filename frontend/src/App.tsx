@@ -206,9 +206,23 @@ const ComponentPlayground = import.meta.env.DEV
   ? lazy(() => import("./dev/ComponentPlayground"))
   : null;
 
+const DashboardThumbnailLab = import.meta.env.DEV
+  ? lazy(() => import("./dev/DashboardThumbnailLab"))
+  : null;
+
 export default function App() {
   const { pathname } = useLocation();
 
+  if (
+    DashboardThumbnailLab &&
+    matchPath("/dev/dashboard-thumbnail", pathname)
+  ) {
+    return (
+      <AppLayout showAccount={false}>
+        <DashboardThumbnailLab />
+      </AppLayout>
+    );
+  }
   if (ComponentPlayground && matchPath("/dev/components", pathname)) {
     return (
       <AppLayout showAccount={false}>

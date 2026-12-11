@@ -1,8 +1,5 @@
+import { ApiError } from "../data/api.ts";
 import { normalizeDatasetName } from "../data/datasetName.ts";
-import {
-  DASHBOARD_GRID_GAP,
-  DASHBOARD_GRID_ROW_HEIGHT,
-} from "../data/dashboardGrid.ts";
 import type {
   DashboardDataset,
   DataAdapter,
@@ -28,6 +25,19 @@ import {
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
 
+const thumbnails = new Map<
+  string,
+  { publicationId: string; visualRevision: number; image: Blob }
+>();
+
+function currentThumbnail(dashboard: { id: string; visualRevision?: number }) {
+  const thumbnail = thumbnails.get(dashboard.id);
+  if (thumbnail?.visualRevision === (dashboard.visualRevision ?? 0))
+    return thumbnail;
+  if (thumbnail) thumbnails.delete(dashboard.id);
+  return undefined;
+}
+
 function matchesUpdated(
   value: string | null | undefined,
   ranges: readonly LastUpdatedRange[],
@@ -48,11 +58,6 @@ function matchesUpdated(
 
   return ranges.includes(range);
 }
-
-const thumbnailGridRows = Math.ceil(
-  540 / (DASHBOARD_GRID_ROW_HEIGHT + DASHBOARD_GRID_GAP),
-);
-const thumbnailWidgetLimit = 12;
 
 function dashboardName(value: string) {
   const name = value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -297,6 +302,7 @@ export const demoAdapter: DataAdapter = {
         if (!affectedDashboards.has(dashboard.id)) continue;
         dashboard.lastUpdatedAtUtc = updatedAt;
         dashboard.revision += 1;
+        dashboard.visualRevision = (dashboard.visualRevision ?? 0) + 1;
       }
 
       state.datasets = state.datasets.filter((item) => item.dataset.id !== d);
@@ -342,12 +348,14 @@ export const demoAdapter: DataAdapter = {
             ))
         );
       })
-      .map(({ id, name, createdAtUtc, lastUpdatedAtUtc }) => ({
-        id,
-        name,
-        createdAtUtc,
-        lastUpdatedAtUtc: lastUpdatedAtUtc ?? null,
-        widgetCount: widgetsByDashboard.get(id)?.length ?? 0,
+      .map((dashboard) => ({
+        id: dashboard.id,
+        name: dashboard.name,
+        createdAtUtc: dashboard.createdAtUtc,
+        lastUpdatedAtUtc: dashboard.lastUpdatedAtUtc ?? null,
+        widgetCount: widgetsByDashboard.get(dashboard.id)?.length ?? 0,
+        thumbnailPublicationId:
+          currentThumbnail(dashboard)?.publicationId ?? null,
       }))
       .sort((a, b) => {
         const tie = a.id.localeCompare(b.id);
@@ -376,21 +384,7 @@ export const demoAdapter: DataAdapter = {
     const totalPages = Math.max(1, Math.ceil(totalCount / normalized.pageSize));
     const page = normalized.page <= totalPages ? normalized.page : 1;
     const offset = (page - 1) * normalized.pageSize;
-    const items = dashboards
-      .slice(offset, offset + normalized.pageSize)
-      .map((dashboard) => ({
-        ...dashboard,
-        thumbnailWidgets: (widgetsByDashboard.get(dashboard.id) ?? [])
-          .filter((widget) => widget.layout.y < thumbnailGridRows)
-          .sort(
-            (a, b) =>
-              a.layout.y - b.layout.y ||
-              a.layout.x - b.layout.x ||
-              a.id.localeCompare(b.id),
-          )
-          .slice(0, thumbnailWidgetLimit)
-          .map(({ type, layout }) => ({ type, ...layout })),
-      }));
+    const items = dashboards.slice(offset, offset + normalized.pageSize);
     return {
       items,
       page,
@@ -431,6 +425,9 @@ export const demoAdapter: DataAdapter = {
         id: dashboard.id,
         name: dashboard.name,
         revision: dashboard.revision,
+        visualRevision: dashboard.visualRevision ?? 0,
+        thumbnailPublicationId:
+          currentThumbnail(dashboard)?.publicationId ?? null,
       },
       widgets: state.widgets
         .filter((widget) => widget.dashboardId === d)
@@ -439,6 +436,44 @@ export const demoAdapter: DataAdapter = {
           layout: { ...widget.layout },
         })),
     };
+  },
+  async getDashboardThumbnail(d, publicationId, options) {
+    options?.signal?.throwIfAborted();
+    const dashboard = readDemoState().dashboards.find(({ id }) => id === d);
+    const thumbnail = dashboard && currentThumbnail(dashboard);
+    if (
+      !thumbnail ||
+      (publicationId && thumbnail.publicationId !== publicationId)
+    ) {
+      throw new ApiError("Dashboard thumbnail not found.", 404);
+    }
+    return thumbnail.image;
+  },
+  async publishDashboardThumbnail(d, image, condition) {
+    if (image.size > 512 * 1024)
+      throw new ApiError("Thumbnail exceeds 512 KiB.", 413);
+    if (image.type !== "image/webp")
+      throw new ApiError("Expected image/webp.", 415);
+
+    const state = readDemoState();
+    const dashboard = state.dashboards.find(({ id }) => id === d);
+    if (!dashboard) throw new ApiError("Dashboard thumbnail not found.", 404);
+    const visualRevision = dashboard.visualRevision ?? 0;
+    const previous = currentThumbnail(dashboard)?.publicationId ?? null;
+    if (
+      visualRevision !== condition.visualRevision ||
+      previous !== condition.previousPublicationId ||
+      !state.widgets.some(({ dashboardId }) => dashboardId === d)
+    ) {
+      throw new ApiError(
+        "The dashboard or thumbnail publication changed, or the dashboard is empty.",
+        409,
+      );
+    }
+
+    const publicationId = id();
+    thumbnails.set(d, { publicationId, visualRevision, image });
+    return { publicationId };
   },
   async createDashboard(name) {
     return mutateDemoState((state) => {
@@ -496,6 +531,7 @@ export const demoAdapter: DataAdapter = {
       state.dashboards = state.dashboards.filter((item) => item.id !== d);
       state.widgets = state.widgets.filter((item) => item.dashboardId !== d);
     });
+    thumbnails.delete(d);
   },
   async listWidgets(d) {
     const state = readDemoState();
@@ -659,7 +695,10 @@ export const demoAdapter: DataAdapter = {
           );
         });
 
-      if (changed) dashboard.lastUpdatedAtUtc = now();
+      if (changed) {
+        dashboard.lastUpdatedAtUtc = now();
+        dashboard.visualRevision = (dashboard.visualRevision ?? 0) + 1;
+      }
 
       state.widgets = [
         ...state.widgets.filter((widget) => widget.dashboardId !== d),
@@ -668,7 +707,13 @@ export const demoAdapter: DataAdapter = {
 
       dashboard.revision += 1;
 
-      return { revision: dashboard.revision };
+      return {
+        revision: dashboard.revision,
+        visualRevision: dashboard.visualRevision ?? 0,
+        thumbnailPublicationId: changed
+          ? null
+          : (currentThumbnail(dashboard)?.publicationId ?? null),
+      };
     });
   },
 };

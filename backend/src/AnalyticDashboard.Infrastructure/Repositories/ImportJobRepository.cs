@@ -4,6 +4,7 @@ using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
+using AnalyticDashboard.Infrastructure.Storage;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -223,6 +224,23 @@ public sealed class ImportJobRepository : IImportJobRepository
         if (versionChanges != 1 || datasetChanges != 1 || jobChanges != 1)
         {
             throw new InvalidOperationException("Import completion did not update all required records.");
+        }
+
+        var affectedDashboards = await _dbContext.Dashboards
+            .Where(dashboard => dashboard.OwnerId == workItem.Dataset.OwnerId
+                && _dbContext.Widgets.Any(widget =>
+                    widget.DashboardId == dashboard.Id && widget.DatasetId == version.DatasetId))
+            .OrderBy(dashboard => dashboard.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var dashboard in affectedDashboards)
+        {
+            StorageCleanupQueue.InvalidateDashboardThumbnail(_dbContext, dashboard);
+        }
+
+        if (affectedDashboards.Count > 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);

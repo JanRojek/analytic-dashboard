@@ -350,3 +350,85 @@ test("responses from an ended session cannot populate the next session or report
     unsubscribe();
   }
 });
+
+test("thumbnail adapter preserves binary payload, publication condition and HTTP cache", async () => {
+  const calls = [];
+  const image = new Blob([new Uint8Array([5, 6, 8])], { type: "image/webp" });
+  await withFetch(
+    async (url, options) => {
+      calls.push({ url, options });
+      if (options.method === "PUT")
+        return jsonResponse({ publicationId: "pub-1" });
+      return new Response(image);
+    },
+    async () => {
+      const result = await apiAdapter.publishDashboardThumbnail(
+        "board",
+        image,
+        {
+          visualRevision: 7,
+          previousPublicationId: null,
+        },
+      );
+      assert.deepEqual(result, { publicationId: "pub-1" });
+      const read = await apiAdapter.getDashboardThumbnail(
+        "board",
+        result.publicationId,
+      );
+      assert.equal(read.type, "image/webp");
+      assert.deepEqual(await read.bytes(), await image.bytes());
+    },
+  );
+
+  const [upload, download] = calls;
+  assert.equal(upload.url, "/api/dashboards/board/thumbnail");
+  assert.equal(upload.options.method, "PUT");
+  assert.equal(upload.options.credentials, "include");
+  assert.equal(upload.options.body, image);
+  assert.deepEqual(upload.options.headers, {
+    "Content-Type": "image/webp",
+    "X-Visual-Revision": "7",
+    "X-Previous-Publication-Id": "none",
+  });
+  assert.equal(
+    download.url,
+    "/api/dashboards/board/thumbnail?publicationId=pub-1",
+  );
+  assert.equal(download.options.cache, "no-cache");
+});
+
+test("cancelled thumbnail reads cannot report a late 401", async () => {
+  const request = new AbortController();
+  const session = new AbortController();
+  const adapter = createApiAdapter(session.signal);
+  let deliver;
+  let sent;
+  let expired = 0;
+  const unsubscribe = subscribeToSessionExpiry(() => expired++);
+  try {
+    await withFetch(
+      async (_url, options) => {
+        sent = options;
+        return new Promise((resolve) => {
+          deliver = resolve;
+        });
+      },
+      async () => {
+        const image = adapter.getDashboardThumbnail("board", "pub-1", {
+          signal: request.signal,
+          priority: "high",
+        });
+        assert.equal(sent.priority, "high");
+        assert.equal(sent.signal.aborted, false);
+        request.abort();
+        assert.equal(sent.signal.aborted, true);
+        assert.equal(session.signal.aborted, false);
+        deliver(jsonResponse({}, 401));
+        await assert.rejects(image, { name: "AbortError" });
+        assert.equal(expired, 0);
+      },
+    );
+  } finally {
+    unsubscribe();
+  }
+});

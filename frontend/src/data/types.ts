@@ -149,11 +149,7 @@ export interface DashboardListItem {
   createdAtUtc: string;
   lastUpdatedAtUtc: string | null;
   widgetCount: number;
-  thumbnailWidgets: DashboardThumbnailWidget[];
-}
-
-export interface DashboardThumbnailWidget extends WidgetLayout {
-  type: WidgetType;
+  thumbnailPublicationId: string | null;
 }
 
 export interface Dashboard extends Pick<
@@ -176,7 +172,10 @@ export interface DashboardDataset {
   sourceFormat: DatasetListItem["sourceFormat"];
 }
 
-export type EditorDashboard = Pick<Dashboard, "id" | "name" | "revision">;
+export type EditorDashboard = Pick<Dashboard, "id" | "name" | "revision"> & {
+  visualRevision: number;
+  thumbnailPublicationId: string | null;
+};
 
 export interface DashboardEditorState {
   dashboard: EditorDashboard;
@@ -185,6 +184,8 @@ export interface DashboardEditorState {
 
 export interface UpdateDashboardWidgetsResponse {
   revision: number;
+  visualRevision: number;
+  thumbnailPublicationId: string | null;
 }
 export interface QueryConfig {
   groupByColumn: string;
@@ -251,7 +252,20 @@ export interface DataAdapter {
   ): Promise<PagedResult<DashboardListItem>>;
   getDashboard(dashboardId: string): Promise<DashboardDetails>;
   getDashboardEditorState(dashboardId: string): Promise<DashboardEditorState>;
-  createDashboard(name: string): Promise<DashboardDetails>;
+  getDashboardThumbnail(
+    dashboardId: string,
+    publicationId?: string,
+    options?: Pick<RequestInit, "signal" | "priority">,
+  ): Promise<Blob>;
+  publishDashboardThumbnail(
+    dashboardId: string,
+    image: Blob,
+    condition: {
+      visualRevision: number;
+      previousPublicationId: string | null;
+    },
+  ): Promise<{ publicationId: string }>;
+  createDashboard(name: string): Promise<{ id: string }>;
   renameDashboard(dashboardId: string, name: string): Promise<void>;
   duplicateDashboard(
     dashboardId: string,

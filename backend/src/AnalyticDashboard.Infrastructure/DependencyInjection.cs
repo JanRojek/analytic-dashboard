@@ -74,6 +74,7 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services.AddScoped<LocalFileStorage>();
+        services.AddScoped<DashboardThumbnailStore>();
 
         services.AddScoped<IFileStorage>(
             serviceProvider => serviceProvider.GetRequiredService<LocalFileStorage>()

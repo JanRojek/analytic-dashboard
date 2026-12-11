@@ -62,14 +62,6 @@
   .canvas-work-area {
     grid-template-columns: minmax(390px, 1fr) 220px;
   }
-
-  .dashboard-card-grid {
-    gap: 18px;
-  }
-
-  .dashboard-thumbnail {
-    padding: 24px 18px 0;
-  }
 }
 
 @media (max-width: 700px) {
@@ -82,26 +74,6 @@
     width: 100%;
     margin-right: 0;
     justify-content: flex-end;
-  }
-
-  .dashboard-card-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .dashboard-list-toolbar {
-    gap: 12px;
-  }
-
-  .dashboard-list-toolbar > .mantine-TextInput-root {
-    width: 180px;
-  }
-
-  .dashboard-thumbnail {
-    height: 230px;
-  }
-
-  .dashboard-create-card {
-    min-height: 170px;
   }
 
   .canvas-header {

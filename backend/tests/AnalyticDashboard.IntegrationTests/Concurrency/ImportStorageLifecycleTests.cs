@@ -154,7 +154,8 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
                     cleaningContext,
                     storage,
                     storage,
-                    NullLogger<StorageCleanupProcessor>.Instance
+                    NullLogger<StorageCleanupProcessor>.Instance,
+                storage
                 );
 
                 var exception = await Assert.ThrowsAsync<IOException>(() => processor.ProcessNextAsync(token));
@@ -218,7 +219,8 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
                 firstContext,
                 storage,
                 storage,
-                NullLogger<StorageCleanupProcessor>.Instance
+                NullLogger<StorageCleanupProcessor>.Instance,
+                storage
             );
 
             firstCleanup = processor.ProcessNextAsync(token);
@@ -306,7 +308,8 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
             context,
             storage,
             storage,
-            NullLogger<StorageCleanupProcessor>.Instance
+            NullLogger<StorageCleanupProcessor>.Instance,
+            storage
         ).ProcessNextAsync(cancellationToken);
     }
 

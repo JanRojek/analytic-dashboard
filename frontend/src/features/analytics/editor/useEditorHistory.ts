@@ -10,19 +10,19 @@ import {
 
 export function useEditorHistory(initialSnapshot: EditorSnapshot) {
   const [history, setHistory] = useState(() =>
-      createEditorHistory(initialSnapshot),
+    createEditorHistory(initialSnapshot),
   );
 
   const apply = useCallback(
-      (
-          change: (snapshot: EditorSnapshot) => EditorSnapshot,
-          groupId?: string,
-      ) => {
-        setHistory((current) =>
-            pushEditorChange(current, change(current.present), groupId),
-        );
-      },
-      [],
+    (
+      change: (snapshot: EditorSnapshot) => EditorSnapshot,
+      groupId?: string,
+    ) => {
+      setHistory((current) =>
+        pushEditorChange(current, change(current.present), groupId),
+      );
+    },
+    [],
   );
 
   const undo = useCallback(() => {

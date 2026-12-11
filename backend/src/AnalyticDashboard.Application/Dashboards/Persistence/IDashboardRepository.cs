@@ -9,6 +9,8 @@ public interface IDashboardRepository
 {
     void StageAdd(Dashboard dashboard);
 
+    void InvalidateThumbnail(Dashboard dashboard);
+
     Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
         Guid dashboardId,
         Guid ownerId,

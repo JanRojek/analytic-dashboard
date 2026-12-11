@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Button,
-  Group,
-  Loader,
-  Pagination,
-  Select,
-  Tabs,
-  TextInput,
-} from "@mantine/core";
+import { Button, Group, Select, Tabs, TextInput } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { createNotificationsStore } from "@mantine/notifications";
 import { CircleX, Database, Layers, Plus, Search } from "lucide-react";
@@ -26,12 +18,15 @@ import type {
   DatasetQualityFilter,
   DatasetReadiness,
   DatasetSort,
+  LastUpdatedRange,
 } from "../../../data/types";
-import { libraryPaginationProps } from "../../../theme/library";
+import { LibraryFilterChip } from "../../../components/library/LibraryFilters";
+import { updatedLabels } from "../../../components/library/libraryOptions";
 import {
-  DatasetLibraryFilterChip,
-  DatasetLibraryFilters,
-} from "../components/DatasetLibraryFilters";
+  LibraryLoading,
+  LibraryPagination,
+} from "../../../components/library/LibraryResults";
+import { DatasetLibraryFilters } from "../components/DatasetLibraryFilters";
 import { DatasetLibraryTable } from "../components/DatasetLibraryTable";
 import { DatasetDetailsDialog } from "../components/DatasetDetailsDialog";
 import { DeleteDatasetDialog } from "../components/DeleteDatasetDialog";
@@ -40,38 +35,18 @@ import { RenameDatasetDialog } from "../components/RenameDatasetDialog";
 import type { DatasetAction } from "../datasetLibraryActions";
 import { ImportDataDialog } from "../components/ImportDataDialog";
 import { qualityLabels, statusLabels } from "../datasetLibraryOptions";
-import { number } from "../formatters";
 import { useDatasets } from "../hooks";
 
 const sortLabels = {
   Newest: "Newest first",
+  LastUpdated: "Last updated",
   Oldest: "Oldest first",
   NameAscending: "Name A–Z",
   NameDescending: "Name Z–A",
   MostRows: "Most rows",
   FewestRows: "Fewest rows",
   MostIssues: "Most issues",
-} satisfies Record<Exclude<DatasetSort, "LastUpdated">, string>;
-
-function DatasetLibraryLoading({ previous }: { previous: boolean }) {
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setVisible(true), 200);
-    return () => window.clearTimeout(timeout);
-  }, []);
-
-  if (!visible) return null;
-
-  return (
-    <span className="dataset-library-loading" role="status">
-      <Loader size={12} type="oval" color="forest.7" aria-hidden="true" />
-      {previous
-        ? "Showing previous results while updating…"
-        : "Updating datasets…"}
-    </span>
-  );
-}
+} satisfies Record<DatasetSort, string>;
 
 export function DataPage() {
   const [importOpen, setImportOpen] = useState(false);
@@ -104,6 +79,10 @@ export function DataPage() {
       Object.hasOwn(qualityLabels, value),
   );
 
+  const updated = [...new Set(params.getAll("updated"))].filter(
+    (value): value is LastUpdatedRange => Object.hasOwn(updatedLabels, value),
+  );
+
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const searching = search.trim() !== debouncedSearch.trim();
   const datasets = useDatasets(
@@ -112,6 +91,7 @@ export function DataPage() {
       search: debouncedSearch,
       statuses,
       quality,
+      updated,
       sort,
       datasetType,
     },
@@ -127,7 +107,8 @@ export function DataPage() {
         result?.items.find(({ id }) => id === selection.dataset.id)) ||
       selection.dataset
     : null;
-  const hasFilters = statuses.length > 0 || quality.length > 0;
+  const hasFilters =
+    statuses.length > 0 || quality.length > 0 || updated.length > 0;
   const filtered = Boolean(search.trim() || hasFilters);
 
   useEffect(() => {
@@ -171,16 +152,22 @@ export function DataPage() {
   }
 
   function applyFilters(
-    filters: { statuses: DatasetReadiness[]; quality: DatasetQualityFilter[] },
+    filters: {
+      statuses: DatasetReadiness[];
+      quality: DatasetQualityFilter[];
+      updated: LastUpdatedRange[];
+    },
     clearSearch = false,
   ) {
     setParams((current) => {
       const next = new URLSearchParams(current);
       next.delete("status");
       next.delete("quality");
+      next.delete("updated");
       if (clearSearch) next.delete("search");
       for (const status of filters.statuses) next.append("status", status);
       for (const value of filters.quality) next.append("quality", value);
+      for (const value of filters.updated) next.append("updated", value);
       next.set("page", "1");
       return next;
     });
@@ -233,13 +220,15 @@ export function DataPage() {
           <Database size={28} strokeWidth={1.75} aria-hidden="true" />
           Data
         </h1>
-        <Button
-          ref={importButton}
-          leftSection={<Plus size={18} />}
-          onClick={() => setImportOpen(true)}
-        >
-          Import data
-        </Button>
+        {datasetType !== "Prepared" && (
+          <Button
+            ref={importButton}
+            leftSection={<Plus size={18} />}
+            onClick={() => setImportOpen(true)}
+          >
+            Import data
+          </Button>
+        )}
       </header>
 
       <Tabs
@@ -268,7 +257,7 @@ export function DataPage() {
             />
             <Group gap={8} className="dataset-library-toolbar-actions">
               <DatasetLibraryFilters
-                filters={{ statuses, quality }}
+                filters={{ statuses, quality, updated }}
                 onChange={applyFilters}
               />
               <Select
@@ -298,25 +287,40 @@ export function DataPage() {
           {hasFilters && (
             <Group gap={8} aria-label="Active filters" role="group">
               {statuses.map((status) => (
-                <DatasetLibraryFilterChip
+                <LibraryFilterChip
                   key={status}
                   label={statusLabels[status]}
                   onRemove={() =>
                     applyFilters({
                       statuses: statuses.filter((value) => value !== status),
                       quality,
+                      updated,
                     })
                   }
                 />
               ))}
               {quality.map((value) => (
-                <DatasetLibraryFilterChip
+                <LibraryFilterChip
                   key={value}
                   label={qualityLabels[value]}
                   onRemove={() =>
                     applyFilters({
                       statuses,
                       quality: quality.filter((item) => item !== value),
+                      updated,
+                    })
+                  }
+                />
+              ))}
+              {updated.map((value) => (
+                <LibraryFilterChip
+                  key={value}
+                  label={updatedLabels[value]}
+                  onRemove={() =>
+                    applyFilters({
+                      statuses,
+                      quality,
+                      updated: updated.filter((item) => item !== value),
                     })
                   }
                 />
@@ -324,7 +328,9 @@ export function DataPage() {
               <Button
                 variant="subtle"
                 size="sm"
-                onClick={() => applyFilters({ statuses: [], quality: [] })}
+                onClick={() =>
+                  applyFilters({ statuses: [], quality: [], updated: [] })
+                }
               >
                 Clear all
               </Button>
@@ -333,7 +339,10 @@ export function DataPage() {
 
           <div className="aperture-library-results dataset-library-results">
             {updating && (
-              <DatasetLibraryLoading previous={showingPreviousResults} />
+              <LibraryLoading
+                previous={showingPreviousResults}
+                resource="datasets"
+              />
             )}
             {!result && (searching || datasets.isPending) ? (
               <DatasetLibraryTable onAction={selectAction} />
@@ -362,7 +371,10 @@ export function DataPage() {
                   <Button
                     variant="outline"
                     onClick={() =>
-                      applyFilters({ statuses: [], quality: [] }, true)
+                      applyFilters(
+                        { statuses: [], quality: [], updated: [] },
+                        true,
+                      )
                     }
                   >
                     Clear filters
@@ -393,28 +405,13 @@ export function DataPage() {
                   showingPreviousResults={showingPreviousResults}
                   onAction={selectAction}
                 />
-                <footer className="aperture-library-footer">
-                  <span className="muted">
-                    {showingPreviousResults && "Previous results · "}
-                    Showing{" "}
-                    {number.format((result.page - 1) * result.pageSize + 1)}–
-                    {number.format(
-                      Math.min(
-                        result.page * result.pageSize,
-                        result.totalCount,
-                      ),
-                    )}{" "}
-                    of {number.format(result.totalCount)} datasets
-                  </span>
-                  <Pagination
-                    {...libraryPaginationProps}
-                    total={result.totalPages}
-                    value={result.page}
-                    onChange={changePage}
-                    disabled={showingPreviousResults}
-                    aria-label="Dataset pagination"
-                  />
-                </footer>
+                <LibraryPagination
+                  result={result}
+                  previous={showingPreviousResults}
+                  resource="datasets"
+                  label="Dataset pagination"
+                  onChange={changePage}
+                />
               </>
             )}
           </div>

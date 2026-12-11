@@ -1,10 +1,13 @@
-﻿namespace AnalyticDashboard.Infrastructure.Storage;
+namespace AnalyticDashboard.Infrastructure.Storage;
 
 public sealed class StorageCleanupJob
 {
     public Guid Id { get; private set; }
 
-    public Guid DatasetId { get; private set; }
+    public Guid? DatasetId { get; private set; }
+    public Guid? DashboardId { get; private set; }
+    public Guid? OwnerId { get; private set; }
+    public Guid? ThumbnailPublicationId { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -29,6 +32,23 @@ public sealed class StorageCleanupJob
     }
 
     private StorageCleanupJob() {}
+
+    public static StorageCleanupJob ForDashboardThumbnail(
+        Guid dashboardId,
+        Guid ownerId,
+        Guid publicationId)
+    {
+        var now = DateTime.UtcNow;
+        return new StorageCleanupJob
+        {
+            Id = Guid.NewGuid(),
+            DashboardId = dashboardId,
+            OwnerId = ownerId,
+            ThumbnailPublicationId = publicationId,
+            CreatedAtUtc = now,
+            NextAttemptAtUtc = now
+        };
+    }
 
     public void ScheduleRetry(TimeSpan delay)
     {

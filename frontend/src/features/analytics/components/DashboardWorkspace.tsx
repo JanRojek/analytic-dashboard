@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@mantine/core";
 import { useNavigate, useOutletContext } from "react-router-dom";
@@ -49,6 +49,7 @@ import { useSession } from "../../../session/SessionContext";
 import type { RegisterNavigationGuard } from "../../../layout/AppLayout";
 import { useDatasetProfile } from "../../data/hooks";
 import { chartTypes } from "../chartConfig";
+import { useDashboardThumbnailCapture } from "../thumbnails/useDashboardThumbnailCapture";
 import { orderedWidgets } from "../dashboardUtils";
 import {
   createDraftWidget,
@@ -66,6 +67,7 @@ import { ConfiguredChartInspector } from "./ConfiguredChartInspector";
 type DashboardWorkspaceProps = {
   dashboard: EditorDashboard;
   sourceWidgets: Widget[];
+  snapshotReady: boolean;
   editing: boolean;
 };
 
@@ -81,6 +83,7 @@ const AUTOSAVE_MESSAGES: Record<DashboardAutosaveStatus, string> = {
 export function DashboardWorkspace({
   dashboard,
   sourceWidgets,
+  snapshotReady,
   editing,
 }: DashboardWorkspaceProps) {
   const { adapter, mode, session, cacheScope } = useSession();
@@ -149,6 +152,14 @@ export function DashboardWorkspace({
   const [saveError, setSaveError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
 
+  const paper = useRef<HTMLDivElement>(null);
+  useDashboardThumbnailCapture({
+    enabled: !editing && snapshotReady && !showTable,
+    paper,
+    dashboard,
+    widgets: sourceWidgets,
+  });
+
   const autosave = useDashboardAutosave({
     enabled: mode === "api" && editing,
     suspend: editingInspectorField,
@@ -195,6 +206,7 @@ export function DashboardWorkspace({
   );
 
   const remove = useMutation({
+    mutationKey: queryKeys.dashboards.writeWidgets(cacheScope, dashboard.id),
     mutationFn: async (widgetId: string) => {
       const current = await adapter.getDashboardEditorState(dashboard.id);
 
@@ -559,7 +571,7 @@ export function DashboardWorkspace({
             </span>
           </div>
 
-          <div className="dashboard-paper">
+          <div className="dashboard-paper" ref={paper}>
             {!editing && (
               <div className="dashboard-paper-heading">
                 <span className="eyebrow">AN OVERVIEW THAT MATTERS</span>

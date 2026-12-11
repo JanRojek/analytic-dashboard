@@ -690,11 +690,6 @@ body.aperture-canvas-interacting * {
   font-size: 10px;
 }
 
-.thumbnail-charts .widget-loading {
-  min-height: 90px;
-  font-size: 8px;
-}
-
 .is-viewing .canvas-work-area {
   display: block;
 }

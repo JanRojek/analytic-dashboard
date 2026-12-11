@@ -93,12 +93,7 @@ test("demo filters dashboard metadata before pagination", async () => {
       { dashboardId: current.id, datasetId: null },
       { dashboardId: previous.id, datasetId: "source-b" },
       { dashboardId: unknown.id, datasetId: "source-a" },
-    ].map((widget, index) => ({
-      ...widget,
-      id: `widget-${index}`,
-      type: "Kpi",
-      layout: { x: 0, y: index * 31, width: 12, height: 20 },
-    }));
+    ];
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
 
     const page = await list({
@@ -124,11 +119,9 @@ test("demo filters dashboard metadata before pagination", async () => {
       [2, 1, 1, 0],
     );
     assert.equal(result.items[2].lastUpdatedAtUtc, null);
-    assert.deepEqual(
-      result.items[0].thumbnailWidgets.map(({ y }) => y),
-      [0, 31],
+    assert.ok(
+      result.items.every((item) => !Object.hasOwn(item, "thumbnailWidgets")),
     );
-    assert.deepEqual(result.items[1].thumbnailWidgets, []);
   });
 });
 
@@ -232,7 +225,6 @@ test("API collection adapters request one page and preserve actual JSON without 
         ...dashboard,
         lastUpdatedAtUtc: null,
         widgetCount: 2,
-        thumbnailWidgets: [],
       },
     ],
     page: 2,

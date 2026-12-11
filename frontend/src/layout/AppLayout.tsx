@@ -1,9 +1,18 @@
-import { Suspense, useRef, useState, useCallback, type ReactNode } from "react";
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  type ReactNode,
+} from "react";
 import { Alert, MantineThemeProvider } from "@mantine/core";
+import { notifications, notificationsStore } from "@mantine/notifications";
 import { NavLink, Outlet } from "react-router-dom";
 
 import { Brand } from "../components/Brand";
 import { LoadingState } from "../components/Feedback";
+import { WorkspaceNotifications } from "../components/feedback/WorkspaceNotifications";
 import { workspaceControlsTheme } from "../theme/controls";
 import { WorkspaceAccountMenu } from "./WorkspaceAccountMenu";
 
@@ -33,6 +42,7 @@ export default function AppLayout({
     },
     [],
   );
+  useEffect(() => () => notifications.clean(notificationsStore), []);
   const [signOutError, setSignOutError] = useState("");
   const canLeave = () => navigationGuard.current?.() !== false;
 
@@ -92,6 +102,7 @@ export default function AppLayout({
             {children ?? <Outlet context={registerNavigationGuard} />}
           </Suspense>
         </main>
+        <WorkspaceNotifications store={notificationsStore} />
       </div>
     </MantineThemeProvider>
   );

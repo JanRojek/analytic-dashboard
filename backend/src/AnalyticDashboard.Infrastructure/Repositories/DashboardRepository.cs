@@ -5,8 +5,8 @@ using AnalyticDashboard.Application.Dashboards.GetDashboardById;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Application.Dashboards.Persistence;
 using AnalyticDashboard.Domain.Entities;
-using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
+using AnalyticDashboard.Infrastructure.Storage;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -14,14 +14,6 @@ namespace AnalyticDashboard.Infrastructure.Repositories;
 
 public sealed class DashboardRepository : IDashboardRepository
 {
-    private const int ThumbnailCanvasWidth = 960;
-    private const int ThumbnailCanvasHeight = ThumbnailCanvasWidth * 9 / 16;
-    private const int GridRowStride = 5 + 12;
-    private const int ThumbnailGridRows = (ThumbnailCanvasHeight + GridRowStride - 1) / GridRowStride;
-    private const int ThumbnailWidgetLimit =
-        (ThumbnailGridRows + WidgetLayout.MinHeight - 1) / WidgetLayout.MinHeight
-        * (WidgetLayout.Columns / WidgetLayout.MinWidth);
-
     private readonly AppDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
 
@@ -32,6 +24,9 @@ public sealed class DashboardRepository : IDashboardRepository
     }
 
     public void StageAdd(Dashboard dashboard) => _dbContext.Dashboards.Add(dashboard);
+
+    public void InvalidateThumbnail(Dashboard dashboard) =>
+        StorageCleanupQueue.InvalidateDashboardThumbnail(_dbContext, dashboard);
 
     public async Task<DashboardEditorSnapshot?> GetEditorSnapshotAsync(
         Guid dashboardId,
@@ -112,13 +107,16 @@ public sealed class DashboardRepository : IDashboardRepository
         Guid ownerId,
         CancellationToken cancellationToken)
     {
-        var affectedRows = await _dbContext.Dashboards
-            .Where(dashboard =>
-                dashboard.Id == dashboardId
-                && dashboard.OwnerId == ownerId)
-            .ExecuteDeleteAsync(cancellationToken);
+        var dashboard = await GetForUpdateByIdAndOwnerAsync(dashboardId, ownerId, cancellationToken);
+        if (dashboard is null)
+        {
+            return false;
+        }
 
-        return affectedRows == 1;
+        StorageCleanupQueue.StageThumbnailDeletion(_dbContext, dashboard);
+        _dbContext.Dashboards.Remove(dashboard);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     public async Task<long?> GetDashboardCurrentRevisionAsync(
@@ -195,6 +193,7 @@ public sealed class DashboardRepository : IDashboardRepository
             item.Name,
             item.CreatedAtUtc,
             item.LastUpdatedAtUtc,
+            item.ThumbnailPublicationId,
             WidgetCount = _dbContext.Widgets.Count(widget => widget.DashboardId == item.Id)
         });
 
@@ -214,27 +213,13 @@ public sealed class DashboardRepository : IDashboardRepository
         var page = await ordered.ThenBy(item => item.Id)
             .Skip(pagination.Skip)
             .Take(pagination.PageSize)
-            .AsSingleQuery()
             .Select(item => new GetDashboardsItem(
                 item.Id,
                 item.Name,
                 item.CreatedAtUtc,
                 item.LastUpdatedAtUtc,
                 item.WidgetCount,
-                _dbContext.Widgets
-                    .Where(widget => widget.DashboardId == item.Id && widget.Layout.Y < ThumbnailGridRows)
-                    .OrderBy(widget => widget.Layout.Y)
-                    .ThenBy(widget => widget.Layout.X)
-                    .ThenBy(widget => widget.Id)
-                    .Take(ThumbnailWidgetLimit)
-                    .Select(widget => new DashboardThumbnailWidget(
-                        widget.Type,
-                        widget.Layout.X,
-                        widget.Layout.Y,
-                        widget.Layout.Width,
-                        widget.Layout.Height
-                    ))
-                    .ToList()
+                item.ThumbnailPublicationId
             ))
             .ToListAsync(cancellationToken);
 

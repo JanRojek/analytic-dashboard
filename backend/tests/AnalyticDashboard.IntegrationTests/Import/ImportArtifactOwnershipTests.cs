@@ -321,7 +321,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                 context,
                 guarded,
                 scope.ServiceProvider.GetRequiredService<IStorageNamespaceCloser>(),
-                NullLogger<StorageCleanupProcessor>.Instance
+                NullLogger<StorageCleanupProcessor>.Instance,
+                scope.ServiceProvider.GetRequiredService<LocalFileStorage>()
             );
 
             Assert.True(await cleanup.ProcessNextAsync(CancellationToken));

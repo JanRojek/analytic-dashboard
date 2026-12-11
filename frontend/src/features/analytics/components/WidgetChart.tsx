@@ -1,9 +1,12 @@
-﻿import { Chart } from "../../../components/Charts";
+import { useLayoutEffect, useRef } from "react";
+
+import { Chart } from "../../../components/Charts";
 import { ErrorState } from "../../../components/Feedback";
 import { Icon } from "../../../components/Icon";
 import type { Widget } from "../../../data/types";
 
 import { useChartData } from "../hooks";
+import { renderedChartResults } from "../thumbnails/thumbnailSource";
 
 export function WidgetChart({
   widget,
@@ -25,6 +28,16 @@ export function WidgetChart({
     config,
     Boolean(widget.datasetId),
   );
+
+  const resultMarker = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const marker = resultMarker.current;
+    if (!marker || !data.data || !data.isSuccess) return;
+    renderedChartResults.set(marker, data.data);
+    return () => {
+      renderedChartResults.delete(marker);
+    };
+  }, [data.data, data.isSuccess]);
 
   if (!widget.datasetId) {
     return (
@@ -56,13 +69,16 @@ export function WidgetChart({
     );
 
   return (
-    <Chart
-      type={widget.type}
-      items={data.data}
-      title={widget.title}
-      compact={compact}
-      fillHeight={fillHeight}
-      aggregation={widget.aggregation}
-    />
+    <>
+      <span ref={resultMarker} hidden data-thumbnail-result />
+      <Chart
+        type={widget.type}
+        items={data.data}
+        title={widget.title}
+        compact={compact}
+        fillHeight={fillHeight}
+        aggregation={widget.aggregation}
+      />
+    </>
   );
 }

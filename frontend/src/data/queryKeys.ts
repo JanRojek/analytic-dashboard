@@ -87,14 +87,34 @@ export const queryKeys = {
         sort,
       ] as const,
 
+    details: (scope: string) => ["dashboard", scope] as const,
+
     detail: (scope: string, dashboardId: Id) =>
       ["dashboard", scope, dashboardId] as const,
 
     widgets: (scope: string, dashboardId: Id) =>
       ["widgets", scope, dashboardId] as const,
 
+    writeWidgets: (scope: string, dashboardId: Id) =>
+      ["write-widgets", scope, dashboardId] as const,
+
     editorState: (scope: string, dashboardId: Id) =>
       ["dashboard-editor-state", scope, dashboardId] as const,
+
+    thumbnail: (scope: string, dashboardId: string, publicationId: string) =>
+      ["dashboard-thumbnail", scope, dashboardId, publicationId] as const,
+
+    missingThumbnail: (
+      scope: string,
+      dashboardId: string,
+      publicationId: string,
+    ) =>
+      [
+        "missing-dashboard-thumbnail",
+        scope,
+        dashboardId,
+        publicationId,
+      ] as const,
 
     widgetData: (scope: string, dashboardId: Id, widgetId: Id) =>
       ["widget-data", scope, dashboardId, widgetId] as const,

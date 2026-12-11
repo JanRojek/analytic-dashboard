@@ -74,12 +74,15 @@ async function request<T>(
   path: string,
   options: RequestInit = {},
   sessionSignal?: AbortSignal,
+  parseBody?: (response: Response) => Promise<T>,
 ): Promise<T> {
   sessionSignal?.throwIfAborted();
-  const timeout = options.signal ?? AbortSignal.timeout(30_000);
-  const signal = sessionSignal
-    ? AbortSignal.any([timeout, sessionSignal])
-    : timeout;
+  options.signal?.throwIfAborted();
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(30_000),
+    ...(sessionSignal ? [sessionSignal] : []),
+    ...(options.signal ? [options.signal] : []),
+  ]);
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
@@ -95,6 +98,7 @@ async function request<T>(
     });
   } catch (error) {
     sessionSignal?.throwIfAborted();
+    options.signal?.throwIfAborted();
     if (error instanceof Error && error.name === "TimeoutError")
       throw new ApiError(
         "The server took too long to respond. Please try again.",
@@ -106,6 +110,7 @@ async function request<T>(
     );
   }
   sessionSignal?.throwIfAborted();
+  options.signal?.throwIfAborted();
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as {
       detail?: string;
@@ -116,6 +121,7 @@ async function request<T>(
       currentRevision?: unknown;
     } | null;
     sessionSignal?.throwIfAborted();
+    options.signal?.throwIfAborted();
     if (response.status === 401) reportSessionExpiry(path);
     const validation = problem?.errors
       ? Object.values(problem.errors).flat().join(" ")
@@ -146,8 +152,11 @@ async function request<T>(
   }
   if (response.status === 204) return undefined as T;
 
-  const result = (await response.json()) as T;
+  const result = parseBody
+    ? await parseBody(response)
+    : ((await response.json()) as T);
   sessionSignal?.throwIfAborted();
+  options.signal?.throwIfAborted();
   return result;
 }
 
@@ -189,6 +198,8 @@ type GetDashboardEditorStateResponse = {
   dashboardId: string;
   name: string;
   revision: number;
+  visualRevision: number;
+  thumbnailPublicationId: string | null;
   widgets: Omit<DashboardEditorState["widgets"][number], "dashboardId">[];
 };
 
@@ -296,6 +307,8 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
           id: response.dashboardId,
           name: response.name,
           revision: response.revision,
+          visualRevision: response.visualRevision,
+          thumbnailPublicationId: response.thumbnailPublicationId,
         },
         widgets: response.widgets.map((widget) => ({
           ...widget,
@@ -303,10 +316,32 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
         })),
       };
     },
-    async createDashboard(name) {
-      const result = await send<{ id: string }>("/dashboards", json({ name }));
-      return send<DashboardDetails>(dashboardPath(result.id));
+    getDashboardThumbnail(dashboardId, publicationId, options) {
+      const path = `${dashboardPath(dashboardId)}/thumbnail`;
+      const url = publicationId
+        ? `${path}?publicationId=${encodeURIComponent(publicationId)}`
+        : path;
+      return request(
+        url,
+        { ...options, cache: "no-cache" },
+        sessionSignal,
+        (response) => response.blob(),
+      );
     },
+    publishDashboardThumbnail(dashboardId, image, condition) {
+      return send(`${dashboardPath(dashboardId)}/thumbnail`, {
+        method: "PUT",
+        body: image,
+        headers: {
+          "Content-Type": "image/webp",
+          "X-Visual-Revision": String(condition.visualRevision),
+          "X-Previous-Publication-Id":
+            condition.previousPublicationId ?? "none",
+        },
+      });
+    },
+    createDashboard: (name) =>
+      send<{ id: string }>("/dashboards", json({ name })),
     renameDashboard: (dashboardId, name) =>
       send<void>(dashboardPath(dashboardId), json({ name }, "PATCH")),
     duplicateDashboard: (dashboardId, name) =>

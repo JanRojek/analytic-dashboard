@@ -16,20 +16,3 @@ export function useChartData(
     enabled,
   });
 }
-
-export function useWidgetData(
-  dashboardId: string | undefined,
-  widgetId: string | undefined,
-) {
-  const { adapter, cacheScope } = useSession();
-
-  return useQuery({
-    queryKey: queryKeys.dashboards.widgetData(
-      cacheScope,
-      dashboardId,
-      widgetId,
-    ),
-    queryFn: () => adapter.widgetData(dashboardId!, widgetId!),
-    enabled: Boolean(dashboardId && widgetId),
-  });
-}

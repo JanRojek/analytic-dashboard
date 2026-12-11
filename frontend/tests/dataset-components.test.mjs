@@ -11,6 +11,10 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createServer } from "vite";
 import react from "@vitejs/plugin-react";
+import {
+  dashboardCopyName,
+  normalizeDashboardName,
+} from "../src/data/dashboardName.ts";
 import { normalizeDatasetName } from "../src/data/datasetName.ts";
 import { hasActiveImport } from "../src/features/data/datasetLibraryActions.ts";
 import { queryKeys } from "../src/data/queryKeys.ts";
@@ -144,15 +148,16 @@ test("DataPage forwards URL filters, sort and pagination and renders saved quali
     "Łódź",
     false,
     ["Ready"],
-    "MostIssues",
+    "LastUpdated",
     ["HasIssues"],
     "Original",
+    ["Last7Days"],
   );
   client.setQueryData(key, page);
   try {
     const html = render(h(DataPage), client, {
       path: "/data",
-      url: "/data?page=2&pageSize=50&search=%20Łódź%20&status=Ready&quality=HasIssues&sort=MostIssues&tab=Original",
+      url: "/data?page=2&pageSize=50&search=%20Łódź%20&status=Ready&quality=HasIssues&sort=LastUpdated&tab=Original&updated=Last7Days",
       adapter: {
         listDatasets: async (...args) => {
           calls.push(args);
@@ -164,7 +169,8 @@ test("DataPage forwards URL filters, sort and pagination and renders saved quali
     assert.match(html, /1 issue found/);
     assert.match(html, /Remove filter: Has issues/);
     assert.match(html, /Showing 51–55 of 55 datasets/);
-    assert.match(html, /Most issues/);
+    assert.match(html, /Last updated/);
+    assert.match(html, /Remove filter: Last 7 days/);
     assert.doesNotMatch(html, />Failed</);
     assert.match(html, /50 per page/);
     assert.doesNotMatch(html, /rows on this page|Filters the current page/);
@@ -180,8 +186,8 @@ test("DataPage forwards URL filters, sort and pagination and renders saved quali
           readyOnly: false,
           statuses: ["Ready"],
           quality: ["HasIssues"],
-          updated: [],
-          sort: "MostIssues",
+          updated: ["Last7Days"],
+          sort: "LastUpdated",
           datasetType: "Original",
         },
       ],
@@ -275,6 +281,19 @@ test("dataset rename counts Unicode code points and matches server whitespace ru
   assert.equal(normalizeDatasetName("\ufeffname").name, "\ufeffname");
 });
 
+test("default duplicate name fits the shared Unicode name limit", () => {
+  const original = "🧪".repeat(100);
+  const copy = dashboardCopyName(original);
+  assert.equal(copy, "🧪".repeat(93) + " (copy)");
+  assert.equal([...copy].length, 100);
+  assert.deepEqual(normalizeDashboardName("  " + copy + "  "), {
+    name: copy,
+    error: null,
+  });
+  assert.match(normalizeDashboardName(original + "🧪").error, /100 characters/);
+  assert.match(normalizeDashboardName("Hidden\0name").error, /null character/);
+});
+
 test("a ready dataset with a pending publication is still protected from deletion", () => {
   assert.equal(hasActiveImport(ready), false);
   assert.equal(
@@ -365,7 +384,9 @@ test("library distinguishes loading, server errors and an empty Prepared tab", a
       totalCount: 0,
       totalPages: 1,
     });
-    assert.match(render(page, client, options), /No prepared datasets yet/);
+    const prepared = render(page, client, options);
+    assert.match(prepared, /No prepared datasets yet/);
+    assert.doesNotMatch(prepared, /Import data/);
   } finally {
     client.clear();
   }
@@ -411,7 +432,9 @@ test("library distinguishes quality results and only opens ready datasets", () =
     const markup = render(h(DataPage), client, { path: "/data", url: "/data" });
     assert.match(markup, /Not assessed/);
     assert.match(markup, />No issues<\/span>/);
-    assert.ok(markup.includes(`title="${longName}"`));
+    assert.ok(
+      markup.includes(`class="aperture-resource-name">${longName}</span>`),
+    );
     assert.match(markup, /href="\/data\/no-issues"/);
     assert.match(markup, />Importing</);
     assert.match(markup, />Failed</);
@@ -585,14 +608,19 @@ test("dataset mutations refresh all filtered pages and invalidate affected metad
     client.setQueryData(detailKey, ready);
     client.setQueryData(profileKey, {});
     client.setQueryData(usageKey, []);
+    const dashboardDetail = queryKeys.dashboards.detail(cacheScope, "board");
+    const otherDetail = queryKeys.dashboards.detail("api:other:1", "board");
+    client.setQueryData(dashboardDetail, {});
+    client.setQueryData(otherDetail, {});
 
     await operations.rename.mutateAsync({
       datasetId: "new-dataset",
       name: "Updated",
     });
-    for (const key of [...keys, detailKey, profileKey])
+    for (const key of [...keys, detailKey, profileKey, dashboardDetail])
       assert.equal(client.getQueryState(key).isInvalidated, true);
 
+    assert.equal(client.getQueryState(otherDetail).isInvalidated, false);
     await operations.remove.mutateAsync("new-dataset");
     assert.equal(client.getQueryData(usageKey), undefined);
     for (const key of keys)
@@ -609,9 +637,17 @@ test("dataset mutations refresh all filtered pages and invalidate affected metad
   }
 });
 
-test("dashboard library uses URL pages, server totals and account-level links", () => {
+test("dashboard library uses server-side URL criteria and needs only the list query", async () => {
   const client = queryClient();
-  client.setQueryData(queryKeys.dashboards.page(cacheScope, 2, 25), {
+  const calls = [];
+  const filters = {
+    search: "Sales",
+    content: ["ContainsWidgets"],
+    updated: ["Last7Days"],
+    sort: "MostWidgets",
+  };
+  const key = queryKeys.dashboards.page(cacheScope, 2, 25, filters);
+  const page = {
     page: 2,
     pageSize: 25,
     totalCount: 26,
@@ -621,30 +657,53 @@ test("dashboard library uses URL pages, server totals and account-level links", 
         id: "board",
         name: "Second page dashboard",
         createdAtUtc: "2026-11-26T00:00:00Z",
+        lastUpdatedAtUtc: null,
+        widgetCount: 1,
       },
     ],
-  });
+  };
+  client.setQueryData(key, page);
   try {
     const markup = render(h(DashboardsPage), client, {
       path: "/dashboards",
-      url: "/dashboards?page=2&pageSize=25",
+      url: "/dashboards?page=2&pageSize=25&search=Sales&content=ContainsWidgets&updated=Last7Days&sort=MostWidgets",
+      adapter: {
+        listDashboards: async (params) => {
+          calls.push(params);
+          return page;
+        },
+      },
     });
     assert.match(markup, /Second page dashboard/);
-    assert.match(markup, /26 dashboards/);
-    const listQuery = client.getQueryCache().find({
-      queryKey: queryKeys.dashboards.page(cacheScope, 2, 25),
-      exact: true,
-    });
-    assert.notEqual(listQuery.options.enabled, false);
-    assert.match(markup, /Dashboard pages/);
+    assert.match(markup, /Showing 26–26 of 26 dashboards/);
+    assert.match(markup, /Dashboard pagination/);
     assert.match(markup, /Dashboards per page/);
-    assert.match(markup, /aria-label="Filter dashboards on this page"/);
-    assert.match(markup, /href="\/dashboards\/board\/edit"/);
+    assert.match(markup, /aria-label="Search dashboards"/);
+    assert.match(markup, /href="\/dashboards\/board\/view"/);
+    assert.match(markup, /Remove filter: Last 7 days/);
+    const query = client.getQueryCache().find({ queryKey: key, exact: true });
+    assert.deepEqual(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((entry) => entry.queryKey),
+      [key],
+    );
+    assert.equal(query.options.placeholderData(page, query), page);
+    assert.equal(
+      query.options.placeholderData(page, {
+        queryKey: ["dashboards", "other"],
+      }),
+      undefined,
+    );
+    await query.options.queryFn();
+    assert.deepEqual(calls, [
+      { page: 2, pageSize: 25, datasetIds: [], ...filters },
+    ]);
   } finally {
     client.clear();
   }
 });
-
 test("workspace navigation marks the section for library, detail, and editor routes", () => {
   const routes = [
     ["/data", "/data", "/data"],
@@ -730,7 +789,8 @@ test("dashboard mutations refresh all pages and isolate mode, account and sessio
     await operations.create.mutateAsync("Dashboard");
     for (const key of pages)
       assert.equal(client.getQueryState(key).isInvalidated, true);
-    assert.deepEqual(client.getQueryData(detail), dashboard);
+    assert.equal(client.getQueryData(detail), undefined);
+    client.setQueryData(detail, dashboard);
 
     for (const key of [...pages, usage, editorState])
       client.setQueryData(key, {});
@@ -941,60 +1001,18 @@ test("demo deletion detaches widgets and increments dashboard revisions", async 
   }
 });
 
-test("dashboard thumbnail distinguishes loading, empty and failed previews", async () => {
-  const cases = [
-    { error: null, text: /Your next story starts here/, attempts: 1 },
-    {
-      error: new ApiError("Missing", 404),
-      text: /Dashboard unavailable/,
-      attempts: 1,
-    },
-    {
-      error: new ApiError("Server error", 500),
-      text: /Could not load preview/,
-      attempts: 2,
-    },
-    {
-      error: new Error("Network error"),
-      text: /Could not load preview/,
-      attempts: 2,
-    },
-  ];
-
-  for (const { error, text, attempts } of cases) {
-    const client = queryClient();
-    const queryKey = queryKeys.dashboards.widgets(cacheScope, "board");
-    client.setQueryDefaults(queryKey, { retryDelay: 0, retryOnMount: false });
-
-    let calls = 0;
-    const adapter = {
-      async listWidgets() {
-        calls++;
-        if (error) throw error;
-        return [];
-      },
-    };
-    const thumbnail = h(DashboardThumbnail, {
-      dashboardId: "board",
-    });
-
-    try {
-      assert.match(render(thumbnail, client, { adapter }), /Loading canvas/);
-
-      const query = client.getQueryCache().find({ queryKey, exact: true });
-      assert.ok(query);
-      if (error) {
-        await assert.rejects(query.fetch(), (actual) => actual === error);
-      } else {
-        await query.fetch();
-      }
-
-      const markup = render(thumbnail, client, { adapter });
-      assert.match(markup, text);
-      if (error) assert.doesNotMatch(markup, /Your next story starts here/);
-      assert.equal(calls, attempts);
-    } finally {
-      client.clear();
-    }
+test("dashboard thumbnails show the right placeholder without issuing requests", () => {
+  const client = queryClient();
+  try {
+    const empty = render(h(DashboardThumbnail, { widgetCount: 0 }), client);
+    assert.match(empty, /Empty dashboard/);
+    assert.doesNotMatch(empty, /Preview unavailable/);
+    const active = render(h(DashboardThumbnail, { widgetCount: 1 }), client);
+    assert.match(active, /Preview unavailable/);
+    assert.match(active, /lucide-image-off/);
+    assert.doesNotMatch(active, /Empty dashboard/);
+    assert.equal(client.getQueryCache().getAll().length, 0);
+  } finally {
+    client.clear();
   }
 });

@@ -125,8 +125,7 @@ export function useDeleteDataset() {
           queryKey: queryKeys.dashboards.list(cacheScope),
         }),
         queryClient.invalidateQueries({
-          queryKey: ["dashboard", cacheScope],
-          refetchType: "inactive",
+          queryKey: queryKeys.dashboards.details(cacheScope),
         }),
         queryClient.invalidateQueries({
           queryKey: ["dashboard-editor-state", cacheScope],
@@ -160,6 +159,9 @@ export function useRenameDataset() {
         }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.datasets.profile(cacheScope, datasetId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.dashboards.details(cacheScope),
         }),
         queryClient.invalidateQueries({
           queryKey: ["prepared-preview", cacheScope, datasetId],

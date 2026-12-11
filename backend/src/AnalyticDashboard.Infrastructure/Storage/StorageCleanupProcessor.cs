@@ -1,4 +1,4 @@
-﻿using AnalyticDashboard.Application.Storage;
+using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Infrastructure.Data;
 
 using Microsoft.EntityFrameworkCore;
@@ -12,17 +12,20 @@ public sealed class StorageCleanupProcessor
     private readonly IFileStorage _fileStorage;
     private readonly IStorageNamespaceCloser _namespaceCloser;
     private readonly ILogger<StorageCleanupProcessor> _logger;
+    private readonly LocalFileStorage _localStorage;
 
     public StorageCleanupProcessor(
         AppDbContext dbContext,
         IFileStorage fileStorage,
         IStorageNamespaceCloser namespaceCloser,
-        ILogger<StorageCleanupProcessor> logger)
+        ILogger<StorageCleanupProcessor> logger,
+        LocalFileStorage localStorage)
     {
         _dbContext = dbContext;
         _fileStorage = fileStorage;
         _namespaceCloser = namespaceCloser;
         _logger = logger;
+        _localStorage = localStorage;
     }
 
     public async Task<bool> ProcessNextAsync(
@@ -42,19 +45,17 @@ public sealed class StorageCleanupProcessor
             return false;
         }
 
-        var storageKey = $"datasets/{job.DatasetId:N}";
-
         try
         {
-            await _namespaceCloser.CloseNamespaceAsync(
-                job.DatasetId,
-                cancellationToken
-            );
-
-            await _fileStorage.DeleteDirectoryAsync(
-                storageKey,
-                cancellationToken
-            );
+            if (job.DatasetId is { } datasetId)
+            {
+                await _namespaceCloser.CloseNamespaceAsync(datasetId, cancellationToken);
+                await _fileStorage.DeleteDirectoryAsync($"datasets/{datasetId:N}", cancellationToken);
+            }
+            else
+            {
+                await DeleteThumbnailAsync(job, cancellationToken);
+            }
         }
         catch (OperationCanceledException)
             when (cancellationToken.IsCancellationRequested)
@@ -79,8 +80,8 @@ public sealed class StorageCleanupProcessor
 
             _logger.LogWarning(
                 exception,
-                "Failed to clean up dataset storage {DatasetId}. Attempt {AttemptCount}.",
-                job.DatasetId,
+                "Storage cleanup {CleanupJobId} failed. Attempt {AttemptCount}.",
+                job.Id,
                 job.AttemptCount
             );
 
@@ -91,11 +92,36 @@ public sealed class StorageCleanupProcessor
             .Where(item => item.Id == job.Id)
             .ExecuteDeleteAsync(cancellationToken);
 
-        _logger.LogInformation(
-            "Closed namespace and cleaned up storage for dataset {DatasetId}.",
-            job.DatasetId
-        );
+        _logger.LogInformation("Storage cleanup {CleanupJobId} completed.", job.Id);
 
         return true;
+    }
+
+    private async Task DeleteThumbnailAsync(StorageCleanupJob job, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        await using var guard = await _localStorage.AcquireThumbnailLockAsync(job.DashboardId!.Value, deadline.Token);
+
+        // A previous publisher can have released its file lock while PostgreSQL
+        // is still resolving COMMIT. The owner lock fences that transaction.
+        await using (await new OwnerWriteTransactionFactory(_dbContext)
+            .BeginAsync(job.OwnerId!.Value, deadline.Token))
+        {
+            var deletable = await _dbContext.StorageCleanupJobs
+                .AnyAsync(item => item.Id == job.Id, deadline.Token)
+                && !await _dbContext.Dashboards.AnyAsync(
+                    dashboard => dashboard.Id == job.DashboardId
+                        && dashboard.ThumbnailPublicationId == job.ThumbnailPublicationId,
+                    deadline.Token
+                );
+            if (!deletable)
+            {
+                return;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        _localStorage.DeleteThumbnail(job.DashboardId!.Value, job.ThumbnailPublicationId!.Value);
     }
 }

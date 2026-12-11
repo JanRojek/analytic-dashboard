@@ -62,6 +62,7 @@ export function DatasetWorkspace({ datasetId }: { datasetId: string }) {
 
     void queryClient.invalidateQueries({
       queryKey: queryKeys.datasets.list(cacheScope),
+      refetchType: "all",
     });
   }, [importStatus.data?.status, queryClient, cacheScope, datasetId]);
 

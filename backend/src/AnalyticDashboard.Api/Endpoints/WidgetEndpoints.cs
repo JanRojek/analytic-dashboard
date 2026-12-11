@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Security.Claims;
 using AnalyticDashboard.Api.Auth;
 using AnalyticDashboard.Api.Contracts.Widgets;
@@ -320,7 +320,11 @@ public static class WidgetEndpoints
             return result switch
             {
                 UpdateDashboardWidgetsResult.Success success =>
-                    Results.Ok(new UpdateDashboardWidgetsResponse(success.CurrentRevision)),
+                    Results.Ok(new UpdateDashboardWidgetsResponse(
+                        success.CurrentRevision,
+                        success.VisualRevision,
+                        success.ThumbnailPublicationId
+                    )),
 
                 UpdateDashboardWidgetsResult.DashboardNotFound =>
                     Results.Problem(
