@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 
 using AnalyticDashboard.Api.Auth;
 using AnalyticDashboard.Api.Contracts.Dashboards;
@@ -18,6 +19,7 @@ internal static class DashboardThumbnailEndpoints
         const string route = "/{dashboardId:guid}/thumbnail";
         dashboards.MapPut(route, PublishAsync)
             .WithName("PublishDashboardThumbnail")
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithMetadata(new RequestSizeLimitAttribute(ThumbnailImage.MaxBytes))
             .Accepts<Stream>(ThumbnailImage.ContentType)
             .Produces<DashboardThumbnailResponse>()
@@ -41,13 +43,15 @@ internal static class DashboardThumbnailEndpoints
         ClaimsPrincipal user,
         HttpRequest request,
         DashboardThumbnailStore thumbnails,
+        ConcurrencyLimiter decodeLimiter,
         CancellationToken cancellationToken)
     {
         if (!user.TryGetUserId(out var ownerId))
         {
             return Results.Unauthorized();
         }
-        if (!await thumbnails.IsOwnedAsync(dashboardId, ownerId, cancellationToken))
+        var state = await thumbnails.GetUploadStateAsync(dashboardId, ownerId, cancellationToken);
+        if (state is null)
         {
             return NotFound();
         }
@@ -79,12 +83,24 @@ internal static class DashboardThumbnailEndpoints
                 title: "Thumbnail must be sent as image/webp."
             );
         }
-        if (request.ContentLength > ThumbnailImage.MaxBytes)
+        var declaredLength = request.ContentLength;
+        if (declaredLength > ThumbnailImage.MaxBytes)
         {
             return PayloadTooLarge();
         }
+        if (declaredLength < 0)
+        {
+            return InvalidLength();
+        }
 
-        var bytes = new byte[ThumbnailImage.MaxBytes + 1];
+        // An early rejection avoids decoding and durable cleanup work. PublishAsync
+        // still checks these conditions again under the owner lock.
+        if (state.VisualRevision != visualRevision || state.PublicationId != previousPublicationId || !state.HasWidgets)
+        {
+            return Conflict();
+        }
+        var capacity = declaredLength is { } size ? (int)size : ThumbnailImage.MaxBytes;
+        var bytes = new byte[capacity + 1];
         int length;
         try
         {
@@ -95,16 +111,34 @@ internal static class DashboardThumbnailEndpoints
         {
             return PayloadTooLarge();
         }
+        catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status400BadRequest)
+        {
+            return InvalidLength();
+        }
         if (length > ThumbnailImage.MaxBytes)
         {
             return PayloadTooLarge();
         }
-        if (!ThumbnailImage.IsValid(bytes.AsSpan(0, length)))
+        if (declaredLength is { } declared && length != declared)
         {
-            return Results.Problem(
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Thumbnail must be a valid static WebP image of 960 × 540 pixels."
-            );
+            return InvalidLength();
+        }
+        using (var decodeSlot = decodeLimiter.AttemptAcquire())
+        {
+            if (!decodeSlot.IsAcquired)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status429TooManyRequests,
+                    title: "Thumbnail validation is busy. Try again later."
+                );
+            }
+            if (!ThumbnailImage.IsValid(bytes.AsSpan(0, length)))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Thumbnail must be a valid static WebP image of 960 × 540 pixels."
+                );
+            }
         }
 
         var result = await thumbnails.PublishAsync(
@@ -114,10 +148,7 @@ internal static class DashboardThumbnailEndpoints
             DashboardThumbnailPublicationResult.Published published =>
                 Results.Ok(new DashboardThumbnailResponse(published.PublicationId)),
             DashboardThumbnailPublicationResult.NotFound => NotFound(),
-            DashboardThumbnailPublicationResult.Conflict => Results.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "The dashboard content or thumbnail publication changed, or the dashboard is empty."
-            ),
+            DashboardThumbnailPublicationResult.Conflict => Conflict(),
             _ => throw new UnreachableException()
         };
     }
@@ -151,6 +182,11 @@ internal static class DashboardThumbnailEndpoints
         );
     }
 
+    private static IResult Conflict() => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "The dashboard content or thumbnail publication changed, or the dashboard is empty."
+    );
+
     private static IResult NotFound() => Results.Problem(
         statusCode: StatusCodes.Status404NotFound,
         title: "Dashboard thumbnail not found."
@@ -159,5 +195,10 @@ internal static class DashboardThumbnailEndpoints
     private static IResult PayloadTooLarge() => Results.Problem(
         statusCode: StatusCodes.Status413PayloadTooLarge,
         title: "Thumbnail must not exceed 512 KiB."
+    );
+
+    private static IResult InvalidLength() => Results.Problem(
+        statusCode: StatusCodes.Status400BadRequest,
+        title: "Invalid thumbnail content length."
     );
 }

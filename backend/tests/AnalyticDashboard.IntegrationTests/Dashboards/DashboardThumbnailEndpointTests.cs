@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 
 using AnalyticDashboard.Api.Contracts.Dashboards;
 using AnalyticDashboard.Api.Contracts.Widgets;
@@ -117,6 +118,98 @@ public sealed class DashboardThumbnailEndpointTests(ApiFixture fixture) : IClass
         var storage = scope.ServiceProvider.GetRequiredService<LocalFileStorage>();
         Assert.False(await storage.ExistsAsync(Key(dashboard, publicationId), Token));
         Assert.False(await storage.ExistsAsync(Key(dashboard, secondId), Token));
+    }
+
+    [Fact]
+    public async Task StaleUploadsCreateNoCleanupWorkAndAnotherOwnersBacklogDoesNotBlockPublication()
+    {
+        var (dashboard, _, _) = await SeedAsync();
+        var image = CreateImage();
+        var current = await PublishAsync(dashboard, 0, null, image);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        using var stale = await UploadAsync(dashboard, 0, null, [0]);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(current, (await SnapshotAsync(dashboard)).ThumbnailPublicationId);
+        Assert.False(await db.StorageCleanupJobs.AnyAsync(job => job.DashboardId == dashboard.Id, Token));
+
+        var (otherDashboard, _, _) = await SeedAsync();
+        var backlog = Enumerable.Range(0, 256)
+            .Select(_ => StorageCleanupJob.ForDashboardThumbnail(
+                otherDashboard.Id, otherDashboard.OwnerId, Guid.NewGuid()))
+            .ToArray();
+        db.StorageCleanupJobs.AddRange(backlog);
+        await db.SaveChangesAsync(Token);
+        try
+        {
+            Assert.NotEqual(current, await PublishAsync(dashboard, 0, current, image));
+        }
+        finally
+        {
+            db.StorageCleanupJobs.RemoveRange(backlog);
+            await db.SaveChangesAsync(Token);
+        }
+    }
+
+    [Theory]
+    [InlineData("unknown", HttpStatusCode.OK)]
+    [InlineData("unknown-oversized", HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData("short-body", HttpStatusCode.BadRequest)]
+    [InlineData("long-body", HttpStatusCode.BadRequest)]
+    public async Task UploadBoundsTheBodyWithOrWithoutContentLength(string scenario, HttpStatusCode expected)
+    {
+        var (dashboard, _, _) = await SeedAsync();
+        var image = scenario == "unknown-oversized" ? new byte[ThumbnailImage.MaxBytes + 1] : CreateImage();
+        using var body = new UnknownLengthContent(image);
+        body.Headers.ContentType = new MediaTypeHeaderValue(ThumbnailImage.ContentType);
+        body.Headers.ContentLength = scenario switch
+        {
+            "short-body" => image.Length + 1,
+            "long-body" => image.Length - 1,
+            _ => null
+        };
+
+        using var response = await SendAsync(
+            HttpMethod.Put, ThumbnailPath(dashboard), dashboard.OwnerId, body, revision: 0);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected != HttpStatusCode.OK)
+        {
+            Assert.Null((await SnapshotAsync(dashboard)).ThumbnailPublicationId);
+        }
+    }
+
+    private sealed class UnknownLengthContent(byte[] bytes) : ByteArrayContent(bytes)
+    {
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task DecodeCapacityRejectsOnlyEligibleUploadsAndReturnsNoRetryEstimate()
+    {
+        var (dashboard, _, _) = await SeedAsync();
+        var image = CreateImage();
+        var limiter = fixture.Services.GetRequiredService<ConcurrencyLimiter>();
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        using (var occupied = limiter.AttemptAcquire(4))
+        {
+            Assert.True(occupied.IsAcquired);
+            using var foreign = await UploadAsync(dashboard, 0, null, image, owner: Guid.NewGuid());
+            Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+
+            using var busy = await UploadAsync(dashboard, 0, null, image);
+            Assert.Equal(HttpStatusCode.TooManyRequests, busy.StatusCode);
+            Assert.Null(busy.Headers.RetryAfter);
+            Assert.False(await db.StorageCleanupJobs.AnyAsync(job => job.DashboardId == dashboard.Id, Token));
+        }
+
+        await PublishAsync(dashboard, 0, null, image);
     }
 
     [Theory]

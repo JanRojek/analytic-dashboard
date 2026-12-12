@@ -16,11 +16,17 @@ public sealed class DashboardThumbnailStore(
     IServiceScopeFactory scopes,
     ILogger<DashboardThumbnailStore> logger)
 {
-    public Task<bool> IsOwnedAsync(Guid dashboardId, Guid ownerId, CancellationToken cancellationToken) =>
-        context.Dashboards.AnyAsync(
-            dashboard => dashboard.Id == dashboardId && dashboard.OwnerId == ownerId,
-            cancellationToken
-        );
+    public sealed record UploadState(long VisualRevision, Guid? PublicationId, bool HasWidgets);
+
+    public Task<UploadState?> GetUploadStateAsync(Guid dashboardId, Guid ownerId, CancellationToken cancellationToken) =>
+        context.Dashboards
+            .Where(item => item.Id == dashboardId && item.OwnerId == ownerId)
+            .Select(item => new UploadState(
+                item.VisualRevision,
+                item.ThumbnailPublicationId,
+                context.Widgets.Any(widget => widget.DashboardId == item.Id)
+            ))
+            .SingleOrDefaultAsync(cancellationToken);
 
     public async Task<DashboardThumbnailPublicationResult> PublishAsync(
         Guid dashboardId,

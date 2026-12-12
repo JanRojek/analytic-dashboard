@@ -94,6 +94,14 @@ public static class DashboardEndpoints
                 );
             }
 
+            if (search?.Contains('\0') == true)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["search"] = ["Search cannot contain a null character."]
+                });
+            }
+
             if (!TryParseNamedValue(sort, out DashboardSort dashboardSort))
             {
                 return InvalidListParameter<DashboardSort>("sort");

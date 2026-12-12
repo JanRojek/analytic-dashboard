@@ -847,6 +847,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     [Theory]
     [InlineData("sort", "999")]
     [InlineData("sort", "LeastIssues")]
+    [InlineData("search", "foo\0bar")]
     [InlineData("quality", "999")]
     [InlineData("quality", "HasIssues,NoIssues")]
     [InlineData("status", "1")]
@@ -856,6 +857,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
     {
         using var request = CreateGetRequest(
             Guid.NewGuid(),
+            search: parameter == "search" ? value : null,
             statuses: parameter == "status" ? [value] : null,
             quality: parameter == "quality" ? [value] : null,
             sort: parameter == "sort" ? value : null

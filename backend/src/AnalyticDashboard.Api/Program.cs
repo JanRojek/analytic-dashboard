@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 
 using AnalyticDashboard.Api.Auth;
 using AnalyticDashboard.Api.Contracts.Widgets;
@@ -30,7 +31,6 @@ using AnalyticDashboard.Application.Datasets.RenameDataset;
 using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
 using AnalyticDashboard.Application.Datasets.GetDatasets;
-using AnalyticDashboard.Application.Datasets.GetDatasetsSummary;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
 using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
@@ -168,7 +168,6 @@ builder.Services.AddScoped<GetDatasetRowsHandler>();
 builder.Services.AddScoped<GetImportStatusHandler>();
 builder.Services.AddScoped<UpdateDashboardWidgetsHandler>();
 builder.Services.AddScoped<GetDashboardSnapshotHandler>();
-builder.Services.AddScoped<GetDatasetsSummaryHandler>();
 
 builder.Services.AddHttpContextAccessor();
 
@@ -179,6 +178,11 @@ builder.Services.AddScoped<EmailConfirmationSender>();
 builder.Services.AddScoped<PasswordResetEmailSender>();
 
 builder.Services.AddAuthRateLimiting(builder.Configuration);
+builder.Services.AddSingleton(_ => new ConcurrencyLimiter(new ConcurrencyLimiterOptions
+{
+    PermitLimit = 4,
+    QueueLimit = 0
+}));
 
 var app = builder.Build();
 

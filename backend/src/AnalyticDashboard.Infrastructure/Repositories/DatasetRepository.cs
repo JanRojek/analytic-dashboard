@@ -243,48 +243,4 @@ public sealed class DatasetRepository : IDatasetRepository
 
         return ids.ToHashSet();
     }
-
-    public async Task<DatasetSummary> GetSummaryByOwnerAsync(
-        Guid ownerId,
-        CancellationToken cancellationToken)
-    {
-        var summary = await (
-            from dataset in BuildListQuery(ownerId, search: null)
-            join version in _dbContext.DatasetVersions.AsNoTracking()
-                on new
-                {
-                    VersionId = dataset.CurrentVersionId,
-                    DatasetId = dataset.Id
-                }
-                equals new
-                {
-                    VersionId = (Guid?)version.Id,
-                    version.DatasetId
-                }
-                into versions
-            from version in versions.DefaultIfEmpty()
-            group version by 1 into grouped
-            select new DatasetSummary(
-                grouped.Count(),
-
-                grouped.Count(version =>
-                    version != null
-                    && version.Status == DatasetVersionStatus.Ready
-                    && version.RowCount != null
-                    && version.ColumnCount != null
-                ),
-
-                grouped.Sum(version =>
-                    version != null
-                    && version.Status == DatasetVersionStatus.Ready
-                    && version.RowCount != null
-                    && version.ColumnCount != null
-                        ? version.RowCount
-                        : 0L
-                ) ?? 0L
-            )
-        ).SingleOrDefaultAsync(cancellationToken);
-
-        return summary ?? new DatasetSummary(0, 0, 0);
-    }
 }

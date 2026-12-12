@@ -35,9 +35,4 @@ public interface IDatasetRepository
         Guid ownerId,
         CancellationToken cancellationToken
     );
-
-    Task<DatasetSummary> GetSummaryByOwnerAsync(
-        Guid ownerId,
-        CancellationToken cancellationToken
-    );
 }

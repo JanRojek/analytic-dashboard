@@ -8,6 +8,8 @@ namespace AnalyticDashboard.Infrastructure.Identity;
 
 public sealed class UserAccountService : IUserAccountService
 {
+    private const int MaxLookupInputLength = 256;
+
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly AppDbContext _dbContext;
@@ -22,15 +24,43 @@ public sealed class UserAccountService : IUserAccountService
         _dbContext = dbContext;
     }
 
+    private string? ValidateEmailInput(string? email)
+    {
+        if (string.IsNullOrEmpty(email) || email.Contains('\0'))
+        {
+            return "A valid email is required.";
+        }
+
+        var limit = _dbContext.Model.FindEntityType(typeof(ApplicationUser))!
+            .FindProperty(nameof(ApplicationUser.Email))!.GetMaxLength();
+        if (limit is { } max && email.Length > max && email.EnumerateRunes().Take(max + 1).Count() > max)
+        {
+            return $"Email cannot be longer than {max} characters.";
+        }
+
+        // Identity 10.0.16 bounds Unicode normalization by UTF-16 length.
+        // PostgreSQL column limits above count Unicode scalars instead.
+        return email.Length > MaxLookupInputLength ? "A valid email is required." : null;
+    }
+
+    private Task<ApplicationUser?> FindByEmailAsync(string email) =>
+        ValidateEmailInput(email) is null
+            ? _userManager.FindByEmailAsync(email)
+            : Task.FromResult<ApplicationUser?>(null);
+
     public async Task<UserAccountCreationResult> CreateAsync(
         string email,
         string displayName,
         string password)
     {
+        if (ValidateEmailInput(email) is { } errorMessage)
+        {
+            return new UserAccountCreationResult.InvalidEmail(errorMessage);
+        }
+
         var userType = _dbContext.Model.FindEntityType(typeof(ApplicationUser))!;
         (string Property, string? Value)[] accountNames =
         [
-            (nameof(ApplicationUser.Email), email),
             (nameof(ApplicationUser.UserName), email),
             (nameof(ApplicationUser.NormalizedEmail), _userManager.NormalizeEmail(email)),
             (nameof(ApplicationUser.NormalizedUserName), _userManager.NormalizeName(email))
@@ -185,9 +215,7 @@ public sealed class UserAccountService : IUserAccountService
         string password,
         bool rememberMe)
     {
-        var user = await _userManager.FindByEmailAsync(
-            email
-        );
+        var user = await FindByEmailAsync(email);
 
         if (user == null)
         {
@@ -255,9 +283,7 @@ public sealed class UserAccountService : IUserAccountService
     public async Task<UserEmailConfirmationLookupResult> FindForConfirmationAsync(
         string email)
     {
-        var user = await _userManager.FindByEmailAsync(
-            email
-        );
+        var user = await FindByEmailAsync(email);
 
         if (user == null)
         {
@@ -280,9 +306,7 @@ public sealed class UserAccountService : IUserAccountService
     public async Task<UserPasswordResetLookupResult> FindForPasswordResetAsync(
         string email)
     {
-        var user = await _userManager.FindByEmailAsync(
-            email
-        );
+        var user = await FindByEmailAsync(email);
 
         if (user == null)
         {

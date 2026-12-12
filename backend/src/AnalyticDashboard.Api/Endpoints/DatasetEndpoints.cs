@@ -10,7 +10,6 @@ using AnalyticDashboard.Application.Datasets.GetDatasetById;
 using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
 using AnalyticDashboard.Application.Datasets.GetDatasets;
-using AnalyticDashboard.Application.Datasets.GetDatasetsSummary;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
 using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
@@ -147,6 +146,14 @@ public static class DatasetEndpoints
             if (!user.TryGetUserId(out var ownerId))
             {
                 return Results.Unauthorized();
+            }
+
+            if (search?.Contains('\0') == true)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["search"] = ["Search cannot contain a null character."]
+                });
             }
 
             if (!TryParseNamedValue(sort, out DatasetSort datasetSort))
@@ -658,41 +665,6 @@ public static class DatasetEndpoints
         .Produces(
             StatusCodes.Status404NotFound
         );
-
-        datasets.MapGet("/summary", async (
-            GetDatasetsSummaryHandler handler,
-            ClaimsPrincipal user,
-            CancellationToken cancellationToken) =>
-        {
-            if (!user.TryGetUserId(out var ownerId))
-            {
-                return Results.Unauthorized();
-            }
-
-            var query = new GetDatasetsSummaryQuery(
-                ownerId
-            );
-
-            var result = await handler.HandleAsync(
-                query,
-                cancellationToken
-            );
-
-            return result switch
-            {
-                GetDatasetsSummaryResult.Success success =>
-                    Results.Ok(new GetDatasetsSummaryResponse(
-                        success.TotalCount,
-                        success.ReadyCount,
-                        success.TotalRows
-                    )),
-
-                _ => Results.Problem()
-            };
-        })
-        .WithName("GetDatasetsSummary")
-        .Produces<GetDatasetsSummaryResponse>()
-        .Produces(StatusCodes.Status401Unauthorized);
 
         return app;
     }

@@ -184,6 +184,11 @@ public sealed class Widget
             );
         }
 
+        if (title.Contains('\0'))
+        {
+            throw new InvalidEntityNameException(nameof(Widget), "Widget title cannot contain a null character.");
+        }
+
         title = title.Trim();
 
         if (title.EnumerateRunes().Count() > MaxTitleLength)
@@ -207,6 +212,11 @@ public sealed class Widget
             throw new ArgumentException(
                 $"{propertyName} cannot be empty."
             );
+        }
+
+        if (columnName.Contains('\0'))
+        {
+            throw new ArgumentException($"{propertyName} cannot contain a null character.");
         }
 
         columnName = columnName.Trim();

@@ -6,6 +6,18 @@ namespace AnalyticDashboard.UnitTests.Widgets;
 
 public sealed class WidgetTests
 {
+    [Theory]
+    [InlineData("Net\0revenue", "Region", "Total", typeof(InvalidEntityNameException))]
+    [InlineData("Revenue", "Re\0gion", "Total", typeof(ArgumentException))]
+    [InlineData("Revenue", "Region", "Tot\0al", typeof(ArgumentException))]
+    public void ValidateConfiguration_RejectsValuesThatPostgresCannotStore(
+        string title, string group, string measure, Type exceptionType)
+    {
+        Assert.Throws(exceptionType, () => Widget.ValidateConfiguration(
+            Guid.NewGuid(), WidgetType.BarChart, title, group, measure, AggregationType.Sum
+        ));
+    }
+
     [Fact]
     public void Constructor_ShouldRejectEmptyDatasetId()
     {

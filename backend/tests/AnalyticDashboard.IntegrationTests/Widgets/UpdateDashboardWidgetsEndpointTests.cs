@@ -311,16 +311,28 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
         Assert.Equal(before[dashboard.SecondWidgetId].DashboardId, second.DashboardId);
     }
 
-    [Fact]
-    public async Task UpdateDashboardWidgets_ShouldReturnBadRequest_AndPreserveAllWidgets_WhenOneConfigurationIsInvalid()
+    [Theory]
+    [InlineData("long-title")]
+    [InlineData("nul-title")]
+    [InlineData("nul-group")]
+    [InlineData("nul-measure")]
+    public async Task UpdateDashboardWidgets_ShouldReturnBadRequest_AndPreserveAllWidgets_WhenOneConfigurationIsInvalid(
+        string scenario)
     {
         var userId = Guid.NewGuid();
         var dashboard = await SeedDashboardAsync(userId);
         var before = await ReadSnapshotsAsync(dashboard.DashboardId);
 
-        // Nonempty but too long: passes the API's basic checks and fails
-        // the domain validation inside UpdateDashboardWidgetsHandler.
-        var invalidTitle = new string('X', Widget.MaxTitleLength + 1);
+        var update = CreateUpdate(dashboard.SecondWidgetId, dashboard.AlternateDatasetId, "Revenue",
+            new WidgetLayoutRequest(12, 30, 12, 20));
+        var invalidUpdate = scenario switch
+        {
+            "long-title" => update with { Title = new string('X', Widget.MaxTitleLength + 1) },
+            "nul-title" => update with { Title = "Net\0revenue" },
+            "nul-group" => update with { GroupByColumn = "Re\0gion" },
+            "nul-measure" => update with { MeasureColumn = "Tot\0al" },
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
         var requestBody = new UpdateDashboardWidgetsRequest(
             [
                 CreateUpdate(
@@ -329,12 +341,7 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
                     "This change must not be saved",
                     new WidgetLayoutRequest(0, 30, 12, 20)
                 ),
-                CreateUpdate(
-                    dashboard.SecondWidgetId,
-                    dashboard.AlternateDatasetId,
-                    invalidTitle,
-                    new WidgetLayoutRequest(12, 30, 12, 20)
-                )
+                invalidUpdate
             ],
             0
         );

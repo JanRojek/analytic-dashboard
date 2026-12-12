@@ -592,6 +592,7 @@ public sealed class GetDashboardsEndpointTests : IClassFixture<ApiFixture>
     [InlineData("updated=0")]
     [InlineData("sort=Unknown")]
     [InlineData("datasetId=invalid")]
+    [InlineData("search=foo%00bar")]
     public async Task GetDashboards_RejectsInvalidFilters(string filters)
     {
         using var request = CreateGetRequest(Guid.NewGuid(), filters: filters);
