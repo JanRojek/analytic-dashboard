@@ -14,6 +14,11 @@ namespace AnalyticDashboard.Api.Endpoints;
 
 internal static class DashboardThumbnailEndpoints
 {
+    private sealed class ThumbnailReadMetadata;
+
+    internal static bool IsThumbnailRead(HttpContext context) =>
+        context.GetEndpoint()?.Metadata.GetMetadata<ThumbnailReadMetadata>() is not null;
+
     internal static void MapDashboardThumbnailEndpoints(this RouteGroupBuilder dashboards)
     {
         const string route = "/{dashboardId:guid}/thumbnail";
@@ -31,6 +36,7 @@ internal static class DashboardThumbnailEndpoints
 
         dashboards.MapGet(route, ReadAsync)
             .WithName("GetDashboardThumbnail")
+            .WithMetadata(new ThumbnailReadMetadata())
             .Produces(StatusCodes.Status200OK, contentType: ThumbnailImage.ContentType)
             .Produces(StatusCodes.Status304NotModified)
             .ProducesProblem(StatusCodes.Status404NotFound);

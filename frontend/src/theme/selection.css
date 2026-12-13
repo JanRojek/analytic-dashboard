@@ -6,6 +6,11 @@
   color: inherit;
 }
 
+.aperture-select-chevron > svg {
+  inline-size: var(--aperture-control-icon, 14px);
+  block-size: var(--aperture-control-icon, 14px);
+}
+
 .mantine-Select-wrapper:not([data-disabled])
   .aperture-select-chevron:not(:disabled) {
   pointer-events: auto;

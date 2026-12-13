@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 
+using AnalyticDashboard.Api.Contracts.Auth;
 using AnalyticDashboard.Api.Contracts.Dashboards;
 using AnalyticDashboard.Api.Contracts.Widgets;
 using AnalyticDashboard.Application.Common.Persistence;
@@ -14,8 +15,13 @@ using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
+using AnalyticDashboard.Infrastructure.Identity;
 using AnalyticDashboard.Infrastructure.Storage;
 
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +39,97 @@ public sealed class DashboardThumbnailEndpointTests(ApiFixture fixture) : IClass
     {
         Converters = { new JsonStringEnumConverter() }
     };
+
+    [Fact]
+    public async Task CookieAuthenticationAllowsPrivateRevalidationUnlessTheCookieIsRefreshed()
+    {
+        var clock = new TestClock();
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var factory = new CustomWebApplicationFactory(
+            db.Database.GetConnectionString()!, useTestAuthentication: false);
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
+            {
+                options.TimeProvider = clock;
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+            });
+            services.Configure<SecurityStampValidatorOptions>(options => options.TimeProvider = clock);
+        }));
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
+        });
+
+        await using var authScope = host.Services.CreateAsyncScope();
+        var manager = authScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var email = $"thumbnail-{Guid.NewGuid()}@example.com";
+        const string password = "Valid-password!123";
+        var user = new ApplicationUser
+        {
+            Email = email,
+            UserName = email,
+            DisplayName = "Thumbnail owner",
+            EmailConfirmed = true
+        };
+        Assert.True((await manager.CreateAsync(user, password)).Succeeded);
+        var (dashboard, _, _) = await SeedAsync(user.Id);
+        var publication = await PublishAsync(dashboard, 0, null, CreateImage());
+        var path = $"{ThumbnailPath(dashboard)}?publicationId={publication:D}";
+        using var login = await client.PostAsJsonAsync("/auth/login", new LoginUserRequest(email, password, false), Token);
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        using var read = await client.GetAsync(path, Token);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        AssertRevalidatesPrivately(read);
+        Assert.False(read.Headers.Contains("Set-Cookie"));
+        var etag = Assert.IsType<EntityTagHeaderValue>(read.Headers.ETag);
+        client.DefaultRequestHeaders.IfNoneMatch.Add(etag);
+
+        using var cached = await client.GetAsync(path, Token);
+        Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        AssertRevalidatesPrivately(cached);
+        Assert.Equal(etag, cached.Headers.ETag);
+        Assert.False(cached.Headers.Contains("Set-Cookie"));
+
+        clock.Advance(TimeSpan.FromMinutes(6));
+        using var refreshed = await client.GetAsync(path, Token);
+        Assert.Equal(HttpStatusCode.NotModified, refreshed.StatusCode);
+        Assert.True(refreshed.Headers.CacheControl?.NoStore);
+        Assert.True(refreshed.Headers.Contains("Set-Cookie"));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using var me = await client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        Assert.True(me.Headers.Contains("Set-Cookie"));
+        Assert.True(me.Headers.CacheControl?.NoStore);
+
+        Assert.True((await manager.UpdateSecurityStampAsync(user)).Succeeded);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using var revoked = await client.GetAsync(path, Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.True(revoked.Headers.CacheControl?.NoStore);
+        Assert.Null(revoked.Headers.ETag);
+    }
+
+    private static void AssertRevalidatesPrivately(HttpResponseMessage response)
+    {
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.True(response.Headers.CacheControl?.NoCache);
+        Assert.False(response.Headers.CacheControl?.NoStore);
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan duration) => _now += duration;
+    }
 
     [Fact]
     public async Task PublishedImageIsPrivateVersionedAndRemainsCurrentAfterAnIdenticalPutOrRename()
@@ -397,9 +494,9 @@ public sealed class DashboardThumbnailEndpointTests(ApiFixture fixture) : IClass
         new(context, storage, transactions, fixture.Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<DashboardThumbnailStore>.Instance);
 
-    private async Task<(Dashboard, Dataset, Widget)> SeedAsync()
+    private async Task<(Dashboard, Dataset, Widget)> SeedAsync(Guid? ownerId = null)
     {
-        var dashboard = new Dashboard(Guid.NewGuid(), "Sales");
+        var dashboard = new Dashboard(ownerId ?? Guid.NewGuid(), "Sales");
         var dataset = new Dataset(dashboard.OwnerId, "Source");
         var widget = new Widget(
             dashboard.Id, dataset.Id, WidgetType.LineChart, "Trend", "Date", "Revenue",

@@ -35,11 +35,7 @@ export function SelectChevron() {
         }
       }}
     >
-      <ChevronDown
-        size="var(--aperture-control-icon, 14px)"
-        strokeWidth={1.75}
-        aria-hidden="true"
-      />
+      <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
     </UnstyledButton>
   );
 }

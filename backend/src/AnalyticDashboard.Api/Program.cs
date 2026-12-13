@@ -116,10 +116,27 @@ builder.Services
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
+    var validatePrincipal = options.Events.OnValidatePrincipal;
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        await validatePrincipal(context);
+
+        if (DashboardThumbnailEndpoints.IsThumbnailRead(context.HttpContext))
+        {
+            // Stamp validation can request a new cookie on every read. Sliding renewal is evaluated independently.
+            context.ShouldRenew = false;
+        }
+    };
+
     options.Events.OnRedirectToLogin = context =>
     {
         context.Response.StatusCode =
             StatusCodes.Status401Unauthorized;
+
+        if (DashboardThumbnailEndpoints.IsThumbnailRead(context.HttpContext))
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+        }
 
         return Task.CompletedTask;
     };
@@ -128,6 +145,11 @@ builder.Services.ConfigureApplicationCookie(options =>
     {
         context.Response.StatusCode =
             StatusCodes.Status403Forbidden;
+
+        if (DashboardThumbnailEndpoints.IsThumbnailRead(context.HttpContext))
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+        }
 
         return Task.CompletedTask;
     };

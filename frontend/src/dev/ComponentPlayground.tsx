@@ -42,7 +42,10 @@ const buttonVariants = [
   ["destructive", "Destructive"],
 ] as const;
 
-const iconSize = "var(--aperture-control-icon)";
+const iconDimensions = {
+  width: "var(--aperture-control-icon)",
+  height: "var(--aperture-control-icon)",
+};
 
 const fields = [
   [
@@ -59,7 +62,7 @@ const fields = [
         size={size}
         type="search"
         placeholder="Search datasets"
-        leftSection={<Search size={iconSize} strokeWidth={1.75} />}
+        leftSection={<Search style={iconDimensions} strokeWidth={1.75} />}
       />
     ),
   ],
@@ -105,7 +108,7 @@ const fields = [
         }}
         visibilityToggleIcon={({ reveal }) => {
           const Symbol = reveal ? EyeOff : Eye;
-          return <Symbol size={iconSize} strokeWidth={1.75} />;
+          return <Symbol style={iconDimensions} strokeWidth={1.75} />;
         }}
       />
     ),
@@ -165,7 +168,9 @@ function Buttons() {
                 <Button
                   variant={variant}
                   size={size}
-                  leftSection={<Plus size={iconSize} strokeWidth={1.75} />}
+                  leftSection={
+                    <Plus style={iconDimensions} strokeWidth={1.75} />
+                  }
                   onClick={() => setLastAction(name + " · " + label)}
                 >
                   {name}
@@ -186,7 +191,7 @@ function Buttons() {
                     aria-label={"Add resource · " + label}
                     onClick={() => setLastAction("Add resource · " + label)}
                   >
-                    <Plus size={iconSize} strokeWidth={1.75} />
+                    <Plus style={iconDimensions} strokeWidth={1.75} />
                   </ActionIcon>
                 </Tooltip>
                 <Tooltip label="Delete resource">
@@ -196,7 +201,7 @@ function Buttons() {
                     aria-label={"Delete resource · " + label}
                     onClick={() => setLastAction("Delete resource · " + label)}
                   >
-                    <Trash2 size={iconSize} strokeWidth={1.75} />
+                    <Trash2 style={iconDimensions} strokeWidth={1.75} />
                   </ActionIcon>
                 </Tooltip>
               </div>
