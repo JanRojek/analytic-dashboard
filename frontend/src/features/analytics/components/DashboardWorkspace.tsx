@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { notificationsStore } from "@mantine/notifications";
+import { showToast } from "../../../components/feedback/showToast";
 import { Button, Modal } from "@mantine/core";
 import { useNavigate, useOutletContext } from "react-router-dom";
 
@@ -11,6 +20,7 @@ import {
 } from "../editor/editorState";
 import {
   createEditorSnapshot,
+  matchesSavedWidgets,
   toDashboardWidgetUpdates,
 } from "../editor/editorSnapshot";
 import { useEditorHistory } from "../editor/useEditorHistory";
@@ -19,8 +29,9 @@ import {
   type DashboardAutosaveStatus,
 } from "../editor/useDashboardAutosave";
 import {
-  clearEditorSnapshotDraft,
-  readEditorSnapshotDraft,
+  skipSnapshotRecoveryState,
+  snapshotDraftKey,
+  type SnapshotDraft,
 } from "../editor/editorSnapshotDraft";
 
 import { EmptyState, ErrorState } from "../../../components/Feedback";
@@ -46,11 +57,10 @@ import {
   type EditorDocument,
 } from "../../../mocks/editor";
 import { useSession } from "../../../session/SessionContext";
-import type { RegisterNavigationGuard } from "../../../layout/AppLayout";
+import type { RegisterNavigationGuard } from "../../../layout/navigationGuard";
 import { useDatasetProfile } from "../../data/hooks";
 import { chartTypes } from "../chartConfig";
 import { useDashboardThumbnailCapture } from "../thumbnails/useDashboardThumbnailCapture";
-import { matchesSavedWidgets } from "../thumbnails/thumbnailSource";
 import { orderedWidgets } from "../dashboardUtils";
 import {
   createDraftWidget,
@@ -70,6 +80,7 @@ type DashboardWorkspaceProps = {
   sourceWidgets: Widget[];
   snapshotReady: boolean;
   editing: boolean;
+  recoveredDraft?: SnapshotDraft | null;
 };
 
 const AUTOSAVE_MESSAGES: Record<DashboardAutosaveStatus, string> = {
@@ -77,8 +88,8 @@ const AUTOSAVE_MESSAGES: Record<DashboardAutosaveStatus, string> = {
   pending: "Waiting to save…",
   saving: "Saving changes…",
   invalid: "Complete chart configuration to save",
-  error: "Autosave failed — changes kept locally",
-  conflict: "Save conflict — changes kept locally",
+  error: "Autosave failed",
+  conflict: "Save conflict",
 };
 
 export function DashboardWorkspace({
@@ -86,6 +97,7 @@ export function DashboardWorkspace({
   sourceWidgets,
   snapshotReady,
   editing,
+  recoveredDraft = null,
 }: DashboardWorkspaceProps) {
   const { adapter, mode, session, cacheScope } = useSession();
   const queryClient = useQueryClient();
@@ -94,7 +106,7 @@ export function DashboardWorkspace({
     useOutletContext<RegisterNavigationGuard | null>();
   const scope = editorScope(mode, session?.user.id || "");
   const draftKey = `aperture:widget-drafts:${scope}:${dashboard.id}`;
-  const snapshotDraftKey = `${scope}:editor:${dashboard.id}:snapshot-draft`;
+  const recoveryKey = snapshotDraftKey(scope, dashboard.id);
 
   const [initial] = useState(() => {
     const stored = readEditor(scope, dashboard.id, editing);
@@ -122,11 +134,6 @@ export function DashboardWorkspace({
   });
 
   const [document, setDocument] = useState(initial.document);
-  const [recoveredDraft] = useState(() =>
-    mode === "api" && editing
-      ? readEditorSnapshotDraft(snapshotDraftKey)
-      : null,
-  );
   const [initialSnapshot] = useState(
     () =>
       recoveredDraft?.snapshot ??
@@ -158,11 +165,10 @@ export function DashboardWorkspace({
     enabled: mode === "api" && editing,
     suspend: editingInspectorField,
     dashboardId: dashboard.id,
-    draftKey: snapshotDraftKey,
+    draftKey: recoveryKey,
     snapshot: editor.snapshot,
-    baseRevision: recoveredDraft?.baseRevision ?? dashboard.revision,
+    recoveredDraft,
     serverRevision: dashboard.revision,
-    hasRecoveredDraft: Boolean(recoveredDraft),
   });
 
   const widgets =
@@ -178,7 +184,7 @@ export function DashboardWorkspace({
     [editor.snapshot.widgets, sourceWidgets],
   );
 
-  useDashboardThumbnailCapture({
+  const captureOnExit = useDashboardThumbnailCapture({
     enabled:
       snapshotReady &&
       !showTable &&
@@ -258,30 +264,72 @@ export function DashboardWorkspace({
   const hasUnsavedChanges =
     mode === "api" ? autosave.status !== "saved" : dirty;
 
+  const { flush, canFlush } = autosave;
   const confirmLeave = useCallback(
-    () =>
-      !hasUnsavedChanges ||
-      window.confirm(
-        "Some changes are not saved yet. Your local draft will remain in this browser, but Preview may show the last saved version. Leave the editor?",
-      ),
-    [hasUnsavedChanges],
+    (path?: string, canCancel = true) => {
+      const internal = editing && mode === "api" && !!path;
+      if (
+        canCancel &&
+        hasUnsavedChanges &&
+        (!internal || !canFlush()) &&
+        !window.confirm(
+          mode === "api" && !autosave.recoverable
+            ? "Some changes were not saved or kept in a local draft. Leave the editor and lose these changes?"
+            : "Some changes may not be saved. Check your local draft when you return. Leave the editor?",
+        )
+      )
+        return false;
+      if (internal) {
+        const saved = flush();
+        if (
+          snapshotReady &&
+          !draftWidgets.length &&
+          !showTable &&
+          !deleteOpen &&
+          canFlush()
+        )
+          captureOnExit(
+            editor.snapshot.widgets,
+            saved,
+            editorShowsSavedWidgets && autosave.status === "saved",
+          );
+      }
+      return true;
+    },
+    [
+      editing,
+      mode,
+      hasUnsavedChanges,
+      canFlush,
+      flush,
+      snapshotReady,
+      draftWidgets.length,
+      showTable,
+      deleteOpen,
+      captureOnExit,
+      editor.snapshot,
+      editorShowsSavedWidgets,
+      autosave.status,
+      autosave.recoverable,
+    ],
   );
 
-  useEffect(() => {
-    if (!hasUnsavedChanges || !editing) return;
-
-    const unregister = registerNavigationGuard?.(confirmLeave);
-
-    const guard = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-
+  const leaveGuard = useRef(confirmLeave);
+  useLayoutEffect(() => {
+    leaveGuard.current = confirmLeave;
+  }, [confirmLeave]);
+  useLayoutEffect(() => {
+    if (!editing) return;
+    return registerNavigationGuard?.((path, canCancel) =>
+      leaveGuard.current(path, canCancel),
+    );
+  }, [editing, registerNavigationGuard]);
+  useLayoutEffect(() => {
+    if (!editing || !hasUnsavedChanges) return;
+    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", guard);
-    return () => {
-      window.removeEventListener("beforeunload", guard);
-      unregister?.();
-    };
-  }, [hasUnsavedChanges, editing, registerNavigationGuard, confirmLeave]);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [editing, hasUnsavedChanges]);
 
   useEffect(() => {
     if (!editing) return;
@@ -289,7 +337,11 @@ export function DashboardWorkspace({
     try {
       localStorage.setItem(draftKey, JSON.stringify(draftWidgets));
     } catch {
-      setSaveError("Your browser could not save chart drafts.");
+      showToast(notificationsStore, {
+        id: "chart-draft-storage",
+        tone: "error",
+        title: "Your browser could not save chart drafts.",
+      });
     }
   }, [draftKey, draftWidgets, editing]);
 
@@ -389,23 +441,25 @@ export function DashboardWorkspace({
 
   function reloadServerVersion() {
     const confirmed = window.confirm(
-      "Load the latest server version? This will discard unsaved edits to configured charts in this browser. Unconfigured chart drafts will remain.",
+      "Load the latest server version and discard the unsaved chart edits from this editor? Drafts from other editors and unconfigured charts will be kept.",
     );
 
     if (!confirmed) return;
 
     try {
-      clearEditorSnapshotDraft(snapshotDraftKey);
+      autosave.discard();
+      window.history.replaceState(
+        { ...window.history.state, [skipSnapshotRecoveryState]: recoveryKey },
+        "",
+      );
       window.location.reload();
     } catch {
-      setSaveError(
-        "Could not clear the local recovery draft. No changes were discarded.",
-      );
+      setSaveError("Could not clear the local draft and reload the dashboard.");
     }
   }
 
   function leave(path: string) {
-    if (confirmLeave()) navigate(path);
+    if (confirmLeave(path)) navigate(path);
   }
 
   const selectChart = useCallback((id: string) => {

@@ -281,7 +281,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
         )
       ).items;
     },
-    listDashboards(params) {
+    listDashboards(params, signal) {
       const { page, pageSize, search, content, datasetIds, updated, sort } =
         normalizeDashboardListParams(params);
       const query = new URLSearchParams({
@@ -293,7 +293,9 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       for (const id of datasetIds) query.append("datasetId", id);
       for (const range of updated) query.append("updated", range);
       if (sort !== "LastUpdated") query.set("sort", sort);
-      return send<PagedResult<DashboardListItem>>(`/dashboards?${query}`);
+      return send<PagedResult<DashboardListItem>>(`/dashboards?${query}`, {
+        signal,
+      });
     },
     getDashboard: (dashboardId) =>
       send<DashboardDetails>(dashboardPath(dashboardId)),

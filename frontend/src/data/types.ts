@@ -250,6 +250,7 @@ export interface DataAdapter {
   query(datasetId: string, config: QueryConfig): Promise<QueryItem[]>;
   listDashboards(
     params?: DashboardListParams,
+    signal?: AbortSignal,
   ): Promise<PagedResult<DashboardListItem>>;
   getDashboard(dashboardId: string): Promise<DashboardDetails>;
   getDashboardEditorState(

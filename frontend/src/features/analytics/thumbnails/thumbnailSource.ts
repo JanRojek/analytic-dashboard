@@ -2,43 +2,43 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { queryKeys } from "../../../data/queryKeys";
 import type { QueryItem, Widget } from "../../../data/types";
+import { canonicalWidget, trimWidgetText } from "../editor/editorSnapshot";
 
 const widgetSelector = ".canvas-chart.react-grid-item[data-layout-id]";
 
 export const renderedChartResults = new WeakMap<HTMLElement, QueryItem[]>();
 
 export function widgetChartKey(scope: string, widget: Widget) {
-  return queryKeys.analytics.chartData(scope, widget.datasetId ?? undefined, {
-    groupByColumn: widget.groupByColumn,
-    measureColumn: widget.measureColumn,
-    aggregation: widget.aggregation,
+  const { datasetId, groupByColumn, measureColumn, aggregation } =
+    canonicalWidget(widget);
+  return queryKeys.analytics.chartData(scope, datasetId ?? undefined, {
+    groupByColumn,
+    measureColumn,
+    aggregation,
   });
 }
 
-export function matchesSavedWidgets(visible: Widget[], saved: Widget[]) {
-  if (visible === saved) return true;
-  if (visible.length !== saved.length) return false;
-
-  const byId = new Map(saved.map((widget) => [widget.id, widget]));
-  return visible.every((widget) => {
-    const other = byId.get(widget.id);
-    return (
-      other &&
-      widget.datasetId === other.datasetId &&
-      widget.title === other.title &&
-      widget.type === other.type &&
-      widget.groupByColumn === other.groupByColumn &&
-      widget.measureColumn === other.measureColumn &&
-      widget.aggregation === other.aggregation &&
-      widget.layout.x === other.layout.x &&
-      widget.layout.y === other.layout.y &&
-      widget.layout.width === other.layout.width &&
-      widget.layout.height === other.layout.height
-    );
-  });
+function showsSavedTitle(node: HTMLElement, title: string) {
+  const heading = node.querySelector("h2");
+  if (!heading) return false;
+  const text = heading.textContent ?? "";
+  const expected = trimWidgetText(title);
+  if (text === expected) return true;
+  // Only ignore edge characters CSS actually collapses in this heading.
+  return (
+    text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "") === expected &&
+    ["normal", "nowrap"].includes(getComputedStyle(heading).whiteSpace)
+  );
 }
 
-export function readThumbnailGeometry(root: HTMLElement, widgets: Widget[]) {
+export function readThumbnailGeometry(
+  root: HTMLElement,
+  widgets: Widget[],
+  targetBounds?: (
+    widget: Widget,
+    width: number,
+  ) => { left: number; top: number; width: number; height: number },
+) {
   const box = root.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return null;
 
@@ -53,9 +53,11 @@ export function readThumbnailGeometry(root: HTMLElement, widgets: Widget[]) {
     if (!widget) return null;
     byId.delete(widget.id);
 
-    const bounds = node.getBoundingClientRect();
-    const x = bounds.left - box.left;
-    const y = bounds.top - box.top;
+    const bounds = targetBounds
+      ? targetBounds(widget, box.width)
+      : node.getBoundingClientRect();
+    const x = targetBounds ? bounds.left : bounds.left - box.left;
+    const y = targetBounds ? bounds.top : bounds.top - box.top;
     if (
       x + bounds.width <= 0 ||
       y + bounds.height <= 0 ||
@@ -67,7 +69,8 @@ export function readThumbnailGeometry(root: HTMLElement, widgets: Widget[]) {
     if (
       bounds.width <= 0 ||
       bounds.height <= 0 ||
-      node.querySelector("[data-chart-unmeasured]")
+      node.querySelector("[data-chart-unmeasured]") ||
+      !showsSavedTitle(node, widget.title)
     )
       return null;
 

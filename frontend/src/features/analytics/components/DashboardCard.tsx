@@ -9,7 +9,7 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useHref, useLinkClickHandler } from "react-router-dom";
 
 import { ResourceName } from "../../../components/library/ResourceName";
 import type { DashboardListItem } from "../../../data/types";
@@ -33,6 +33,9 @@ export function DashboardCard({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const path = `/dashboards/${encodeURIComponent(dashboard.id)}`;
+  const view = `${path}/view`;
+  const href = useHref(view);
+  const open = useLinkClickHandler(view);
   const content = (
     <>
       <DashboardThumbnail
@@ -64,19 +67,18 @@ export function DashboardCard({
 
   return (
     <article className="dashboard-card" aria-disabled={disabled || undefined}>
-      {disabled ? (
-        <div className="dashboard-card-link">{content}</div>
-      ) : (
-        <Link
-          to={`${path}/view`}
-          className="dashboard-card-link"
-          aria-label={`Open ${dashboard.name}`}
-        >
-          {content}
-        </Link>
-      )}
+      {/* Keep the thumbnail mounted while showing previous search results. */}
+      <a
+        href={disabled ? undefined : href}
+        onClick={disabled ? undefined : open}
+        className="dashboard-card-link"
+        aria-label={`Open ${dashboard.name}`}
+        aria-disabled={disabled || undefined}
+      >
+        {content}
+      </a>
       <div className="dashboard-card-actions">
-        <Menu position="bottom-end" disabled={disabled}>
+        <Menu key={String(disabled)} position="bottom-end" disabled={disabled}>
           <Menu.Target>
             <ActionIcon
               ref={trigger}

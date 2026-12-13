@@ -1,4 +1,8 @@
 import {
+  NavigationContext,
+  useNavigationGuard,
+} from "./layout/navigationGuard";
+import {
   Component,
   lazy,
   Suspense,
@@ -211,6 +215,7 @@ const DashboardThumbnailLab = import.meta.env.DEV
   : null;
 
 export default function App() {
+  const navigation = useNavigationGuard();
   const { pathname } = useLocation();
 
   if (
@@ -233,7 +238,9 @@ export default function App() {
 
   return (
     <SessionProvider>
-      <ApplicationRoutes />
+      <NavigationContext.Provider value={navigation}>
+        <ApplicationRoutes />
+      </NavigationContext.Provider>
     </SessionProvider>
   );
 }

@@ -16,8 +16,49 @@ const width = 960;
 const height = 540;
 const maxBytes = 512 * 1024;
 const quality = 0.8;
+const maxQueuedCharacters = 1_000_000;
 
 type Geometry = NonNullable<ReturnType<typeof readThumbnailGeometry>>;
+
+async function encodeInWorker(canvas: HTMLCanvasElement, signal: AbortSignal) {
+  if (
+    typeof Worker === "undefined" ||
+    typeof OffscreenCanvas === "undefined" ||
+    typeof ImageBitmapRenderingContext === "undefined"
+  )
+    return null;
+
+  // Keep the original canvas available for browsers without worker WebP
+  // support. Avoid the synchronous readback at the start of canvas.toBlob.
+  const bitmap = await createImageBitmap(canvas);
+  try {
+    signal.throwIfAborted();
+    const encoder = new Worker(
+      new URL("./encodeThumbnail.worker.ts", import.meta.url),
+      {
+        type: "module",
+      },
+    );
+    let abort: (() => void) | undefined;
+    try {
+      return await new Promise<Blob | null>((resolve) => {
+        abort = () => resolve(null);
+        encoder.onerror = encoder.onmessageerror = abort;
+        encoder.onmessage = ({ data }) =>
+          resolve(
+            data instanceof Blob && data.type === "image/webp" ? data : null,
+          );
+        encoder.postMessage({ bitmap, quality }, [bitmap]);
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    } finally {
+      if (abort) signal.removeEventListener("abort", abort);
+      encoder.terminate();
+    }
+  } finally {
+    bitmap.close();
+  }
+}
 
 function clippedKpiRows(widget: HTMLElement) {
   const groups = widget.querySelector(".chart-group-kpis dl");
@@ -48,6 +89,7 @@ export async function captureDashboardThumbnail(
   freezeSource?: () => void,
 ) {
   const started = performance.now();
+  const capturedWidgets = geometry.tiles.length;
   let budget = 12;
   let sliceStarted = started;
   let longest: { name: string; ms: number } | undefined;
@@ -125,15 +167,21 @@ export async function captureDashboardThumbnail(
   }
 
   async function waitFor<T>(name: string, work: () => Promise<T>) {
-    const result = await measure(name, work);
+    const start = performance.now();
+    const pending = work();
+    const syncMs = performance.now() - start;
+    // Even when startup exceeded the budget, keep the capture lock until
+    // the already started operation settles.
+    const result = await pending;
+    record(name, syncMs);
     requireSource();
     sliceStarted = performance.now();
     return result;
   }
 
+  const canvas = document.createElement("canvas");
   try {
     requireSource();
-    const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
@@ -142,6 +190,36 @@ export async function captureDashboardThumbnail(
     const scale = width / geometry.width;
     context.fillStyle = geometry.background;
     context.fillRect(0, 0, width, height);
+
+    // An editor can unmount as soon as the last tile is serialized. Defer
+    // decoding and drawing in paint order, bounding the retained XML.
+    const queued: { xml: string; rect: [number, number, number, number] }[] =
+      [];
+    let queuedCharacters = 0;
+    const flushTiles = async () => {
+      for (const { xml, rect } of queued) {
+        await yieldSlice();
+        const image = new Image();
+        const clearImage = () => image.removeAttribute("src");
+        signal.addEventListener("abort", clearImage, { once: true });
+        try {
+          image.src = measure(
+            "SVG data URL",
+            () => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml),
+          );
+          await waitFor("SVG decode start", () => image.decode());
+          await yieldSlice();
+          measure("tile rasterization", () =>
+            context.drawImage(image, ...rect),
+          );
+        } finally {
+          signal.removeEventListener("abort", clearImage);
+          clearImage();
+        }
+      }
+      queued.length = 0;
+      queuedCharacters = 0;
+    };
 
     for (const [index, tile] of geometry.tiles.entries()) {
       await yieldSlice();
@@ -234,41 +312,36 @@ export async function captureDashboardThumbnail(
       });
       const xml = await serializeTile(svg);
       if (index === geometry.tiles.length - 1) freezeSource?.();
-      await yieldSlice();
-
-      const image = new Image();
-      const clearImage = () => image.removeAttribute("src");
-      signal.addEventListener("abort", clearImage, { once: true });
-      try {
-        image.src = measure(
-          "SVG data URL",
-          () => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml),
-        );
-        await waitFor("SVG decode start", () => image.decode());
-        await yieldSlice();
-        measure("tile rasterization", () =>
-          context.drawImage(
-            image,
-            (tile.x - offset) * scale,
-            (tile.y - offset) * scale,
-            bounds.width * scale,
-            bounds.height * scale,
-          ),
-        );
-      } finally {
-        signal.removeEventListener("abort", clearImage);
-        clearImage();
-      }
+      if (queuedCharacters + xml.length > maxQueuedCharacters)
+        await flushTiles();
+      queued.push({
+        xml,
+        rect: [
+          (tile.x - offset) * scale,
+          (tile.y - offset) * scale,
+          bounds.width * scale,
+          bounds.height * scale,
+        ],
+      });
+      queuedCharacters += xml.length;
+      if (!freezeSource || xml.length >= maxQueuedCharacters)
+        await flushTiles();
     }
+    await flushTiles();
 
     await yieldSlice();
-    const blob = await waitFor(
-      "WebP encode start",
-      () =>
-        new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, "image/webp", quality),
-        ),
+    const encoded = await waitFor("WebP snapshot", () =>
+      encodeInWorker(canvas, signal).catch(() => null),
     );
+    const blob =
+      encoded ??
+      (await waitFor(
+        "WebP encode start",
+        () =>
+          new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/webp", quality),
+          ),
+      ));
     if (
       !blob ||
       blob.type !== "image/webp" ||
@@ -277,10 +350,12 @@ export async function captureDashboardThumbnail(
     )
       throw new Error("The generated thumbnail is not a suitable WebP image.");
 
-    const bitmap = await measure("WebP decode start", () =>
-      createImageBitmap(blob),
-    );
+    const decodeStarted = performance.now();
+    const decoding = createImageBitmap(blob);
+    const decodeMs = performance.now() - decodeStarted;
+    const bitmap = await decoding;
     try {
+      record("WebP decode start", decodeMs);
       requireSource();
       if (bitmap.width !== width || bitmap.height !== height)
         throw new Error("The generated thumbnail has unexpected dimensions.");
@@ -290,6 +365,7 @@ export async function captureDashboardThumbnail(
 
     return blob;
   } finally {
+    canvas.width = 0;
     performance.measure("dashboard-thumbnail:capture", {
       start: started,
       detail: {
@@ -297,7 +373,7 @@ export async function captureDashboardThumbnail(
         slices,
         maxSliceMs,
         overBudget,
-        capturedWidgets: geometry.tiles.length,
+        capturedWidgets,
       },
     });
     performance.clearMeasures("dashboard-thumbnail:capture");

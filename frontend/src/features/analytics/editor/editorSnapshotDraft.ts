@@ -1,9 +1,19 @@
 import type { EditorSnapshot } from "./editorState";
 
-interface StoredSnapshotDraft {
-  version: 1;
+export interface SnapshotDraft {
+  key: string;
   baseRevision: number;
   snapshot: EditorSnapshot;
+  updatedAt?: number;
+}
+
+const historyPrefix = ":history:";
+const resolvedSuffix = ":resolved";
+
+export const skipSnapshotRecoveryState = "apertureSkipSnapshotRecovery";
+
+export function snapshotDraftKey(scope: string, dashboardId: string) {
+  return `${scope}:editor:${dashboardId}:snapshot-draft`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -37,9 +47,7 @@ function isWidget(value: unknown): boolean {
   );
 }
 
-export function readEditorSnapshotDraft(
-  key: string,
-): Omit<StoredSnapshotDraft, "version"> | null {
+function readSnapshotDraft(key: string, legacy: boolean): SnapshotDraft | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
@@ -47,7 +55,9 @@ export function readEditorSnapshotDraft(
     const value: unknown = JSON.parse(raw);
     if (
       !isRecord(value) ||
-      value.version !== 1 ||
+      (legacy
+        ? value.version !== 1
+        : value.version !== 2 || typeof value.recordId !== "string") ||
       !Number.isSafeInteger(value.baseRevision) ||
       (value.baseRevision as number) < 0 ||
       !isRecord(value.snapshot) ||
@@ -62,27 +72,85 @@ export function readEditorSnapshotDraft(
     if (new Set(ids).size !== ids.length) return null;
 
     return {
+      key,
       baseRevision: value.baseRevision as number,
       snapshot,
+      updatedAt:
+        typeof value.updatedAt === "number" ? value.updatedAt : undefined,
     };
   } catch {
     return null;
   }
 }
 
-export function persistEditorSnapshotDraft(
-  key: string,
-  snapshot: EditorSnapshot,
-  baseRevision: number,
-): void {
-  const record: StoredSnapshotDraft = {
-    version: 1,
-    baseRevision,
-    snapshot,
-  };
-  localStorage.setItem(key, JSON.stringify(record));
+export function readSnapshotDrafts(key: string) {
+  const keys = [key];
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const candidate = localStorage.key(index);
+      if (
+        candidate?.startsWith(key + historyPrefix) &&
+        !candidate.endsWith(resolvedSuffix)
+      )
+        keys.push(candidate);
+    }
+    return keys.flatMap((candidate) => {
+      const draft = readSnapshotDraft(candidate, candidate === key);
+      return draft ? [draft] : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
-export function clearEditorSnapshotDraft(key: string): void {
-  localStorage.removeItem(key);
+// Earlier builds wrote the same marker for a confirmed PUT and a discarded
+// copy. The marker alone does not prove that the source edits were saved.
+export function removeObsoleteDraftMarkers(key: string) {
+  try {
+    const markers = [key + resolvedSuffix];
+    for (let index = 0; index < localStorage.length; index++) {
+      const candidate = localStorage.key(index);
+      if (
+        candidate?.startsWith(key + historyPrefix) &&
+        candidate.endsWith(resolvedSuffix)
+      )
+        markers.push(candidate);
+    }
+    for (const marker of markers) localStorage.removeItem(marker);
+  } catch {
+    // Recovery must still work when the browser prevents marker cleanup.
+  }
+}
+
+export function openSnapshotDraft(key: string) {
+  const ownKey = `${key}${historyPrefix}${crypto.randomUUID()}`;
+  let ownDraft: Pick<SnapshotDraft, "snapshot" | "baseRevision"> | undefined;
+
+  return {
+    save(snapshot: EditorSnapshot, baseRevision: number) {
+      if (
+        ownDraft?.snapshot === snapshot &&
+        ownDraft.baseRevision === baseRevision &&
+        localStorage.getItem(ownKey) !== null
+      )
+        return;
+
+      localStorage.setItem(
+        ownKey,
+        JSON.stringify({
+          version: 2,
+          recordId: crypto.randomUUID(),
+          snapshot,
+          baseRevision,
+          updatedAt: Date.now(),
+        }),
+      );
+      ownDraft = { snapshot, baseRevision };
+    },
+    clearOwn() {
+      if (!ownDraft) return;
+      localStorage.removeItem(ownKey);
+      ownDraft = undefined;
+    },
+  };
 }

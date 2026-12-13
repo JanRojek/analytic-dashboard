@@ -1,15 +1,15 @@
 import {
   Suspense,
+  useContext,
   useEffect,
-  useRef,
   useState,
-  useCallback,
   type ReactNode,
 } from "react";
 import { Alert, MantineThemeProvider } from "@mantine/core";
 import { notifications, notificationsStore } from "@mantine/notifications";
 import { NavLink, Outlet } from "react-router-dom";
 
+import { focusMainContent, NavigationContext } from "./navigationGuard";
 import { Brand } from "../components/Brand";
 import { LoadingState } from "../components/Feedback";
 import { WorkspaceNotifications } from "../components/feedback/WorkspaceNotifications";
@@ -23,8 +23,6 @@ const sections = [
   { path: "/dashboards", label: "Dashboards" },
 ];
 
-export type RegisterNavigationGuard = (guard: () => boolean) => () => void;
-
 export default function AppLayout({
   children,
   showAccount = true,
@@ -32,43 +30,47 @@ export default function AppLayout({
   children?: ReactNode;
   showAccount?: boolean;
 }) {
-  const navigationGuard = useRef<(() => boolean) | null>(null);
-  const registerNavigationGuard = useCallback<RegisterNavigationGuard>(
-    (guard) => {
-      navigationGuard.current = guard;
-      return () => {
-        if (navigationGuard.current === guard) navigationGuard.current = null;
-      };
-    },
-    [],
-  );
+  const navigation = useContext(NavigationContext);
   useEffect(() => () => notifications.clean(notificationsStore), []);
   const [signOutError, setSignOutError] = useState("");
-  const canLeave = () => navigationGuard.current?.() !== false;
+  const canLeave = navigation?.canLeave ?? (() => true);
 
   return (
     <MantineThemeProvider theme={workspaceControlsTheme}>
-      <div className="app-shell">
-        <a className="skip-link" href="#main-content">
+      <div
+        className="app-shell"
+        onClickCapture={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey ||
+            !(event.target instanceof Element)
+          )
+            return;
+          const link = event.target.closest<HTMLAnchorElement>("a[href]");
+          if (
+            !link ||
+            link.target ||
+            link.hasAttribute("download") ||
+            link.origin !== location.origin ||
+            link.pathname === location.pathname
+          )
+            return;
+          if (!canLeave(link.pathname)) event.preventDefault();
+        }}
+      >
+        <a
+          className="skip-link"
+          href="#main-content"
+          onClick={focusMainContent}
+        >
           Skip to content
         </a>
 
-        <header
-          className="workspace-topbar"
-          onClickCapture={(event) => {
-            if (
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey ||
-              !(event.target instanceof Element) ||
-              !event.target.closest("a[href]")
-            )
-              return;
-
-            if (!canLeave()) event.preventDefault();
-          }}
-        >
+        <header className="workspace-topbar">
           <Brand />
 
           <nav className="workspace-topbar-nav" aria-label="Main navigation">
@@ -99,7 +101,7 @@ export default function AppLayout({
             </Alert>
           )}
           <Suspense fallback={<LoadingState label="Opening your workspace…" />}>
-            {children ?? <Outlet context={registerNavigationGuard} />}
+            {children ?? <Outlet context={navigation?.register} />}
           </Suspense>
         </main>
         <WorkspaceNotifications store={notificationsStore} />

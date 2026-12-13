@@ -96,7 +96,11 @@ export function DashboardCanvas({
   geometry,
   onGeometryCommit,
 }: DashboardCanvasProps) {
-  const { containerRef, width, mounted } = useContainerWidth();
+  // Avoid animating from the default 1280px grid on entry. A quick exit
+  // would otherwise copy charts measured for an intermediate width.
+  const { containerRef, width, mounted } = useContainerWidth({
+    measureBeforeMount: editing,
+  });
   const [isResizing, setIsResizing] = useState(false);
   const [gridRevision, setGridRevision] = useState(0);
   const activeWidgetId = useRef<string | undefined>(undefined);

@@ -1,4 +1,4 @@
-﻿import { startTransition, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, TextInput } from "@mantine/core";
 
 import { Icon } from "../../../components/Icon";
@@ -45,9 +45,8 @@ export function ConfiguredChartInspector({
     const groupId = titleGroup.current ?? crypto.randomUUID();
     titleGroup.current = groupId;
 
-    startTransition(() => {
-      onChange({ title: nextTitle }, groupId);
-    });
+    // Back can be the next event. Commit this edit to history with the input.
+    onChange({ title: nextTitle }, groupId);
   }
 
   function finishTitleEditing() {

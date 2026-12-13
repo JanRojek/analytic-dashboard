@@ -3,6 +3,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { ApiError } from "../../data/api";
 import { useSession } from "../../session/SessionContext";
@@ -28,7 +29,7 @@ export function useDashboards(
       filters.pageSize,
       filters,
     ),
-    queryFn: () => adapter.listDashboards(filters),
+    queryFn: ({ signal }) => adapter.listDashboards(filters, signal),
     enabled,
     placeholderData: keepPreviousPage
       ? (data, previousQuery) =>
@@ -164,12 +165,29 @@ export function useDeleteDashboard() {
   });
 }
 
+export function invalidateWidgetDependencies(
+  client: QueryClient,
+  scope: string,
+  id: string,
+) {
+  for (const queryKey of [
+    queryKeys.datasets.usageList(scope),
+    queryKeys.dashboards.list(scope),
+    queryKeys.dashboards.detail(scope, id),
+    queryKeys.dashboards.widgets(scope, id),
+  ]) {
+    void client.invalidateQueries({ queryKey });
+  }
+}
+
 export function useUpdateDashboardWidgets(dashboardId: string) {
   const { adapter, cacheScope } = useSession();
-  const queryClient = useQueryClient();
 
   return useMutation({
     mutationKey: queryKeys.dashboards.writeWidgets(cacheScope, dashboardId),
+    // A paused write must never resume under another editing session.
+    networkMode: "always",
+    retry: false,
     mutationFn: ({
       updates,
       expectedRevision,
@@ -178,22 +196,6 @@ export function useUpdateDashboardWidgets(dashboardId: string) {
       expectedRevision: number;
     }) =>
       adapter.updateDashboardWidgets(dashboardId, updates, expectedRevision),
-
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.datasets.usageList(cacheScope),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.list(cacheScope),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.detail(cacheScope, dashboardId),
-      });
-
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.dashboards.widgets(cacheScope, dashboardId),
-      });
-    },
   });
 }
 

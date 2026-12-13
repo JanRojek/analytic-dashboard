@@ -34,6 +34,7 @@ let useDeleteDashboard;
 let useDuplicateDashboard;
 let useRenameDashboard;
 let DashboardsPage;
+let DashboardCard;
 let DashboardThumbnail;
 let ApiError;
 let AppLayout;
@@ -66,6 +67,9 @@ before(async () => {
   ));
   ({ DashboardThumbnail } = await vite.ssrLoadModule(
     "/src/features/analytics/components/DashboardThumbnail.tsx",
+  ));
+  ({ DashboardCard } = await vite.ssrLoadModule(
+    "/src/features/analytics/components/DashboardCard.tsx",
   ));
   ({ ApiError } = await vite.ssrLoadModule("/src/data/api.ts"));
   ({ default: AppLayout } = await vite.ssrLoadModule(
@@ -670,8 +674,8 @@ test("dashboard library uses server-side URL criteria and needs only the list qu
       path: "/dashboards",
       url: "/dashboards?page=2&pageSize=25&search=Sales&content=ContainsWidgets&updated=Last7Days&sort=MostWidgets",
       adapter: {
-        listDashboards: async (params) => {
-          calls.push(params);
+        listDashboards: async (params, signal) => {
+          calls.push({ params, signal });
           return page;
         },
       },
@@ -692,6 +696,7 @@ test("dashboard library uses server-side URL criteria and needs only the list qu
       thumbnailObservers.map((entry) => entry.queryKey),
       [
         queryKeys.dashboards.editorState(cacheScope, "board"),
+        queryKeys.dashboards.writeWidgets(cacheScope, "board"),
         queryKeys.dashboards.thumbnailWork(cacheScope, "board"),
       ],
     );
@@ -707,9 +712,10 @@ test("dashboard library uses server-side URL criteria and needs only the list qu
       }),
       undefined,
     );
-    await query.options.queryFn();
+    const signal = new AbortController().signal;
+    await query.options.queryFn({ signal });
     assert.deepEqual(calls, [
-      { page: 2, pageSize: 25, datasetIds: [], ...filters },
+      { params: { page: 2, pageSize: 25, datasetIds: [], ...filters }, signal },
     ]);
   } finally {
     client.clear();
@@ -1012,6 +1018,38 @@ test("demo deletion detaches widgets and increments dashboard revisions", async 
   }
 });
 
+test("previous results keep the thumbnail under the same anchor without an actionable URL", () => {
+  const client = queryClient();
+  try {
+    const dashboard = {
+      id: "board",
+      name: "Revenue",
+      visualRevision: 7,
+      widgetCount: 1,
+      thumbnailPublicationId: "pub",
+    };
+    const card = (disabled) =>
+      render(
+        h(DashboardCard, { dashboard, disabled, onAction: assert.fail }),
+        client,
+      );
+    const active = card(false);
+    const previous = card(true);
+    for (const html of [active, previous]) {
+      assert.match(
+        html,
+        /<a [^>]*class="dashboard-card-link"[^>]*><div class="dashboard-thumbnail"/,
+      );
+    }
+    assert.match(active, /<a [^>]*href="\/dashboards\/board\/view"/);
+    assert.doesNotMatch(previous, /<a [^>]*href=/);
+    assert.match(previous, /<a [^>]*aria-disabled="true"/);
+    assert.match(previous, /<button [^>]*disabled/);
+  } finally {
+    client.clear();
+  }
+});
+
 test("dashboard thumbnails show the right placeholder without issuing requests", () => {
   const client = queryClient();
   try {
@@ -1048,7 +1086,31 @@ test("dashboard thumbnails show the right placeholder without issuing requests",
     );
     assert.match(card({ scope: "api:another-owner:2" }), /Preview unavailable/);
 
+    // The local target may already be newer than the list.
+    client.setQueryData(work, {
+      token: "exit",
+      pending: true,
+      visualRevision: 6,
+      previousPublicationId: null,
+    });
+    assert.match(card(), /dashboard-thumbnail-loading/);
+    client.setQueryData(work, {
+      token: "exit",
+      visualRevision: 7,
+      previousPublicationId: null,
+      published: "p7",
+    });
+    const decoding = card();
+    assert.match(decoding, /dashboard-thumbnail-loading/);
+    assert.doesNotMatch(decoding, /Preview unavailable/);
     client.setQueryData(work, null);
+    const write = queryKeys.dashboards.writeWidgets(cacheScope, dashboardId);
+    client.setQueryData(write, { owner: "save", count: 6 });
+    const published = { ...props, publicationId: "existing" };
+    assert.match(card({}, published), /dashboard-thumbnail-loading/);
+    client.setQueryData(write, null);
+    assert.match(card({}, published), /data-thumbnail-state="loading"/);
+    assert.doesNotMatch(card({}, published), /dashboard-thumbnail-loading/);
     assert.match(card(), /Preview unavailable/);
     assert.ok(
       client

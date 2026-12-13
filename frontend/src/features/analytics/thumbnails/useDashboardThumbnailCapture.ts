@@ -1,20 +1,25 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError } from "../../../data/api";
+import {
+  currentCapture,
+  runCapture,
+  renderAndPublish,
+  continueCapture,
+  canReusePublication,
+} from "./thumbnailWork";
+import { copyThumbnailSource, finishThumbnail } from "./passiveThumbnail";
 import { queryKeys } from "../../../data/queryKeys";
 import type {
   DashboardEditorState,
-  DashboardListItem,
   EditorDashboard,
-  PagedResult,
   QueryItem,
   Widget,
 } from "../../../data/types";
 import { useSession } from "../../../session/SessionContext";
 import { nextFrame, waitForIdle } from "./thumbnailScheduling";
+import { matchesSavedWidgets } from "../editor/editorSnapshot";
 import {
-  matchesSavedWidgets,
   readThumbnailGeometry,
   readThumbnailResults,
   widgetChartKey,
@@ -23,9 +28,7 @@ import {
 const viewIdleDelay = 900;
 const editorIdleDelay = 1_500;
 const editorCooldown = 6_000;
-const maxCaptureTime = 20_000;
 const maxAttempts = 3;
-let activeCapture: Promise<void> | undefined;
 
 export function useDashboardThumbnailCapture({
   enabled,
@@ -43,23 +46,23 @@ export function useDashboardThumbnailCapture({
   const { adapter, cacheScope, mode } = useSession();
   const client = useQueryClient();
   const lastEditorAttempt = useRef(-Infinity);
+  const lastVisualRevision = useRef(dashboard.visualRevision);
 
   useLayoutEffect(() => {
     if (!enabled || mode !== "api" || widgets.length === 0) return;
 
-    const root = paper.current?.querySelector<HTMLElement>(".dashboard-canvas");
-    if (!root) return;
-    const canvas = root;
+    let canvas = paper.current?.querySelector<HTMLElement>(".dashboard-canvas");
+    if (!canvas) return;
 
     const { id, revision, visualRevision, thumbnailPublicationId } = dashboard;
     const editorKey = queryKeys.dashboards.editorState(cacheScope, id);
-    const workKey = queryKeys.dashboards.thumbnailWork(cacheScope, id);
+
     const writes = {
       mutationKey: queryKeys.dashboards.writeWidgets(cacheScope, id),
       exact: true,
     };
     const writeHash = hashKey(writes.mutationKey);
-    const listKey = queryKeys.dashboards.list(cacheScope);
+
     const missingKey = thumbnailPublicationId
       ? queryKeys.dashboards.missingThumbnail(
           cacheScope,
@@ -84,6 +87,7 @@ export function useDashboardThumbnailCapture({
     let finished = false;
     let attached = true;
     let frozen = false;
+    let operation: { continued: boolean; publishing: boolean } | undefined;
 
     const inLibrary = () =>
       window.location.pathname.replace(/\/$/, "") === "/dashboards";
@@ -110,7 +114,12 @@ export function useDashboardThumbnailCapture({
     }
 
     function changed() {
-      if (finished || (frozen && inLibrary())) return;
+      if (
+        finished ||
+        operation?.publishing ||
+        (frozen && (operation?.continued || inLibrary()))
+      )
+        return;
       pending?.abort();
       window.clearTimeout(timer);
       if (
@@ -122,7 +131,11 @@ export function useDashboardThumbnailCapture({
           () => void start(),
           editing
             ? Math.max(
-                editorIdleDelay,
+                // Autosave has already waited for a quiet editor. Only the
+                // first attempt on a newly confirmed revision can start early.
+                lastVisualRevision.current === visualRevision
+                  ? editorIdleDelay
+                  : 0,
                 editorCooldown -
                   (performance.now() - lastEditorAttempt.current),
               )
@@ -138,7 +151,9 @@ export function useDashboardThumbnailCapture({
         await waitForIdle(attempt.signal);
         await nextFrame(attempt.signal);
         await nextFrame(attempt.signal);
+        // A lazy route transition can leave the editor mounted briefly.
         if (
+          inLibrary() ||
           !sourceIsCurrent() ||
           document.fonts.status !== "loaded" ||
           (editing &&
@@ -146,13 +161,15 @@ export function useDashboardThumbnailCapture({
         )
           return;
 
+        const activeCapture = currentCapture();
         if (activeCapture) {
-          await activeCapture;
+          await activeCapture.catch(() => {});
           if (!attempt.signal.aborted) changed();
           return;
         }
 
-        const currentGeometry = readThumbnailGeometry(canvas, widgets);
+        const currentGeometry =
+          canvas && readThumbnailGeometry(canvas, widgets);
         const currentResults =
           currentGeometry &&
           readThumbnailResults(currentGeometry.tiles, client, cacheScope);
@@ -165,8 +182,13 @@ export function useDashboardThumbnailCapture({
           return;
         }
 
+        frozen = false;
+        operation = undefined;
         attempts++;
-        if (editing) lastEditorAttempt.current = performance.now();
+        if (editing) {
+          lastEditorAttempt.current = performance.now();
+          lastVisualRevision.current = visualRevision;
+        }
 
         const viewport = {
           width: window.innerWidth,
@@ -176,13 +198,13 @@ export function useDashboardThumbnailCapture({
 
         function requireSource() {
           signal.throwIfAborted();
-          const box = frozen ? null : canvas.getBoundingClientRect();
+          const box = frozen ? null : canvas?.getBoundingClientRect();
           if (
             !sourceIsCurrent() ||
             document.visibilityState !== "visible" ||
-            (!attached && !inLibrary()) ||
+            (!attached && !operation?.continued && !inLibrary()) ||
             (!frozen &&
-              (!canvas.isConnected ||
+              (!canvas?.isConnected ||
                 document.fonts.status !== "loaded" ||
                 window.innerWidth !== viewport.width ||
                 window.innerHeight !== viewport.height ||
@@ -207,7 +229,7 @@ export function useDashboardThumbnailCapture({
 
         function verifyGeometry() {
           requireSource();
-          const current = readThumbnailGeometry(canvas, widgets);
+          const current = canvas && readThumbnailGeometry(canvas, widgets);
           if (
             !current ||
             current.background !== geometry.background ||
@@ -229,167 +251,27 @@ export function useDashboardThumbnailCapture({
           requireSource();
         }
 
-        let publishing = false;
-
-        async function generateAndPublish() {
-          requireSource();
-          if (editing) {
-            // Autosave acknowledges the PUT, whose response contains metadata only.
-            const saved = await adapter.getDashboardEditorState(id, signal);
-            requireSource();
-            if (
-              saved.dashboard.revision !== revision ||
-              saved.dashboard.visualRevision !== visualRevision ||
-              saved.dashboard.thumbnailPublicationId !==
-                thumbnailPublicationId ||
-              !matchesSavedWidgets(widgets, saved.widgets)
-            ) {
-              void client.invalidateQueries({ queryKey: listKey });
-              return;
-            }
-          }
-
-          const { captureDashboardThumbnail } =
-            await import("./captureDashboardThumbnail");
-          requireSource();
-          const image = await captureDashboardThumbnail(
+        const context = { client, adapter, scope: cacheScope, id };
+        await runCapture(context, attempt, dashboard, false, async (op) => {
+          operation = op;
+          await renderAndPublish(
+            context,
+            op,
+            { dashboard, widgets },
             geometry,
-            signal,
+            editing,
             requireSource,
             editing
               ? () => {
                   verifyGeometry();
                   frozen = true;
+                  geometry.tiles.length = 0;
                 }
               : undefined,
+            editing ? undefined : verifyGeometry,
           );
-          if (!frozen) verifyGeometry();
-          requireSource();
-
-          // The image is frozen. A route change need not await or cancel its PUT.
-          // The session-bound adapter and the server's CAS still fence the write.
           finished = true;
-          publishing = true;
-          try {
-            const { publicationId } = await adapter.publishDashboardThumbnail(
-              id,
-              image,
-              {
-                visualRevision,
-                previousPublicationId: thumbnailPublicationId,
-              },
-            );
-            if (!client.getQueryState(editorKey)) return;
-
-            if (
-              snapshotMatches(
-                client.getQueryData<DashboardEditorState>(editorKey),
-              )
-            ) {
-              client.setQueryData<DashboardEditorState>(
-                editorKey,
-                (state) =>
-                  state && {
-                    ...state,
-                    dashboard: {
-                      ...state.dashboard,
-                      thumbnailPublicationId: publicationId,
-                    },
-                  },
-              );
-              client.setQueriesData<PagedResult<DashboardListItem>>(
-                { queryKey: listKey },
-                (page) => {
-                  if (
-                    !page?.items.some(
-                      (item) =>
-                        item.id === id &&
-                        item.visualRevision === visualRevision &&
-                        item.thumbnailPublicationId ===
-                          thumbnailPublicationId &&
-                        item.widgetCount === widgets.length,
-                    )
-                  )
-                    return page;
-
-                  return {
-                    ...page,
-                    items: page.items.map((item) =>
-                      item.id === id &&
-                      item.visualRevision === visualRevision &&
-                      item.thumbnailPublicationId === thumbnailPublicationId
-                        ? { ...item, thumbnailPublicationId: publicationId }
-                        : item,
-                    ),
-                  };
-                },
-              );
-            }
-
-            if (missingKey)
-              client.removeQueries({ queryKey: missingKey, exact: true });
-            if (thumbnailPublicationId) {
-              await client.invalidateQueries({
-                queryKey: queryKeys.dashboards.thumbnail(
-                  cacheScope,
-                  id,
-                  thumbnailPublicationId,
-                ),
-                refetchType: "none",
-              });
-            }
-            void client.invalidateQueries({ queryKey: listKey });
-          } catch (error) {
-            if (
-              error instanceof ApiError &&
-              error.status === 409 &&
-              client.getQueryState(editorKey)
-            ) {
-              void client.invalidateQueries({
-                queryKey: editorKey,
-                refetchType: "none",
-              });
-              void client.invalidateQueries({ queryKey: listKey });
-            }
-          }
-        }
-
-        const abortOnHide = () => {
-          if (document.visibilityState !== "visible") attempt.abort();
-        };
-        document.addEventListener("visibilitychange", abortOnHide);
-        const deadline = window.setTimeout(
-          () => attempt.abort(),
-          maxCaptureTime,
-        );
-        client.setQueryData(workKey, {
-          visualRevision,
-          previousPublicationId: thumbnailPublicationId,
         });
-        function clearWork() {
-          client.setQueryData(
-            workKey,
-            (work: { visualRevision: number } | null | undefined) =>
-              work?.visualRevision === visualRevision ? null : work,
-          );
-        }
-        function clearCancelledWork() {
-          if (!publishing) clearWork();
-        }
-        signal.addEventListener("abort", clearCancelledWork, { once: true });
-        activeCapture = generateAndPublish()
-          .catch(() => {
-            if (!attempt.signal.aborted) finished = true;
-          })
-          .finally(() => {
-            frozen = false;
-            activeCapture = undefined;
-            window.clearTimeout(deadline);
-            document.removeEventListener("visibilitychange", abortOnHide);
-            signal.removeEventListener("abort", clearCancelledWork);
-            clearWork();
-          });
-        await activeCapture;
       } catch {
         if (!attempt.signal.aborted) finished = true;
       } finally {
@@ -398,14 +280,14 @@ export function useDashboardThumbnailCapture({
     }
 
     const observer = new MutationObserver(changed);
-    observer.observe(root, {
+    observer.observe(canvas, {
       attributes: true,
       childList: true,
       characterData: true,
       subtree: true,
     });
     const resize = new ResizeObserver(changed);
-    resize.observe(root);
+    resize.observe(canvas);
     const unsubscribe = client.getQueryCache().subscribe(({ type, query }) => {
       if (
         (type === "updated" || type === "removed") &&
@@ -425,17 +307,17 @@ export function useDashboardThumbnailCapture({
       });
 
     let pointerPressed = false;
-    function activatesLibrary(event: Event) {
+    function activatesNavigation(event: Event) {
       return (
         event.target instanceof Element &&
-        Boolean(event.target.closest('a[href="/dashboards"], .canvas-back'))
+        Boolean(event.target.closest("a[href], .canvas-back"))
       );
     }
     function pointerActivity(event: PointerEvent) {
       pointerPressed = event.type !== "pointercancel" && event.buttons !== 0;
       if (
         frozen &&
-        (activatesLibrary(event) ||
+        (activatesNavigation(event) ||
           (event.type === "pointermove" && !pointerPressed))
       )
         return;
@@ -444,7 +326,7 @@ export function useDashboardThumbnailCapture({
     function keyActivity(event: KeyboardEvent) {
       if (
         frozen &&
-        activatesLibrary(event) &&
+        activatesNavigation(event) &&
         (event.key === "Enter" || event.key === " ")
       )
         return;
@@ -478,9 +360,14 @@ export function useDashboardThumbnailCapture({
       attached = false;
       finished = true;
       window.clearTimeout(timer);
-      if (!frozen || !inLibrary()) pending?.abort();
+      if (
+        !operation?.publishing &&
+        (!frozen || (!operation?.continued && !inLibrary()))
+      )
+        pending?.abort();
       observer.disconnect();
       resize.disconnect();
+      canvas = undefined;
       unsubscribe();
       unsubscribeWrites();
       for (const event of pointerEvents)
@@ -504,4 +391,50 @@ export function useDashboardThumbnailCapture({
     paper,
     widgets,
   ]);
+
+  const detached = useRef<(() => void) | null>(null);
+  useLayoutEffect(
+    () => () => {
+      detached.current?.();
+      detached.current = null;
+    },
+    [],
+  );
+  return useCallback(
+    (
+      target: Widget[],
+      saved: Promise<DashboardEditorState | null>,
+      unchanged: boolean,
+    ) => {
+      if (!editing || mode !== "api" || !target.length) return;
+      const context = { client, adapter, scope: cacheScope, id: dashboard.id };
+      if (
+        unchanged &&
+        matchesSavedWidgets(target, widgets) &&
+        (continueCapture(cacheScope, { dashboard, widgets }) ||
+          canReusePublication(context, dashboard))
+      )
+        return;
+      const canvas =
+        paper.current?.querySelector<HTMLElement>(".dashboard-canvas");
+      if (!canvas) return;
+      // Thumbnail preparation is best effort. A failure must never interrupt a save or navigation.
+      try {
+        const candidate = copyThumbnailSource(
+          canvas,
+          target,
+          client,
+          cacheScope,
+        );
+        if (!candidate) return;
+        const removed = new Promise<void>((resolve) => {
+          detached.current = resolve;
+        });
+        finishThumbnail(context, dashboard, target, candidate, saved, removed);
+      } catch {
+        /* Unsupported visual source. */
+      }
+    },
+    [editing, mode, client, adapter, cacheScope, dashboard, widgets, paper],
+  );
 }

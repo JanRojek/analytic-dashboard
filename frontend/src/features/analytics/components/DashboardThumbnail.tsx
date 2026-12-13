@@ -3,6 +3,7 @@ import { Skeleton } from "@mantine/core";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImageOff, LayoutDashboard } from "lucide-react";
 
+import type { ThumbnailWork } from "../thumbnails/thumbnailWork";
 import { ApiError } from "../../../data/api";
 import { queryKeys } from "../../../data/queryKeys";
 import { useDashboardEditorState } from "../../dashboards/hooks";
@@ -21,10 +22,11 @@ export function DashboardThumbnail({
 }) {
   const { cacheScope } = useSession();
   const { data: snapshot } = useDashboardEditorState(dashboardId, false);
-  const { data: work } = useQuery<{
-    visualRevision: number;
-    previousPublicationId: string | null;
-  } | null>({
+  const { data: write } = useQuery<{ owner: string; count: number } | null>({
+    queryKey: queryKeys.dashboards.writeWidgets(cacheScope, dashboardId),
+    queryFn: skipToken,
+  });
+  const { data: work } = useQuery<ThumbnailWork | null>({
     queryKey: queryKeys.dashboards.thumbnailWork(cacheScope, dashboardId),
     queryFn: skipToken,
   });
@@ -36,11 +38,19 @@ export function DashboardThumbnail({
     publicationId = snapshot.dashboard.thumbnailPublicationId;
   }
 
+  const sameRevision = work?.visualRevision === visualRevision;
   if (
-    widgetCount > 0 &&
-    work &&
-    work.visualRevision === visualRevision &&
+    sameRevision &&
+    work.published &&
     work.previousPublicationId === publicationId
+  )
+    publicationId = work.published;
+  if (
+    (write && (write.count > 0 || widgetCount > 0)) ||
+    work?.pending ||
+    (widgetCount > 0 &&
+      sameRevision &&
+      work.previousPublicationId === publicationId)
   ) {
     return (
       <div
@@ -57,6 +67,7 @@ export function DashboardThumbnail({
     return (
       <PublishedThumbnail
         key={JSON.stringify([cacheScope, dashboardId, publicationId])}
+        immediate={sameRevision && work.published === publicationId}
         dashboardId={dashboardId}
         publicationId={publicationId}
       />
@@ -97,11 +108,13 @@ function PreviewUnavailable() {
 }
 
 function PublishedThumbnail({
+  immediate,
   dashboardId,
   publicationId,
 }: {
   dashboardId: string;
   publicationId: string;
+  immediate: boolean;
 }) {
   const { adapter, cacheScope } = useSession();
   const client = useQueryClient();
@@ -109,7 +122,7 @@ function PublishedThumbnail({
   const image = useRef<HTMLImageElement>(null);
   const [priority, setPriority] = useState<RequestPriority>();
   const [decoded, setDecoded] = useState<{ blob: Blob; failed: boolean }>();
-  const [showSkeleton, setShowSkeleton] = useState(false);
+  const [showSkeleton, setShowSkeleton] = useState(immediate);
 
   useEffect(() => {
     const node = area.current;
@@ -190,21 +203,26 @@ function PublishedThumbnail({
 
     const url = URL.createObjectURL(blob);
     let disposed = false;
+    const release = () => {
+      if (disposed) return;
+      disposed = true;
+      node.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
     node.src = url;
     void node.decode().then(
       () => {
         if (!disposed) setDecoded({ blob, failed: false });
       },
       () => {
-        if (!disposed) setDecoded({ blob, failed: true });
+        if (!disposed) {
+          release();
+          setDecoded({ blob, failed: true });
+        }
       },
     );
 
-    return () => {
-      disposed = true;
-      node.removeAttribute("src");
-      URL.revokeObjectURL(url);
-    };
+    return release;
   }, [blob]);
 
   const status =
@@ -215,10 +233,10 @@ function PublishedThumbnail({
         : "loading";
 
   useEffect(() => {
-    if (status !== "loading" || !priority) return;
+    if (status !== "loading" || !priority || showSkeleton) return;
     const timer = window.setTimeout(() => setShowSkeleton(true), 140);
     return () => window.clearTimeout(timer);
-  }, [priority, status]);
+  }, [priority, status, showSkeleton]);
 
   return (
     <div
