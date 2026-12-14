@@ -29,6 +29,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
         var now = DateTime.UtcNow;
         var session = new ImportSession(
             resourceOwnerId,
+            ImportSourceFormat.Csv,
             "sales.csv",
             100L,
             now,
@@ -82,6 +83,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
         Assert.NotNull(first);
         Assert.NotNull(second);
         Assert.Equal(configuration, first.Configuration);
+        Assert.Equal(ImportSourceFormat.Csv, first.SourceFormat);
         Assert.Equal(session.SourceStorageKey, first.SourceStorageKey);
         Assert.Equal(2L, first.Revision);
 

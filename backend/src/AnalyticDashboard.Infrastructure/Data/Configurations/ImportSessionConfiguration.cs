@@ -42,6 +42,11 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
         builder.Property(session => session.OwnerId)
             .IsRequired();
 
+        builder.Property(session => session.SourceFormat)
+            .HasConversion<string>()
+            .IsRequired()
+            .HasMaxLength(20);
+
         builder.Property(session => session.OriginalFileName)
             .IsRequired()
             .HasMaxLength(DatasetVersion.MaxOriginalFileNameLength);

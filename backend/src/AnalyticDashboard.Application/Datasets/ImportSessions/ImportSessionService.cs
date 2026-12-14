@@ -60,6 +60,7 @@ public sealed class ImportSessionService
 
         var result = await _lifecycleStore.CreateAsync(
             ownerId,
+            ImportSourceFormat.Csv,
             originalFileName,
             fileSizeBytes,
             cancellationToken

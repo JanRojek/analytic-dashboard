@@ -1,3 +1,4 @@
+using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
 
 using Microsoft.EntityFrameworkCore;
@@ -73,10 +74,12 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
             .Select(dashboard => dashboard.OwnerId)
             .SingleAsync(cancellationToken);
         Assert.Equal(ownerId, migratedDashboardOwner);
-        Assert.Equal(ownerId, (await context.ImportSessions.SingleAsync(
-            session => session.Id == sessionId,
-            cancellationToken
-        )).OwnerId);
+        var migratedSessionOwner = await context.ImportSessions
+            .Where(session => session.Id == sessionId)
+            .Select(session => session.OwnerId)
+            .SingleAsync(cancellationToken);
+
+        Assert.Equal(ownerId, migratedSessionOwner);
 
         (FormattableString Sql, string Constraint)[] mismatches =
         [
@@ -120,6 +123,7 @@ public sealed class ResourceOwnershipMigrationTests : IClassFixture<PostgresFixt
         Assert.Equal(reservedDatasetId, session.DatasetId);
         Assert.Equal(reservedVersionId, session.DatasetVersionId);
         Assert.Equal(sourceKey, session.SourceStorageKey);
+        Assert.Equal(ImportSourceFormat.Csv, session.SourceFormat);
 
         var projectTableRemoved = await context.Database.SqlQuery<bool>($"""
             SELECT to_regclass('projects') IS NULL AS "Value"

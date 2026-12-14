@@ -8,6 +8,8 @@ public sealed class ImportSession
 
     public Guid OwnerId { get; private set; }
 
+    public ImportSourceFormat SourceFormat { get; private set; }
+
     public Guid DatasetId { get; private set; }
 
     public Guid DatasetVersionId { get; private set; }
@@ -36,6 +38,7 @@ public sealed class ImportSession
 
     public ImportSession(
         Guid ownerId,
+        ImportSourceFormat sourceFormat,
         string originalFileName,
         long fileSizeBytes,
         DateTime nowUtc,
@@ -44,6 +47,11 @@ public sealed class ImportSession
         if (ownerId == Guid.Empty)
         {
             throw new ArgumentException("OwnerId cannot be empty.", nameof(ownerId));
+        }
+
+        if (!Enum.IsDefined(sourceFormat))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sourceFormat));
         }
 
         if (string.IsNullOrWhiteSpace(originalFileName)
@@ -68,6 +76,7 @@ public sealed class ImportSession
 
         Id = Guid.NewGuid();
         OwnerId = ownerId;
+        SourceFormat = sourceFormat;
         DatasetId = Guid.NewGuid();
         DatasetVersionId = Guid.NewGuid();
         OriginalFileName = originalFileName;

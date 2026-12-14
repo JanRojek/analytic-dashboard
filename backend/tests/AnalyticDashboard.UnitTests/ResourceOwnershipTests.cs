@@ -11,6 +11,7 @@ public sealed class ResourceOwnershipTests
         Assert.Throws<ArgumentException>("ownerId", () => new Dashboard(Guid.Empty, "Dashboard"));
         Assert.Throws<ArgumentException>("ownerId", () => new ImportSession(
             Guid.Empty,
+            ImportSourceFormat.Csv,
             "source.csv",
             12,
             DateTime.UtcNow,

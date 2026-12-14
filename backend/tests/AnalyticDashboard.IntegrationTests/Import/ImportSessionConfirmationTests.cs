@@ -1354,6 +1354,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
         var session = new ImportSession(
             resourceOwnerId,
+            ImportSourceFormat.Csv,
             "source.csv",
             sourceBytes.LongLength,
             now,

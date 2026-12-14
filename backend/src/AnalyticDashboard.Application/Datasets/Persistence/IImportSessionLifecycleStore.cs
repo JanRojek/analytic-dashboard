@@ -7,6 +7,7 @@ public interface IImportSessionLifecycleStore
 {
     Task<CreateImportSessionResult> CreateAsync(
         Guid ownerId,
+        ImportSourceFormat sourceFormat,
         string originalFileName,
         long fileSizeBytes,
         CancellationToken cancellationToken

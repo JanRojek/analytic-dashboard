@@ -181,6 +181,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
 
         var expired = new ImportSession(
             resourceOwnerId,
+            ImportSourceFormat.Csv,
             "expired.csv",
             4,
             now.AddHours(-2),
@@ -188,6 +189,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         );
         var active = new ImportSession(
             resourceOwnerId,
+            ImportSourceFormat.Csv,
             "active.csv",
             4,
             now,
@@ -302,6 +304,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
 
         return await store.CreateAsync(
             resourceOwnerId,
+            ImportSourceFormat.Csv,
             "sales.csv",
             4,
             CancellationToken

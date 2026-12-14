@@ -11,6 +11,7 @@ public sealed class ImportSessionTests
 
     private static ImportSession CreateSession() => new(
         Guid.NewGuid(),
+        ImportSourceFormat.Csv,
         "sales.csv",
         1024L * 1024 * 1024,
         Now,
@@ -29,6 +30,7 @@ public sealed class ImportSessionTests
         Assert.NotEqual(Guid.Empty, session.Id);
         Assert.NotEqual(Guid.Empty, session.DatasetId);
         Assert.NotEqual(Guid.Empty, session.DatasetVersionId);
+        Assert.Equal(ImportSourceFormat.Csv, session.SourceFormat);
         Assert.Equal(ImportSessionStatus.Uploading, session.Status);
         Assert.Equal(0L, session.Revision);
         Assert.Equal(Now.AddHours(24), session.ExpiresAtUtc);
@@ -66,6 +68,7 @@ public sealed class ImportSessionTests
         session.SetConfiguration(changed, Now);
         Assert.Equal(3L, session.Revision);
         Assert.Equal(changed, session.Configuration);
+        Assert.Equal(ImportSourceFormat.Csv, session.SourceFormat);
     }
 
     [Fact]
@@ -91,6 +94,7 @@ public sealed class ImportSessionTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new ImportSession(
             Guid.NewGuid(),
+            ImportSourceFormat.Csv,
             "sales.csv",
             bytes,
             Now,
@@ -107,6 +111,7 @@ public sealed class ImportSessionTests
     {
         Assert.Throws<ArgumentException>(() => new ImportSession(
             Guid.NewGuid(),
+            ImportSourceFormat.Csv,
             name,
             1L,
             Now,
@@ -290,6 +295,19 @@ public sealed class ImportSessionTests
         var largerPlan = plan.WithFragmentCorrections([largerFragment]);
 
         Assert.Throws<ArgumentException>(() => largerPlan.WithManualCorrections(manual));
+    }
+
+    [Fact]
+    public void Constructor_ShouldRejectUnsupportedSourceFormat()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ImportSession(
+            Guid.NewGuid(),
+            (ImportSourceFormat)999,
+            "sales.csv",
+            256,
+            Now,
+            TimeSpan.FromHours(24)
+        ));
     }
 
     [Fact]

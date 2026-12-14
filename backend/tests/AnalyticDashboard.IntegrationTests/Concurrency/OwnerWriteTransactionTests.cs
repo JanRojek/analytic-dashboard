@@ -114,7 +114,14 @@ public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
         var cancellationToken = deadline.Token;
         var resourceOwnerId = Guid.NewGuid();
         var now = DateTime.UtcNow;
-        var session = new ImportSession(resourceOwnerId, "sales.csv", 12, now, TimeSpan.FromHours(1));
+        var session = new ImportSession(
+            resourceOwnerId,
+            ImportSourceFormat.Csv,
+            "sales.csv",
+            12,
+            now,
+            TimeSpan.FromHours(1)
+        );
         var configuration = new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
         CsvImportColumn[] columns = [new("Amount", "BIGINT")];
 

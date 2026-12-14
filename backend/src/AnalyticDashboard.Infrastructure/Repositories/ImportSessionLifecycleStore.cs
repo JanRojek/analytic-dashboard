@@ -35,6 +35,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
     public async Task<CreateImportSessionResult> CreateAsync(
         Guid ownerId,
+        ImportSourceFormat sourceFormat,
         string originalFileName,
         long fileSizeBytes,
         CancellationToken cancellationToken)
@@ -60,6 +61,7 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
 
         var newSession = new ImportSession(
             ownerId,
+            sourceFormat,
             originalFileName,
             fileSizeBytes,
             now,
