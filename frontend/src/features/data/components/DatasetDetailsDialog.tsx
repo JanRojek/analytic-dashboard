@@ -53,7 +53,7 @@ export function DatasetDetailsDialog({
       title={`${metadata?.name ?? dataset.name} – details`}
       subtitle={
         dataset.datasetType === "Original"
-          ? `Original dataset · ${dataset.sourceFormat}`
+          ? `Original dataset · ${dataset.sourceFormat ?? "Unknown format"}`
           : "Prepared dataset"
       }
       icon={Info}

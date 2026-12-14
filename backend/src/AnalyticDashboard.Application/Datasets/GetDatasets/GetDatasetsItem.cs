@@ -8,6 +8,7 @@ public sealed record GetDatasetsItem(
     DateTime CreatedAtUtc,
     DateTime? LastUpdatedAtUtc,
     GetDatasetsItem.CurrentVersion? Version,
+    ImportSourceFormat? SourceFormat,
     DatasetReadiness Status,
     ImportJobStatus? LatestImportStatus
 )

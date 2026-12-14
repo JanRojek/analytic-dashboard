@@ -139,7 +139,10 @@ test("DataPage forwards URL filters, sort and pagination and renders saved quali
   const client = queryClient();
   const calls = [];
   const page = {
-    items: [ready],
+    items: [
+      ready,
+      { ...ready, id: "unknown", name: "Unknown source", sourceFormat: null },
+    ],
     page: 2,
     pageSize: 50,
     totalCount: 55,
@@ -170,6 +173,10 @@ test("DataPage forwards URL filters, sort and pagination and renders saved quali
       },
     });
     assert.match(html, /Visible source/);
+    assert.match(html, />CSV<\/span>/);
+    assert.match(html, /Unknown source/);
+    assert.match(html, /lucide-file-question-mark/);
+    assert.match(html, />Unknown format<\/span>/);
     assert.match(html, /1 issue found/);
     assert.match(html, /Remove filter: Has issues/);
     assert.match(html, /Showing 51–55 of 55 datasets/);

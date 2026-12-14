@@ -8,6 +8,7 @@ using AnalyticDashboard.Application.Dashboards.RenameDashboard;
 using AnalyticDashboard.Application.Dashboards.GetDashboardById;
 using AnalyticDashboard.Application.Dashboards.GetDashboards;
 using AnalyticDashboard.Api.Auth;
+using AnalyticDashboard.Api.Contracts;
 using AnalyticDashboard.Api.Contracts.Dashboards;
 using AnalyticDashboard.Application.Common.Pagination;
 using AnalyticDashboard.Application.Dashboards.GetDashboardSnapshot;
@@ -20,8 +21,7 @@ namespace AnalyticDashboard.Api.Endpoints;
 
 public static class DashboardEndpoints
 {
-    public static IEndpointRouteBuilder MapDashboardEndpoints(
-        this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapDashboardEndpoints(this IEndpointRouteBuilder app)
     {
         var dashboards = app
             .MapGroup("/dashboards")
@@ -212,7 +212,10 @@ public static class DashboardEndpoints
                         found.LastUpdatedAtUtc,
                         found.WidgetCount,
                         found.Datasets.Select(dataset => new DashboardDatasetResponse(
-                            dataset.Id, dataset.Name, "Original", "CSV"
+                            dataset.Id,
+                            dataset.Name,
+                            "Original",
+                            ImportSourceFormatMapper.ToResponseValue(dataset.SourceFormat)
                         )).ToArray()
                     )),
 

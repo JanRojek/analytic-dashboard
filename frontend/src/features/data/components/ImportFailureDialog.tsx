@@ -60,7 +60,7 @@ export function ImportFailureDialog({
         <dl className="aperture-resource-dialog-metadata">
           <div>
             <dt>Source format</dt>
-            <dd>{dataset.sourceFormat}</dd>
+            <dd>{dataset.sourceFormat ?? "Unknown format"}</dd>
           </div>
           {status === "Failed" && (
             <div>
@@ -100,8 +100,17 @@ export function ImportFailureDialog({
             Checking the latest import status…
           </p>
         ) : status === "Failed" ? (
-          <InlineMessage tone="error" title="Could not import the CSV">
-            The server could not complete this CSV import.
+          <InlineMessage
+            tone="error"
+            title={
+              dataset.sourceFormat === "CSV"
+                ? "Could not import the CSV"
+                : "Could not import the file"
+            }
+          >
+            {dataset.sourceFormat === "CSV"
+              ? "The server could not complete this CSV import."
+              : "The server could not complete this import."}
           </InlineMessage>
         ) : (
           <p role="status">{currentStatusMessage[status]}</p>

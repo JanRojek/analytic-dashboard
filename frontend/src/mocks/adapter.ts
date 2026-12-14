@@ -109,7 +109,7 @@ export const demoAdapter: DataAdapter = {
         }): DatasetListItem => ({
           ...dataset,
           lastUpdatedAtUtc: lastUpdatedAtUtc ?? null,
-          sourceFormat: "CSV",
+          sourceFormat: !datasetType && dataset.currentVersion ? "CSV" : null,
           datasetType: datasetType ?? "Original",
           status: dataset.currentVersion ? "Ready" : "Unknown",
           latestImportStatus: null,
@@ -410,7 +410,7 @@ export const demoAdapter: DataAdapter = {
           id: dataset.id,
           name: dataset.name,
           datasetType: datasetType ?? "Original",
-          sourceFormat: "CSV",
+          sourceFormat: !datasetType && dataset.currentVersion ? "CSV" : null,
         }))
         .sort(
           (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),

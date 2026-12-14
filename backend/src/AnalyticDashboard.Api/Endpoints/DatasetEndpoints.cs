@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Claims;
 
 using AnalyticDashboard.Api.Auth;
+using AnalyticDashboard.Api.Contracts;
 using AnalyticDashboard.Api.Contracts.Datasets;
 using AnalyticDashboard.Application.Analytics.QueryDataset;
 using AnalyticDashboard.Application.Common.Pagination;
@@ -213,7 +214,7 @@ public static class DatasetEndpoints
                                                 item.Version.RowCount,
                                                 item.Version.ColumnCount
                                             ),
-                                        "CSV",
+                                        ImportSourceFormatMapper.ToResponseValue(item.SourceFormat),
                                         "Original",
                                         item.Status,
                                         item.LatestImportStatus,

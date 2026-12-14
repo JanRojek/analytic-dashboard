@@ -90,7 +90,7 @@ export type DatasetUsageDashboard = Pick<DashboardListItem, "id" | "name">;
 
 export interface DatasetListItem extends Dataset {
   lastUpdatedAtUtc: string | null;
-  sourceFormat: "CSV";
+  sourceFormat: "CSV" | null;
   datasetType: DatasetType;
   status: DatasetReadiness;
   latestImportStatus: ImportJobStatus | null;

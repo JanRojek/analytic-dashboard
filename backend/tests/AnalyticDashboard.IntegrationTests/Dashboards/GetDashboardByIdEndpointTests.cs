@@ -66,21 +66,74 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
         dashboard.AdvanceRevision();
         var dataset = new Dataset(ownerId, "Sales");
         var secondDataset = new Dataset(ownerId, "Expenses");
+        var unknownDataset = new Dataset(ownerId, "Unknown");
         var foreignDataset = new Dataset(Guid.NewGuid(), "Private");
-        var widgets = new[] { dataset, dataset, secondDataset, dataset, dataset, foreignDataset }
-            .Select((source, index) => new Widget(
-                dashboard.Id, source.Id, WidgetType.BarChart, "Revenue", "Country", "Amount",
-                AggregationType.Sum, new WidgetLayout(0, 20 * index, 12, 20)
-            ))
-            .ToArray();
+        var widgets = new[]
+        {
+            dataset,
+            dataset,
+            secondDataset,
+            dataset,
+            dataset,
+            foreignDataset,
+            unknownDataset
+        }
+        .Select((source, index) => new Widget(
+            dashboard.Id, source.Id, WidgetType.BarChart, "Revenue", "Country", "Amount",
+            AggregationType.Sum, new WidgetLayout(0, 20 * index, 12, 20)
+        ))
+        .ToArray();
         widgets[3].DetachDataset();
         widgets[4].DetachDataset();
         widgets[4].MarkDeleted();
 
         await using var scope = _fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        db.AddRange(dashboard, dataset, secondDataset, foreignDataset);
+        db.AddRange(
+            dashboard,
+            dataset,
+            secondDataset,
+            foreignDataset,
+            unknownDataset
+        );
+
         db.Widgets.AddRange(widgets);
+        await db.SaveChangesAsync(CancellationToken);
+
+        var readyVersion = new DatasetVersion(
+            dataset.Id,
+            1,
+            ImportSourceFormat.Csv,
+            "sales.csv"
+        );
+
+        readyVersion.MarkReady("sales.parquet", 100, 4);
+
+        var failedVersion = new DatasetVersion(
+            secondDataset.Id,
+            1,
+            ImportSourceFormat.Csv,
+            "expenses.csv"
+        );
+
+        failedVersion.MarkFailed();
+
+        db.DatasetVersions.AddRange(readyVersion, failedVersion);
+        await db.SaveChangesAsync(CancellationToken);
+
+        dataset.PublishVersion(readyVersion.Id);
+
+        var failedJob = new ImportJob(
+            ImportSourceFormat.Csv,
+            failedVersion.Id,
+            "expenses.csv",
+            "expenses.csv"
+        );
+
+        failedJob.MarkFailed("Invalid CSV.");
+
+        db.ImportJobs.Add(failedJob);
+
         await db.SaveChangesAsync(CancellationToken);
         await db.Entry(dashboard).ReloadAsync(CancellationToken);
 
@@ -95,16 +148,30 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(dashboard.Revision, body.GetProperty("revision").GetInt64());
         Assert.Equal(dashboard.CreatedAtUtc, body.GetProperty("createdAtUtc").GetDateTime());
         Assert.Equal(dashboard.LastUpdatedAtUtc, body.GetProperty("lastUpdatedAtUtc").GetDateTime());
-        Assert.Equal(5, body.GetProperty("widgetCount").GetInt32());
+        Assert.Equal(6, body.GetProperty("widgetCount").GetInt32());
 
-        var sources = body.GetProperty("datasets").EnumerateArray().ToArray();
-        Assert.Equal(new[] { secondDataset.Id, dataset.Id }, sources.Select(item => item.GetProperty("id").GetGuid()));
-        Assert.Equal(new[] { secondDataset.Name, dataset.Name }, sources.Select(item => item.GetProperty("name").GetString()));
+        var sources = body.GetProperty("datasets")
+            .EnumerateArray()
+            .ToArray();
+
+        Assert.Equal(
+            new[] { secondDataset.Id, dataset.Id, unknownDataset.Id },
+            sources.Select(item => item.GetProperty("id").GetGuid())
+        );
+
+        Assert.Equal(
+            new[] { secondDataset.Name, dataset.Name, unknownDataset.Name },
+            sources.Select(item => item.GetProperty("name").GetString())
+        );
+
         Assert.All(sources, item =>
         {
             Assert.Equal("Original", item.GetProperty("datasetType").GetString());
-            Assert.Equal("CSV", item.GetProperty("sourceFormat").GetString());
         });
+
+        Assert.Equal("CSV", sources[0].GetProperty("sourceFormat").GetString());
+        Assert.Equal("CSV", sources[1].GetProperty("sourceFormat").GetString());
+        Assert.Equal(JsonValueKind.Null, sources[2].GetProperty("sourceFormat").ValueKind);
     }
 
     [Fact]

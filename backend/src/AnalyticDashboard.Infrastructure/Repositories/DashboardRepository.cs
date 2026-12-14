@@ -96,7 +96,28 @@ public sealed class DashboardRepository : IDashboardRepository
                         widget.DashboardId == dashboard.Id && widget.DatasetId == dataset.Id))
                     .OrderBy(dataset => dataset.Name)
                     .ThenBy(dataset => dataset.Id)
-                    .Select(dataset => new DashboardDatasetItem(dataset.Id, dataset.Name))
+                    .Select(dataset => new DashboardDatasetItem(
+                        dataset.Id,
+                        dataset.Name,
+                        _dbContext.DatasetVersions
+                            .Where(version =>
+                                version.Id == dataset.CurrentVersionId
+                                && version.DatasetId == dataset.Id
+                                && version.Status == DatasetVersionStatus.Ready
+                                && version.RowCount != null
+                                && version.ColumnCount != null)
+                            .Select(version => (ImportSourceFormat?)version.SourceFormat)
+                            .FirstOrDefault()
+                        ??
+                        (
+                            from job in _dbContext.ImportJobs
+                            join version in _dbContext.DatasetVersions
+                                on job.DatasetVersionId equals version.Id
+                            where version.DatasetId == dataset.Id
+                            orderby job.CreatedAtUtc descending, job.Id descending
+                            select (ImportSourceFormat?)job.SourceFormat
+                        ).FirstOrDefault()
+                    ))
                     .ToList()
             ))
             .SingleOrDefaultAsync(cancellationToken);

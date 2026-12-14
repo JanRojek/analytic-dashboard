@@ -4,5 +4,5 @@ public sealed record DashboardDatasetResponse(
     Guid Id,
     string Name,
     string DatasetType,
-    string SourceFormat
+    string? SourceFormat
 );

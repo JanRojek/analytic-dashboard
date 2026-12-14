@@ -9,7 +9,7 @@ public sealed record DatasetListItemResponse(
     DateTime CreatedAtUtc,
     DateTime? LastUpdatedAtUtc,
     DatasetCurrentVersionResponse? CurrentVersion,
-    string SourceFormat,
+    string? SourceFormat,
     string DatasetType,
     DatasetReadiness Status,
     ImportJobStatus? LatestImportStatus,

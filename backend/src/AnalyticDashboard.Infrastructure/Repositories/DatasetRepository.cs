@@ -119,6 +119,11 @@ public sealed class DatasetRepository : IDatasetRepository
             {
                 item.Dataset,
                 item.Version,
+                SourceFormat = item.Version != null
+                    ? item.Version.SourceFormat
+                    : latestJob != null
+                        ? (ImportSourceFormat?)latestJob.SourceFormat
+                        : null,
                 Status = status,
                 LatestImportStatus = latestImportStatus
             };
@@ -169,6 +174,7 @@ public sealed class DatasetRepository : IDatasetRepository
                         item.Version.ColumnCount!.Value,
                         item.Version.QualityIssueCount
                     ),
+                item.SourceFormat,
                 item.Status,
                 item.LatestImportStatus
             ))

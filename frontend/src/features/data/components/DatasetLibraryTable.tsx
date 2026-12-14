@@ -72,7 +72,9 @@ function DatasetLibraryRow({
           <ResourceName name={dataset.name} />
         </strong>
         <span className="muted">
-          {prepared ? "Prepared dataset" : dataset.sourceFormat}
+          {prepared
+            ? "Prepared dataset"
+            : (dataset.sourceFormat ?? "Unknown format")}
         </span>
       </span>
     </>

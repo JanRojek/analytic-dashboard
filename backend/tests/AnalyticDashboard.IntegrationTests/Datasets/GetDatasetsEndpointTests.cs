@@ -762,6 +762,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(ready.Id, item.CurrentVersion.Id);
         Assert.Equal(120, item.CurrentVersion.RowCount);
         Assert.Equal(4, item.CurrentVersion.ColumnCount);
+        Assert.Equal("CSV", item.SourceFormat);
     }
 
     [Fact]
@@ -939,6 +940,11 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(ImportJobStatus.Failed, byId[datasets[2].Id].LatestImportStatus);
         Assert.Equal(DatasetReadiness.Unknown, byId[datasets[4].Id].Status);
         Assert.Null(byId[datasets[4].Id].LatestImportStatus);
+
+        Assert.Equal("CSV", byId[datasets[0].Id].SourceFormat);
+        Assert.Equal("CSV", byId[datasets[1].Id].SourceFormat);
+        Assert.Equal("CSV", byId[datasets[2].Id].SourceFormat);
+        Assert.Null(byId[datasets[4].Id].SourceFormat);
 
         var item = byId[datasets[3].Id];
         Assert.Equal(DatasetReadiness.Ready, item.Status);

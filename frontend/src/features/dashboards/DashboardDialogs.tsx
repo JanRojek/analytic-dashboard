@@ -235,7 +235,7 @@ export function DashboardDetailsDialog({
                     description:
                       dataset.datasetType === "Prepared"
                         ? "Prepared dataset"
-                        : `Original · ${dataset.sourceFormat}`,
+                        : `Original · ${dataset.sourceFormat ?? "Unknown format"}`,
                   }))}
                 />
               ) : (

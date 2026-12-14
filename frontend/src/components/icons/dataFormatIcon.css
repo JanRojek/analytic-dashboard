@@ -8,3 +8,7 @@
   background: var(--mantine-color-ink-1);
   color: var(--mantine-color-forest-8);
 }
+
+.aperture-data-format-icon[data-unknown] {
+  color: var(--muted);
+}

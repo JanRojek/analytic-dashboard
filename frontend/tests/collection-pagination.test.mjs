@@ -237,7 +237,14 @@ test("API collection adapters request one page and preserve actual JSON without 
     revision: 7,
     lastUpdatedAtUtc: null,
     widgetCount: 2,
-    datasets: [],
+    datasets: [
+      {
+        id: "unknown-source",
+        name: "Unknown source",
+        datasetType: "Original",
+        sourceFormat: null,
+      },
+    ],
   };
   globalThis.fetch = async (url, options) => {
     calls.push(url);
