@@ -136,6 +136,11 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<long?>("SourceFileSizeBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("SourceFormat")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)

@@ -40,7 +40,7 @@ public sealed class ImportSessionTests
         Assert.Null(session.ConfirmedImportJobId);
 
         var dataset = new Dataset(session.DatasetId, session.OwnerId, "Sales");
-        var version = new DatasetVersion(session.DatasetVersionId, dataset.Id, 1, session.OriginalFileName);
+        var version = new DatasetVersion(session.DatasetVersionId, dataset.Id, 1, ImportSourceFormat.Csv, session.OriginalFileName);
 
         Assert.Equal(session.DatasetId, dataset.Id);
         Assert.Equal(session.DatasetVersionId, version.Id);

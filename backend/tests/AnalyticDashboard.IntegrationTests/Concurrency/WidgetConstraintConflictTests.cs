@@ -227,13 +227,13 @@ public sealed class WidgetConstraintConflictTests : IClassFixture<ApiFixture>
         else if (scenario == "OtherUnique")
         {
             context.DatasetVersions.AddRange(
-                new DatasetVersion(seed.StableDatasetId, 1, "first.csv"),
-                new DatasetVersion(seed.StableDatasetId, 1, "second.csv")
+                new DatasetVersion(seed.StableDatasetId, 1, ImportSourceFormat.Csv, "first.csv"),
+                new DatasetVersion(seed.StableDatasetId, 1, ImportSourceFormat.Csv, "second.csv")
             );
         }
         else
         {
-            context.DatasetVersions.Add(new DatasetVersion(Guid.NewGuid(), 1, "source.csv"));
+            context.DatasetVersions.Add(new DatasetVersion(Guid.NewGuid(), 1, ImportSourceFormat.Csv, "source.csv"));
         }
 
         var unitOfWork = (IUnitOfWork)context;

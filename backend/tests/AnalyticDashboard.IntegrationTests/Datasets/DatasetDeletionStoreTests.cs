@@ -28,7 +28,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
         var resourceOwnerId = ownerId;
         var dashboard = new Dashboard(resourceOwnerId, "Dashboard");
         var dataset = new Dataset(resourceOwnerId, "Dataset");
-        var version = new DatasetVersion(dataset.Id, 1, "source.csv");
+        var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "source.csv");
 
         var firstWidget = new Widget(
             dashboard.Id,
@@ -129,7 +129,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var resourceOwnerId = ownerId;
         var dataset = new Dataset(resourceOwnerId, "Importing dataset");
-        var version = new DatasetVersion(dataset.Id, 1, "source.csv");
+        var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "source.csv");
 
         var importJob = new ImportJob(
             ImportSourceFormat.Csv,

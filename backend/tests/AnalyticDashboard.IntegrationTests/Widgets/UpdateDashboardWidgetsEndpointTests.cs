@@ -1364,7 +1364,7 @@ public sealed class UpdateDashboardWidgetsEndpointTests : IClassFixture<ApiFixtu
                 item => item.Id == first.DatasetId,
                 CancellationToken
             );
-            var version = new DatasetVersion(dataset.Id, 1, "source.csv");
+            var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "source.csv");
             version.MarkReady($"datasets/{dataset.Id:N}/result.parquet", 2, 2);
             context.DatasetVersions.Add(version);
             await context.SaveChangesAsync(CancellationToken);

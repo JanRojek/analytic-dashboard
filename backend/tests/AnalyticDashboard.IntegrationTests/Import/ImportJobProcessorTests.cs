@@ -74,6 +74,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "sales.csv"
         );
 
@@ -326,6 +327,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "missing.csv"
         );
 

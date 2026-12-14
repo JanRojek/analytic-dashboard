@@ -93,6 +93,7 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "sales.csv"
         );
 
@@ -205,7 +206,7 @@ public sealed class GetDatasetByIdEndpointTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var dataset = new Dataset(ownerId, "Owned dataset");
         var foreignDataset = new Dataset(Guid.NewGuid(), "Foreign dataset");
-        var foreignVersion = new DatasetVersion(foreignDataset.Id, 1, "private.csv");
+        var foreignVersion = new DatasetVersion(foreignDataset.Id, 1, ImportSourceFormat.Csv, "private.csv");
         foreignVersion.MarkReady($"datasets/{foreignDataset.Id:N}/result.parquet", 25, 4);
 
         await AddDatasetAsync(foreignDataset);

@@ -53,6 +53,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "private-person@example.com.csv"
         );
         var job = new ImportJob(
@@ -232,6 +233,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "private-person@example.com.csv"
         );
         var job = new ImportJob(

@@ -241,6 +241,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 item => item.Id == result.DatasetVersionId,
                 CancellationToken
             );
+            Assert.Equal(ImportSourceFormat.Csv, version.SourceFormat);
             Assert.Equal("source.csv", version.OriginalFileName);
             Assert.Equal(2, version.RowCount);
             Assert.Equal(3, version.ColumnCount);

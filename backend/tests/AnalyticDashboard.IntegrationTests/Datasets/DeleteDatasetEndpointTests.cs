@@ -189,6 +189,7 @@ public sealed class DeleteDatasetEndpointTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "source.csv"
         );
 

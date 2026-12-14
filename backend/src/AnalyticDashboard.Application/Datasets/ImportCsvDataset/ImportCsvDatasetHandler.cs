@@ -82,6 +82,7 @@ public sealed class ImportCsvDatasetHandler
         var version = new DatasetVersion(
             dataset.Id,
             versionNumber: 1,
+            ImportSourceFormat.Csv,
             originalFileName,
             command.FileSizeBytes
         );

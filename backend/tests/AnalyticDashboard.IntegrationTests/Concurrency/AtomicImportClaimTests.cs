@@ -483,7 +483,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
         for (var index = 0; index < count; index++)
         {
             var dataset = new Dataset(sameOwner ? sharedOwnerId : Guid.NewGuid(), "Claim dataset");
-            var version = new DatasetVersion(dataset.Id, 1, "source.csv");
+            var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "source.csv");
             var job = new ImportJob(
                 ImportSourceFormat.Csv,
                 version.Id,

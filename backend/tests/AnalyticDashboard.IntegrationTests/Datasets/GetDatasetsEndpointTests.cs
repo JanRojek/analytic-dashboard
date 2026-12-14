@@ -722,17 +722,17 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             "Historical ready version"
         );
 
-        var ready = new DatasetVersion(datasets[0].Id, 1, "ready.csv");
+        var ready = new DatasetVersion(datasets[0].Id, 1, ImportSourceFormat.Csv, "ready.csv");
         ready.MarkReady("tests/ready.parquet", 120, 4);
 
-        var pending = new DatasetVersion(datasets[1].Id, 1, "pending.csv");
+        var pending = new DatasetVersion(datasets[1].Id, 1, ImportSourceFormat.Csv, "pending.csv");
 
-        var failed = new DatasetVersion(datasets[2].Id, 1, "failed.csv");
+        var failed = new DatasetVersion(datasets[2].Id, 1, ImportSourceFormat.Csv, "failed.csv");
         failed.MarkFailed();
 
-        var olderReady = new DatasetVersion(datasets[4].Id, 1, "older.csv");
+        var olderReady = new DatasetVersion(datasets[4].Id, 1, ImportSourceFormat.Csv, "older.csv");
         olderReady.MarkReady("tests/older.parquet", 75, 2);
-        var currentPending = new DatasetVersion(datasets[4].Id, 2, "current.csv");
+        var currentPending = new DatasetVersion(datasets[4].Id, 2, ImportSourceFormat.Csv, "current.csv");
 
         await AddVersionsAndSetCurrentAsync(
             [ready, pending, failed, olderReady, currentPending],
@@ -775,10 +775,10 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             "Inventory Ready"
         );
 
-        var salesReady = new DatasetVersion(datasets[0].Id, 1, "sales.csv");
+        var salesReady = new DatasetVersion(datasets[0].Id, 1, ImportSourceFormat.Csv, "sales.csv");
         salesReady.MarkReady("tests/sales.parquet", 10, 2);
-        var salesPending = new DatasetVersion(datasets[1].Id, 1, "pending.csv");
-        var inventoryReady = new DatasetVersion(datasets[2].Id, 1, "inventory.csv");
+        var salesPending = new DatasetVersion(datasets[1].Id, 1, ImportSourceFormat.Csv, "pending.csv");
+        var inventoryReady = new DatasetVersion(datasets[2].Id, 1, ImportSourceFormat.Csv,  "inventory.csv");
         inventoryReady.MarkReady("tests/inventory.parquet", 5, 3);
 
         await AddVersionsAndSetCurrentAsync(
@@ -824,7 +824,7 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             (datasets[4], baseDate.AddHours(4))
         );
 
-        var excludedByStatus = new DatasetVersion(datasets[2].Id, 1, "sales.csv");
+        var excludedByStatus = new DatasetVersion(datasets[2].Id, 1, ImportSourceFormat.Csv, "sales.csv");
         excludedByStatus.MarkReady("sales.parquet", 6, 2);
         await AddVersionsAndSetCurrentAsync([excludedByStatus], (datasets[2], excludedByStatus));
 
@@ -882,12 +882,12 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         );
         var otherDataset = Assert.Single(await SeedDatasetsAsync(Guid.NewGuid(), "Another pending"));
 
-        var pending = new DatasetVersion(datasets[0].Id, 1, "pending.csv");
-        var importing = new DatasetVersion(datasets[1].Id, 1, "importing.csv");
-        var failed = new DatasetVersion(datasets[2].Id, 1, "failed.csv");
-        var ready = new DatasetVersion(datasets[3].Id, 1, "ready.csv");
-        var failedUpdate = new DatasetVersion(datasets[3].Id, 2, "update.csv");
-        var foreign = new DatasetVersion(otherDataset.Id, 1, "foreign.csv");
+        var pending = new DatasetVersion(datasets[0].Id, 1, ImportSourceFormat.Csv, "pending.csv");
+        var importing = new DatasetVersion(datasets[1].Id, 1, ImportSourceFormat.Csv, "importing.csv");
+        var failed = new DatasetVersion(datasets[2].Id, 1, ImportSourceFormat.Csv, "failed.csv");
+        var ready = new DatasetVersion(datasets[3].Id, 1, ImportSourceFormat.Csv, "ready.csv");
+        var failedUpdate = new DatasetVersion(datasets[3].Id, 2, ImportSourceFormat.Csv, "update.csv");
+        var foreign = new DatasetVersion(otherDataset.Id, 1, ImportSourceFormat.Csv, "foreign.csv");
         ready.MarkReady("ready.parquet", 12, 3);
         failed.MarkFailed();
         failedUpdate.MarkFailed();
@@ -977,9 +977,9 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var datasets = await SeedDatasetsAsync(ownerId, "Few rows", "Many rows", "Same rows", "No version");
 
-        var few = new DatasetVersion(datasets[0].Id, 1, "few.csv");
-        var many = new DatasetVersion(datasets[1].Id, 1, "many.csv");
-        var same = new DatasetVersion(datasets[2].Id, 1, "same.csv");
+        var few = new DatasetVersion(datasets[0].Id, 1, ImportSourceFormat.Csv, "few.csv");
+        var many = new DatasetVersion(datasets[1].Id, 1, ImportSourceFormat.Csv, "many.csv");
+        var same = new DatasetVersion(datasets[2].Id, 1, ImportSourceFormat.Csv, "same.csv");
         few.MarkReady("few.parquet", 1, 1);
         many.MarkReady("many.parquet", 10, 1);
         same.MarkReady("same.parquet", 10, 1);
@@ -1020,13 +1020,13 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             "Inventory"
         );
 
-        var old = new DatasetVersion(datasets[0].Id, 1, "old.csv");
-        var many = new DatasetVersion(datasets[0].Id, 2, "many.csv");
-        var few = new DatasetVersion(datasets[1].Id, 1, "few.csv");
-        var same = new DatasetVersion(datasets[2].Id, 1, "same.csv");
-        var clean = new DatasetVersion(datasets[3].Id, 1, "clean.csv");
-        var legacy = new DatasetVersion(datasets[4].Id, 1, "legacy.csv");
-        var inventory = new DatasetVersion(datasets[6].Id, 1, "inventory.csv");
+        var old = new DatasetVersion(datasets[0].Id, 1, ImportSourceFormat.Csv, "old.csv");
+        var many = new DatasetVersion(datasets[0].Id, 2, ImportSourceFormat.Csv, "many.csv");
+        var few = new DatasetVersion(datasets[1].Id, 1, ImportSourceFormat.Csv, "few.csv");
+        var same = new DatasetVersion(datasets[2].Id, 1, ImportSourceFormat.Csv, "same.csv");
+        var clean = new DatasetVersion(datasets[3].Id, 1, ImportSourceFormat.Csv, "clean.csv");
+        var legacy = new DatasetVersion(datasets[4].Id, 1, ImportSourceFormat.Csv, "legacy.csv");
+        var inventory = new DatasetVersion(datasets[6].Id, 1, ImportSourceFormat.Csv, "inventory.csv");
 
         old.MarkReady("old.parquet", 200, 10, qualityIssueCount: 9);
         many.MarkReady("many.parquet", 300, 10, qualityIssueCount: 3);

@@ -6,6 +6,8 @@ public sealed class DatasetVersion
 
     public Guid Id { get; private set; }
 
+    public ImportSourceFormat SourceFormat { get; private set; }
+
     public Guid DatasetId { get; private set; }
 
     public int VersionNumber { get; private set; }
@@ -31,16 +33,23 @@ public sealed class DatasetVersion
     public DatasetVersion(
         Guid datasetId,
         int versionNumber,
+        ImportSourceFormat sourceFormat,
         string originalFileName,
         long? sourceFileSizeBytes = null)
-        : this(Guid.NewGuid(), datasetId, versionNumber, originalFileName, sourceFileSizeBytes)
-    {
-    }
+        : this(
+            Guid.NewGuid(),
+            datasetId,
+            versionNumber,
+            sourceFormat,
+            originalFileName,
+            sourceFileSizeBytes
+        ) { }
 
     public DatasetVersion(
         Guid id,
         Guid datasetId,
         int versionNumber,
+        ImportSourceFormat sourceFormat,
         string originalFileName,
         long? sourceFileSizeBytes = null)
     {
@@ -64,6 +73,11 @@ public sealed class DatasetVersion
             );
         }
 
+        if (!Enum.IsDefined(sourceFormat))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sourceFormat));
+        }
+
         if (string.IsNullOrWhiteSpace(originalFileName))
         {
             throw new ArgumentException(
@@ -74,6 +88,7 @@ public sealed class DatasetVersion
         Id = id;
         DatasetId = datasetId;
         VersionNumber = versionNumber;
+        SourceFormat = sourceFormat;
         OriginalFileName = originalFileName;
         if (sourceFileSizeBytes is { } sourceSize)
         {

@@ -29,7 +29,7 @@ public sealed class DatasetManagementEndpointTests : IClassFixture<ApiFixture>
         var ownerId = Guid.NewGuid();
         var dataset = new Dataset(ownerId, "Before");
         var name = string.Concat(Enumerable.Repeat("🚀", Dataset.MaxNameLength));
-        var version = new DatasetVersion(dataset.Id, 1, "source.csv", sourceFileSizeBytes: 150);
+        var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "source.csv", sourceFileSizeBytes: 150);
         version.MarkReady("published.parquet", 10, 4, parquetFileSizeBytes: 800);
 
         await using var scope = _fixture.Services.CreateAsyncScope();

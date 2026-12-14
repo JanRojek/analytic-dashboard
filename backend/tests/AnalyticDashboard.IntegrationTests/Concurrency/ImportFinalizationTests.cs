@@ -696,6 +696,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             var nextVersion = new DatasetVersion(
                 seed.Dataset.Id,
                 2,
+                ImportSourceFormat.Csv,
                 "source.csv"
             );
             var nextJob = new ImportJob(
@@ -886,6 +887,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "source.csv"
         );
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv";

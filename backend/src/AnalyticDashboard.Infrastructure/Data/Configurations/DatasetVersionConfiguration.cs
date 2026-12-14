@@ -34,6 +34,11 @@ public sealed class DatasetVersionConfiguration
         builder.Property(version => version.VersionNumber)
             .IsRequired();
 
+        builder.Property(version => version.SourceFormat)
+            .HasConversion<string>()
+            .IsRequired()
+            .HasMaxLength(20);
+
         builder.Property(version => version.OriginalFileName)
             .IsRequired()
             .HasMaxLength(DatasetVersion.MaxOriginalFileNameLength);

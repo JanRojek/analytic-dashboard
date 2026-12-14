@@ -32,6 +32,7 @@ public sealed class ImportClaimConcurrencyTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(
             dataset.Id,
             1,
+            ImportSourceFormat.Csv,
             "source.csv"
         );
 

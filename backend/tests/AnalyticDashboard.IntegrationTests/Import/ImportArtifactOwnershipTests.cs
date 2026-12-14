@@ -148,8 +148,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
     {
         var resourceOwnerId = Guid.NewGuid();
         var dataset = new Dataset(resourceOwnerId, "Dataset");
-        var previous = new DatasetVersion(dataset.Id, 1, "previous.csv");
-        var next = new DatasetVersion(dataset.Id, 2, "next.csv");
+        var previous = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "previous.csv");
+        var next = new DatasetVersion(dataset.Id, 2, ImportSourceFormat.Csv, "next.csv");
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{next.Id:N}/source.csv";
         var job = new ImportJob(ImportSourceFormat.Csv, next.Id, "next.csv", sourceKey);
 
@@ -285,7 +285,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
         var resourceOwnerId = Guid.NewGuid();
         var publishedDataset = new Dataset(resourceOwnerId, "Published dataset");
         var removedDataset = new Dataset(resourceOwnerId, "Removed dataset");
-        var version = new DatasetVersion(publishedDataset.Id, 1, "source.csv");
+        var version = new DatasetVersion(publishedDataset.Id, 1, ImportSourceFormat.Csv, "source.csv");
         var publishedKey = $"datasets/{publishedDataset.Id:N}/versions/{version.Id:N}/attempts/{Guid.NewGuid():N}.parquet";
         var removedKey = $"datasets/{removedDataset.Id:N}/versions/{Guid.NewGuid():N}/attempts/{Guid.NewGuid():N}.parquet";
 
