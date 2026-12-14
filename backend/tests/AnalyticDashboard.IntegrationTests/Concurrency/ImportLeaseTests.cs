@@ -839,6 +839,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
             "source.csv"
         );
         var job = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "source.csv",
             $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"

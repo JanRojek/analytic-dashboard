@@ -89,6 +89,7 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
         );
 
         var job = ImportJob.CreateValidated(
+            session.SourceFormat,
             version.Id,
             session.OriginalFileName,
             session.SourceStorageKey,

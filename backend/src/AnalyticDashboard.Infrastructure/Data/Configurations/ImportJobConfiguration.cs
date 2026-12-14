@@ -16,6 +16,11 @@ public sealed class ImportJobConfiguration
 
         builder.HasKey(job => job.Id);
 
+        builder.Property(job => job.SourceFormat)
+            .HasConversion<string>()
+            .IsRequired()
+            .HasMaxLength(20);
+
         builder.Property(job => job.DatasetVersionId)
             .IsRequired();
 

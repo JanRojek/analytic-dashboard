@@ -90,6 +90,7 @@ public sealed class ImportCsvDatasetHandler
             $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv";
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             originalFileName,
             sourceStorageKey

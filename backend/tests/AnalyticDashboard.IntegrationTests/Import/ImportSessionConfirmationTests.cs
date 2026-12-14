@@ -224,6 +224,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
             Assert.Equal(result.ImportJobId, job.Id);
             Assert.Equal(ImportJobStatus.Completed, job.Status);
+            Assert.Equal(ImportSourceFormat.Csv, job.SourceFormat);
             Assert.Equal("VARCHAR", job.Plan!.Columns[0].Type);
             Assert.Equal(skipLeadingLines, job.Plan.Configuration.SkipLeadingLines);
             Assert.Equal(fileEncoding, job.Plan.Configuration.Encoding);

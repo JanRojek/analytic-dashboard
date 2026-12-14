@@ -132,6 +132,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
         var version = new DatasetVersion(dataset.Id, 1, "source.csv");
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "source.csv",
             $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"

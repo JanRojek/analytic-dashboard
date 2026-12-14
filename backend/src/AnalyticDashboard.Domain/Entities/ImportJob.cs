@@ -6,6 +6,8 @@ public sealed class ImportJob
 {
     public Guid Id { get; private set; }
 
+    public ImportSourceFormat SourceFormat { get; private set; }
+
     public Guid DatasetVersionId { get; private set; }
 
     public string SourceFileName { get; private set; }
@@ -29,10 +31,16 @@ public sealed class ImportJob
     public DateTime? CompletedAtUtc { get; private set; }
 
     public ImportJob(
+        ImportSourceFormat sourceFormat,
         Guid datasetVersionId,
         string sourceFileName,
         string sourceStorageKey)
     {
+        if (!Enum.IsDefined(sourceFormat))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sourceFormat));
+        }
+
         if (datasetVersionId == Guid.Empty)
         {
             throw new ArgumentException(
@@ -55,6 +63,7 @@ public sealed class ImportJob
         }
 
         Id = Guid.NewGuid();
+        SourceFormat = sourceFormat;
         DatasetVersionId = datasetVersionId;
         SourceFileName = sourceFileName;
         SourceStorageKey = sourceStorageKey;
@@ -63,6 +72,7 @@ public sealed class ImportJob
     }
 
     public static ImportJob CreateValidated(
+        ImportSourceFormat sourceFormat,
         Guid datasetVersionId,
         string sourceFileName,
         string sourceStorageKey,
@@ -75,7 +85,7 @@ public sealed class ImportJob
             throw new ArgumentException("The import plan must be validated.", nameof(plan));
         }
 
-        return new ImportJob(datasetVersionId, sourceFileName, sourceStorageKey)
+        return new ImportJob(sourceFormat, datasetVersionId, sourceFileName, sourceStorageKey)
         {
             Plan = plan
         };

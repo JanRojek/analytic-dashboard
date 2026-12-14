@@ -83,6 +83,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         string? resultStorageKey = null;
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",
             sourceStorageKey
@@ -333,6 +334,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
 
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "missing.csv",
             sourceStorageKey

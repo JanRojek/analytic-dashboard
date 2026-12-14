@@ -485,6 +485,7 @@ public sealed class AtomicImportClaimTests : IClassFixture<ApiFixture>
             var dataset = new Dataset(sameOwner ? sharedOwnerId : Guid.NewGuid(), "Claim dataset");
             var version = new DatasetVersion(dataset.Id, 1, "source.csv");
             var job = new ImportJob(
+                ImportSourceFormat.Csv,
                 version.Id,
                 "source.csv",
                 $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"

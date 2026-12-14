@@ -267,6 +267,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
             "source.csv"
         );
         var job = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             version.OriginalFileName,
             $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"

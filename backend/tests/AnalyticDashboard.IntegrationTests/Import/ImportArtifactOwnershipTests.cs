@@ -151,7 +151,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
         var previous = new DatasetVersion(dataset.Id, 1, "previous.csv");
         var next = new DatasetVersion(dataset.Id, 2, "next.csv");
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{next.Id:N}/source.csv";
-        var job = new ImportJob(next.Id, "next.csv", sourceKey);
+        var job = new ImportJob(ImportSourceFormat.Csv, next.Id, "next.csv", sourceKey);
 
         await using var seedScope = _fixture.Services.CreateAsyncScope();
         var seedContext = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();

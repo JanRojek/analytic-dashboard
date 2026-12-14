@@ -201,6 +201,11 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<string>("SourceFormat")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("SourceStorageKey")
                         .IsRequired()
                         .HasMaxLength(500)

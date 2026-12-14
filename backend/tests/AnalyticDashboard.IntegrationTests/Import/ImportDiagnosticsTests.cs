@@ -56,6 +56,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             "private-person@example.com.csv"
         );
         var job = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             version.OriginalFileName,
             $"datasets/{dataset.Id:N}/private-person@example.com/source.csv"
@@ -234,6 +235,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             "private-person@example.com.csv"
         );
         var job = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             version.OriginalFileName,
             $"datasets/{dataset.Id:N}/source.csv"

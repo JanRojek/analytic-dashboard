@@ -70,6 +70,7 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         var sourceStorageKey = $"tests/import-jobs/{Guid.NewGuid():N}/source.csv";
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",
             sourceStorageKey
@@ -153,6 +154,7 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         var sourceStorageKey = $"tests/import-jobs/{Guid.NewGuid():N}/source.csv";
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",
             sourceStorageKey
@@ -209,6 +211,7 @@ public sealed class GetImportStatusEndpointTests : IClassFixture<ApiFixture>
         var sourceStorageKey = $"tests/import-jobs/{Guid.NewGuid():N}/source.csv";
 
         var importJob = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",
             sourceStorageKey

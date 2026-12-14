@@ -36,6 +36,7 @@ public sealed class ImportClaimConcurrencyTests : IClassFixture<ApiFixture>
         );
 
         var job = new ImportJob(
+            ImportSourceFormat.Csv,
             version.Id,
             "source.csv",
             $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"
