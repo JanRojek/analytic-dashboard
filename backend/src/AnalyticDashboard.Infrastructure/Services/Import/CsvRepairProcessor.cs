@@ -25,7 +25,7 @@ internal static class CsvRepairProcessor
     public static async Task<CsvPreparedSource> PrepareAsync(
         string utf8Path,
         string workspacePath,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken)
     {
         utf8Path = await CsvFragmentRepairProcessor.ApplyAsync(
@@ -147,7 +147,7 @@ internal static class CsvRepairProcessor
 
     private static async Task<(CsvStructuralDiagnostics Diagnostics, CsvRepairSummary Summary)> AnalyzeAsync(
         string sourcePath,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         IReadOnlyDictionary<long, CsvManualCorrection> corrections,
         CancellationToken cancellationToken,
         Action<CsvRecordInfo, RepairAction>? onRecord = null)
@@ -307,7 +307,7 @@ internal static class CsvRepairProcessor
 
     private static RepairAction GetAction(
         CsvRecordInfo record,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         IReadOnlyDictionary<long, CsvManualCorrection> corrections)
     {
         if (plan.Configuration.HasHeader && record.RecordNumber == 1)
@@ -352,7 +352,7 @@ internal static class CsvRepairProcessor
     private static async Task WriteRepairedAsync(
         string sourcePath,
         string repairedPath,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         IReadOnlyDictionary<long, CsvManualCorrection> corrections,
         CsvStructuralDiagnostics originalDiagnostics,
         CsvRepairSummary originalSummary,

@@ -4,6 +4,6 @@ namespace AnalyticDashboard.Api.Contracts.Datasets;
 
 public sealed record ImportSessionValidationResponse(
     long Revision,
-    CsvImportPlan Plan,
+    DelimitedTextImportPlan Plan,
     CsvStructuralDiagnosticsResponse? Diagnostics = null
 );

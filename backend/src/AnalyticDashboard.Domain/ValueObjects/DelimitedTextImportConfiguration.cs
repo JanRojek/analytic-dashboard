@@ -1,6 +1,8 @@
+using AnalyticDashboard.Domain.Entities;
+
 namespace AnalyticDashboard.Domain.ValueObjects;
 
-public sealed record CsvImportConfiguration
+public sealed record DelimitedTextImportConfiguration : IImportConfiguration
 {
     public char Delimiter { get; }
 
@@ -18,7 +20,12 @@ public sealed record CsvImportConfiguration
 
     public const int MaxSkipLeadingLines = 10_000;
 
-    public CsvImportConfiguration(
+    public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
+    {
+        return sourceFormat == ImportSourceFormat.Csv;
+    }
+
+    public DelimitedTextImportConfiguration(
         char delimiter,
         CsvFileEncoding encoding,
         bool hasHeader,

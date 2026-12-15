@@ -1,5 +1,6 @@
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 
 namespace AnalyticDashboard.Application.Datasets.ImportSessions;
 
@@ -34,7 +35,10 @@ public sealed class GetImportSessionRawPreviewHandler
             return new GetImportSessionRawPreviewResult.NotFound();
         }
 
-        if (session.Status != ImportSessionStatus.Ready)
+        if (session.Status != ImportSessionStatus.Ready
+            || session.SourceFormat != ImportSourceFormat.Csv
+            || (session.Configuration is not null
+            && session.Configuration is not DelimitedTextImportConfiguration))
         {
             return new GetImportSessionRawPreviewResult.Conflict();
         }
@@ -45,7 +49,7 @@ public sealed class GetImportSessionRawPreviewHandler
         {
             preview = await _reader.ReadRawAsync(
                 session.SourceStorageKey,
-                query.Encoding ?? session.Configuration?.Encoding,
+                query.Encoding ?? (session.Configuration as DelimitedTextImportConfiguration)?.Encoding,
                 query.Offset,
                 query.SkipLeadingLines,
                 cancellationToken

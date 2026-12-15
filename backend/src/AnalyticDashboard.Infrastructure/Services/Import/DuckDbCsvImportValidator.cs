@@ -31,7 +31,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
 
     public async Task<CsvValidationSummary> ValidateAsync(
         string sourceStorageKey,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken)
     {
         if (!await Slots.WaitAsync(0, cancellationToken))
@@ -85,7 +85,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
 
     private async Task<CsvValidationSummary> ValidateCoreAsync(
         string sourcePath,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken)
     {
         var workspace = Directory.CreateTempSubdirectory("aperture-csv-validation-");

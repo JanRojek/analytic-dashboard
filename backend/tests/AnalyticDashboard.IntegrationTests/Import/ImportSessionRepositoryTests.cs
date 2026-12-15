@@ -35,7 +35,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
             now,
             TimeSpan.FromHours(24)
         );
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Windows1250,
             true,
@@ -93,7 +93,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
             item => item.Id == session.DatasetVersionId, CancellationToken)
         );
 
-        first.SetConfiguration(new CsvImportConfiguration(
+        first.SetConfiguration(new DelimitedTextImportConfiguration(
             ',',
             CsvFileEncoding.Utf8,
             false,
@@ -102,7 +102,7 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
             true),
             now
         );
-        second.SetConfiguration(new CsvImportConfiguration(
+        second.SetConfiguration(new DelimitedTextImportConfiguration(
             '|',
             CsvFileEncoding.Utf8,
             true,

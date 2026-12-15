@@ -18,7 +18,7 @@ public sealed class ImportSessionTests
         TimeSpan.FromHours(24)
     );
 
-    private static CsvImportConfiguration CreateConfiguration(char delimiter = ',') => new(
+    private static DelimitedTextImportConfiguration CreateConfiguration(char delimiter = ',') => new(
         delimiter, CsvFileEncoding.Utf8, true, '"', '"', false
     );
 
@@ -133,7 +133,7 @@ public sealed class ImportSessionTests
             }
             """;
 
-        var configuration = JsonSerializer.Deserialize<CsvImportConfiguration>(json);
+        var configuration = JsonSerializer.Deserialize<DelimitedTextImportConfiguration>(json);
 
         Assert.NotNull(configuration);
         Assert.Equal(0, configuration.SkipLeadingLines);
@@ -158,7 +158,7 @@ public sealed class ImportSessionTests
             }
             """;
 
-        var legacy = JsonSerializer.Deserialize<CsvImportPlan>(json);
+        var legacy = JsonSerializer.Deserialize<DelimitedTextImportPlan>(json);
 
         Assert.NotNull(legacy);
         Assert.Equal(3, legacy.ValidatedRowCount);
@@ -178,7 +178,7 @@ public sealed class ImportSessionTests
         var contentSha256 = new string('A', 64);
         var validated = changed.WithValidation(2, summary, contentSha256);
 
-        var roundTrip = JsonSerializer.Deserialize<CsvImportPlan>(
+        var roundTrip = JsonSerializer.Deserialize<DelimitedTextImportPlan>(
             JsonSerializer.Serialize(validated)
         );
 
@@ -214,7 +214,7 @@ public sealed class ImportSessionTests
             new CsvRepairSummary(0, 0, 0, 0, 0, 1, 0, 1),
             contentSha256
         );
-        var manualRoundTrip = JsonSerializer.Deserialize<CsvImportPlan>(JsonSerializer.Serialize(validatedManual));
+        var manualRoundTrip = JsonSerializer.Deserialize<DelimitedTextImportPlan>(JsonSerializer.Serialize(validatedManual));
 
         Assert.NotNull(manualRoundTrip);
         Assert.Equal(manualCorrection, Assert.Single(manualRoundTrip.ManualCorrections));
@@ -234,7 +234,7 @@ public sealed class ImportSessionTests
             contentSha256
         );
 
-        var fragmentRoundTrip = JsonSerializer.Deserialize<CsvImportPlan>(
+        var fragmentRoundTrip = JsonSerializer.Deserialize<DelimitedTextImportPlan>(
             JsonSerializer.Serialize(validatedFragment)
         );
 
@@ -250,11 +250,11 @@ public sealed class ImportSessionTests
     [Fact]
     public void Plan_ShouldAcceptIncreasedCorrectionCountsAndRejectExcessEntries()
     {
-        var plan = new CsvImportPlan(CreateConfiguration(), [new("Id", "VARCHAR")]);
-        var manual = Enumerable.Range(2, CsvImportPlan.MaxManualCorrections)
+        var plan = new DelimitedTextImportPlan(CreateConfiguration(), [new("Id", "VARCHAR")]);
+        var manual = Enumerable.Range(2, DelimitedTextImportPlan.MaxManualCorrections)
             .Select(number => new CsvManualCorrection(number, true, null))
             .ToArray();
-        var fragments = Enumerable.Range(0, CsvImportPlan.MaxFragmentCorrections)
+        var fragments = Enumerable.Range(0, DelimitedTextImportPlan.MaxFragmentCorrections)
             .Select(offset => new CsvFragmentCorrection(offset, "a", "b"))
             .ToArray();
 
@@ -264,26 +264,26 @@ public sealed class ImportSessionTests
         Assert.Equal(1000, corrected.FragmentCorrections.Count);
 
         Assert.Throws<ArgumentException>(() => corrected.WithManualCorrections(
-            [.. manual, new CsvManualCorrection(CsvImportPlan.MaxManualCorrections + 2L, true, null)]
+            [.. manual, new CsvManualCorrection(DelimitedTextImportPlan.MaxManualCorrections + 2L, true, null)]
         ));
         Assert.Throws<ArgumentException>(() => corrected.WithFragmentCorrections(
-            [.. fragments, new CsvFragmentCorrection(CsvImportPlan.MaxFragmentCorrections, "a", "b")]
+            [.. fragments, new CsvFragmentCorrection(DelimitedTextImportPlan.MaxFragmentCorrections, "a", "b")]
         ));
     }
 
     [Fact]
     public void Plan_ShouldEnforceSharedTextBudgetAcrossBothCorrectionKinds()
     {
-        var plan = new CsvImportPlan(CreateConfiguration(), [new("Id", "VARCHAR")]);
-        var text = new string('a', CsvImportPlan.MaxReplacementChars);
-        var fullReplacements = CsvImportPlan.MaxTotalReplacementChars / CsvImportPlan.MaxReplacementChars - 1;
+        var plan = new DelimitedTextImportPlan(CreateConfiguration(), [new("Id", "VARCHAR")]);
+        var text = new string('a', DelimitedTextImportPlan.MaxReplacementChars);
+        var fullReplacements = DelimitedTextImportPlan.MaxTotalReplacementChars / DelimitedTextImportPlan.MaxReplacementChars - 1;
         var manual = Enumerable.Range(2, fullReplacements)
             .Select(number => new CsvManualCorrection(number, false, text))
             .ToArray();
         var fragment = new CsvFragmentCorrection(
             0,
             "x",
-            new string('b', CsvImportPlan.MaxReplacementChars - 1)
+            new string('b', DelimitedTextImportPlan.MaxReplacementChars - 1)
         );
 
         var corrected = plan.WithFragmentCorrections([fragment]).WithManualCorrections(manual);
@@ -314,8 +314,94 @@ public sealed class ImportSessionTests
     public void Configuration_ShouldRejectUnsupportedValues()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => CreateConfiguration('x'));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CsvImportConfiguration(',', (CsvFileEncoding)100, true, '"', '"', false));
-        Assert.Throws<ArgumentException>(() => new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, null, '"', false));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, 'x', null, false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DelimitedTextImportConfiguration(',', (CsvFileEncoding)100, true, '"', '"', false));
+        Assert.Throws<ArgumentException>(() => new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, null, '"', false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, 'x', null, false));
+    }
+
+    [Theory]
+    [InlineData(ImportSourceFormat.Csv, true)]
+    [InlineData((ImportSourceFormat)999, false)]
+    public void Configuration_ShouldReportSupportedSourceFormats(
+        ImportSourceFormat sourceFormat,
+        bool expected)
+    {
+        IImportConfiguration configuration = CreateConfiguration();
+
+        Assert.Equal(
+            expected,
+            configuration.SupportsSourceFormat(sourceFormat)
+        );
+    }
+
+    [Fact]
+    public void SetValidatedPlan_ShouldAcceptEquivalentConfigurationAndChangedColumnTypes()
+    {
+        var session = CreateSession();
+        session.MarkReady(Now);
+
+        var previewConfiguration = CreateConfiguration();
+        var validatedConfiguration = CreateConfiguration();
+
+        Assert.NotSame(previewConfiguration, validatedConfiguration);
+
+        var preview = new DelimitedTextImportPlan(
+            previewConfiguration,
+            [new("Id", "VARCHAR")]
+        );
+
+        session.SetPreview(preview, Now);
+
+        var validated = new DelimitedTextImportPlan(
+            validatedConfiguration,
+            [new("Id", "BIGINT")],
+            validatedRowCount: 10
+        );
+
+        session.SetValidatedPlan(validated, Now);
+
+        Assert.Same(validated, session.Plan);
+        Assert.Equal(3L, session.Revision);
+    }
+
+    [Theory]
+    [InlineData("Name", "Id")]
+    [InlineData("Id", "Description")]
+    public void SetValidatedPlan_ShouldRejectChangedColumnNamesOrOrder(
+        string firstColumn,
+        string secondColumn)
+    {
+        var session = CreateSession();
+        session.MarkReady(Now);
+
+        var configuration = CreateConfiguration();
+
+        var preview = new DelimitedTextImportPlan(
+            configuration,
+            [
+                new("Id", "VARCHAR"),
+                new("Name", "VARCHAR")
+            ]
+        );
+
+        session.SetPreview(preview, Now);
+
+        var revision = session.Revision;
+
+        var validated = new DelimitedTextImportPlan(
+            configuration,
+            [
+                new(firstColumn, "VARCHAR"),
+                new(secondColumn, "VARCHAR")
+            ],
+            validatedRowCount: 10
+        );
+
+        Assert.Throws<InvalidOperationException>(
+            () => session.SetValidatedPlan(validated, Now)
+        );
+
+        Assert.Equal(revision, session.Revision);
+        Assert.Same(preview, session.Plan);
     }
 }

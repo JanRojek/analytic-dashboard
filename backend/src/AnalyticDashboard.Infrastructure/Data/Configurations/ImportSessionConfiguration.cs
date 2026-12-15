@@ -1,10 +1,8 @@
-using System.Text.Json;
-
 using AnalyticDashboard.Domain.Entities;
-using AnalyticDashboard.Domain.ValueObjects;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using AnalyticDashboard.Infrastructure.Data.Serialization;
 
 namespace AnalyticDashboard.Infrastructure.Data.Configurations;
 
@@ -57,8 +55,8 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
 
         builder.Property(session => session.Plan)
             .HasConversion(
-                plan => JsonSerializer.Serialize(plan, (JsonSerializerOptions?)null),
-                json => JsonSerializer.Deserialize<CsvImportPlan>(json, (JsonSerializerOptions?)null)!
+                plan => ImportJsonSerializer.SerializePlan(plan!),
+                json => ImportJsonSerializer.DeserializePlan(json)
             )
             .HasColumnType("jsonb");
 
@@ -72,8 +70,8 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
 
         builder.Property(session => session.Configuration)
             .HasConversion(
-                configuration => JsonSerializer.Serialize(configuration, (JsonSerializerOptions?)null),
-                json => JsonSerializer.Deserialize<CsvImportConfiguration>(json, (JsonSerializerOptions?)null)!
+                configuration => ImportJsonSerializer.SerializeConfiguration(configuration!),
+                json => ImportJsonSerializer.DeserializeConfiguration(json)
             )
             .HasColumnType("jsonb");
 

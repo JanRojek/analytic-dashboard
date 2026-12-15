@@ -66,7 +66,7 @@ public sealed class ImportSessionRobustnessTests
                 summary = new CsvRepairSummary(1, 1, 1, 2, 0, 0);
                 break;
             case "no-quote":
-                configuration = new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, null, null, false);
+                configuration = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, null, null, false);
                 source = "Id,Text,Amount\n1,a\"b\n2,c,20";
                 prepared = "Id,Text,Amount\n1,a\"b,\n2,c,20";
                 rows = [["1", "a\"b", null], ["2", "c", "20"]];
@@ -114,7 +114,7 @@ public sealed class ImportSessionRobustnessTests
                 throw new ArgumentOutOfRangeException(nameof(scenario));
         }
 
-        var plan = new CsvImportPlan(
+        var plan = new DelimitedTextImportPlan(
             configuration,
             Columns(),
             repairOptions: options,
@@ -141,7 +141,7 @@ public sealed class ImportSessionRobustnessTests
         using var workspace = new TestStorage();
         await workspace.SaveSourceAsync(source);
 
-        var plan = new CsvImportPlan(
+        var plan = new DelimitedTextImportPlan(
             Configuration(hasHeader: hasHeader),
             Columns(),
             repairOptions: new CsvRepairOptions(true, true, true, hasHeader)
@@ -188,7 +188,7 @@ public sealed class ImportSessionRobustnessTests
             rows.Add([id, "Paris", "10"]);
         }
 
-        var plan = new CsvImportPlan(
+        var plan = new DelimitedTextImportPlan(
             Configuration(),
             Columns(),
             manualCorrections: manual,
@@ -216,7 +216,7 @@ public sealed class ImportSessionRobustnessTests
             rows.Add([id, "Paris", null]);
         }
 
-        var plan = new CsvImportPlan(
+        var plan = new DelimitedTextImportPlan(
             Configuration(),
             Columns(),
             repairOptions: new CsvRepairOptions(PadMissingTrailingFields: true)
@@ -234,7 +234,7 @@ public sealed class ImportSessionRobustnessTests
     private static async Task AssertImportAsync(
         string source,
         string prepared,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CsvRepairSummary summary,
         IReadOnlyList<string?[]> rows)
     {
@@ -312,9 +312,9 @@ public sealed class ImportSessionRobustnessTests
         await workspace.AssertSourceAsync(source);
     }
 
-    private static CsvImportConfiguration Configuration(char delimiter = ',', bool hasHeader = true)
+    private static DelimitedTextImportConfiguration Configuration(char delimiter = ',', bool hasHeader = true)
     {
-        return new CsvImportConfiguration(delimiter, CsvFileEncoding.Utf8, hasHeader, '"', '"', false);
+        return new DelimitedTextImportConfiguration(delimiter, CsvFileEncoding.Utf8, hasHeader, '"', '"', false);
     }
 
     private static CsvImportColumn[] Columns()

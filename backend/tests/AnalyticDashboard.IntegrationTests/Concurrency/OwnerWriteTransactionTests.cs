@@ -1,4 +1,4 @@
-﻿using System.Data.Common;
+using System.Data.Common;
 
 using AnalyticDashboard.Application.Dashboards.DeleteDashboard;
 using AnalyticDashboard.Application.Dashboards.DuplicateDashboard;
@@ -122,12 +122,12 @@ public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
             now,
             TimeSpan.FromHours(1)
         );
-        var configuration = new CsvImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
+        var configuration = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
         CsvImportColumn[] columns = [new("Amount", "BIGINT")];
 
         session.MarkReady(now);
-        session.SetPreview(new CsvImportPlan(configuration, columns), now);
-        session.SetValidatedPlan(new CsvImportPlan(configuration, columns, validatedRowCount: 1), now);
+        session.SetPreview(new DelimitedTextImportPlan(configuration, columns), now);
+        session.SetValidatedPlan(new DelimitedTextImportPlan(configuration, columns, validatedRowCount: 1), now);
 
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();

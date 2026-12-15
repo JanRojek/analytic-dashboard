@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace AnalyticDashboard.Domain.ValueObjects;
 
-public sealed class CsvImportPlan
+public sealed class DelimitedTextImportPlan : IImportPlan
 {
     private static readonly HashSet<string> SupportedTypes = new(StringComparer.Ordinal)
     {
@@ -12,7 +12,9 @@ public sealed class CsvImportPlan
         "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP WITH TIME ZONE", "TIMESTAMPTZ"
     };
 
-    public CsvImportConfiguration Configuration { get; }
+    public DelimitedTextImportConfiguration Configuration { get; }
+
+    IImportConfiguration IImportPlan.Configuration => Configuration;
 
     public IReadOnlyList<CsvImportColumn> Columns { get; }
 
@@ -36,9 +38,15 @@ public sealed class CsvImportPlan
 
     public const int MaxTotalReplacementChars = 4 * 1024 * 1024;
 
+    public bool HasSameColumnNamesAs(IImportPlan other)
+    {
+        return other is DelimitedTextImportPlan plan && Columns.Select(column => column.Name)
+            .SequenceEqual(plan.Columns.Select(column => column.Name));
+    }
+
     [JsonConstructor]
-    public CsvImportPlan(
-        CsvImportConfiguration configuration,
+    public DelimitedTextImportPlan(
+        DelimitedTextImportConfiguration configuration,
         IReadOnlyList<CsvImportColumn> columns,
         int? validatedRowCount = null,
         CsvRepairOptions? repairOptions = null,
@@ -192,11 +200,11 @@ public sealed class CsvImportPlan
         return type is not null && SupportedTypes.Contains(type);
     }
 
-    public CsvImportPlan WithTypes(IReadOnlyList<string>? types)
+    public DelimitedTextImportPlan WithTypes(IReadOnlyList<string>? types)
     {
         if (types is null)
         {
-            return new CsvImportPlan(
+            return new DelimitedTextImportPlan(
                 Configuration,
                 Columns,
                 repairOptions: RepairOptions,
@@ -215,7 +223,7 @@ public sealed class CsvImportPlan
             types[index]
         )).ToArray();
 
-        return new CsvImportPlan(
+        return new DelimitedTextImportPlan(
             Configuration,
             columns,
             repairOptions: RepairOptions,
@@ -224,11 +232,11 @@ public sealed class CsvImportPlan
         );
     }
 
-    public CsvImportPlan WithRepairOptions(CsvRepairOptions options)
+    public DelimitedTextImportPlan WithRepairOptions(CsvRepairOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        return new CsvImportPlan(
+        return new DelimitedTextImportPlan(
             Configuration,
             Columns,
             repairOptions: options,
@@ -237,11 +245,11 @@ public sealed class CsvImportPlan
         );
     }
 
-    public CsvImportPlan WithManualCorrections(IReadOnlyList<CsvManualCorrection> corrections)
+    public DelimitedTextImportPlan WithManualCorrections(IReadOnlyList<CsvManualCorrection> corrections)
     {
         ArgumentNullException.ThrowIfNull(corrections);
 
-        return new CsvImportPlan(
+        return new DelimitedTextImportPlan(
             Configuration,
             Columns,
             repairOptions: RepairOptions,
@@ -250,7 +258,7 @@ public sealed class CsvImportPlan
         );
     }
 
-    public CsvImportPlan WithFragmentCorrections(IReadOnlyList<CsvFragmentCorrection> corrections)
+    public DelimitedTextImportPlan WithFragmentCorrections(IReadOnlyList<CsvFragmentCorrection> corrections)
     {
         ArgumentNullException.ThrowIfNull(corrections);
 
@@ -259,7 +267,7 @@ public sealed class CsvImportPlan
             throw new ArgumentException("Invalid CSV fragment corrections.", nameof(corrections));
         }
 
-        return new CsvImportPlan(
+        return new DelimitedTextImportPlan(
             Configuration,
             Columns,
             repairOptions: RepairOptions,
@@ -270,12 +278,12 @@ public sealed class CsvImportPlan
         );
     }
 
-    public CsvImportPlan WithValidation(
+    public DelimitedTextImportPlan WithValidation(
         int rowCount,
         CsvRepairSummary? repairSummary = null,
         string? validatedContentSha256 = null)
     {
-        return new CsvImportPlan(
+        return new DelimitedTextImportPlan(
             Configuration,
             Columns,
             rowCount,

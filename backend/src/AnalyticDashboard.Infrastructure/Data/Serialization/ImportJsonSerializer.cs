@@ -1,0 +1,74 @@
+﻿using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+
+using AnalyticDashboard.Domain.ValueObjects;
+
+namespace AnalyticDashboard.Infrastructure.Data.Serialization;
+
+public static class ImportJsonSerializer
+{
+    private static readonly JsonSerializerOptions Options = CreateOptions();
+
+    public static string SerializeConfiguration(IImportConfiguration configuration)
+    {
+        return JsonSerializer.Serialize(configuration, Options);
+    }
+
+    public static IImportConfiguration DeserializeConfiguration(string json)
+    {
+        return JsonSerializer.Deserialize<IImportConfiguration>(json, Options)
+            ?? throw new JsonException("Import configuration cannot be null.");
+    }
+
+    public static string SerializePlan(IImportPlan plan)
+    {
+        return JsonSerializer.Serialize(plan, Options);
+    }
+
+    public static IImportPlan DeserializePlan(string json)
+    {
+        return JsonSerializer.Deserialize<IImportPlan>(json, Options)
+            ?? throw new JsonException("Import plan cannot be null.");
+    }
+
+    private static JsonSerializerOptions CreateOptions()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+
+        resolver.Modifiers.Add(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(IImportConfiguration))
+            {
+                typeInfo.PolymorphismOptions = new JsonPolymorphismOptions
+                {
+                    DerivedTypes =
+                    {
+                        new JsonDerivedType(
+                            typeof(DelimitedTextImportConfiguration),
+                            "delimited-text"
+                        )
+                    }
+                };
+            }
+            else if (typeInfo.Type == typeof(IImportPlan))
+            {
+                typeInfo.PolymorphismOptions = new JsonPolymorphismOptions
+                {
+                    DerivedTypes =
+                    {
+                        new JsonDerivedType(
+                            typeof(DelimitedTextImportPlan),
+                            "delimited-text"
+                        )
+                    }
+                };
+            }
+        });
+
+        return new JsonSerializerOptions
+        {
+            TypeInfoResolver = resolver,
+            AllowOutOfOrderMetadataProperties = true
+        };
+    }
+}

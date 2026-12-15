@@ -1,9 +1,7 @@
-﻿using System.Text.Json;
-
 using AnalyticDashboard.Domain.Entities;
-using AnalyticDashboard.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using AnalyticDashboard.Infrastructure.Data.Serialization;
 
 namespace AnalyticDashboard.Infrastructure.Data.Configurations;
 
@@ -34,8 +32,8 @@ public sealed class ImportJobConfiguration
 
         builder.Property(job => job.Plan)
             .HasConversion(
-                plan => JsonSerializer.Serialize(plan, (JsonSerializerOptions?)null),
-                json => JsonSerializer.Deserialize<CsvImportPlan>(json, (JsonSerializerOptions?)null)!
+                plan => ImportJsonSerializer.SerializePlan(plan!),
+                json => ImportJsonSerializer.DeserializePlan(json)
             )
             .HasColumnType("jsonb");
 

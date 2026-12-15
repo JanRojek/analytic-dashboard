@@ -8,7 +8,7 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 internal static class CsvStructureInspector
 {
     internal const int MaxReportedIssues = 100;
-    private const int MaxRawRecordChars = CsvImportPlan.MaxReplacementChars;
+    private const int MaxRawRecordChars = DelimitedTextImportPlan.MaxReplacementChars;
     private const int MaxComparableHeaderChars = 64 * 1024;
 
     private enum FieldState
@@ -22,7 +22,7 @@ internal static class CsvStructureInspector
 
     public static async Task<CsvStructuralDiagnostics> InspectAsync(
         string utf8Path,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
         Action<CsvRecordInfo>? onRecord = null)
     {
@@ -41,7 +41,7 @@ internal static class CsvStructureInspector
 
     internal static async Task<CsvStructuralDiagnostics> InspectAsync(
         TextReader reader,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
         Action<CsvRecordInfo>? onRecord = null)
     {

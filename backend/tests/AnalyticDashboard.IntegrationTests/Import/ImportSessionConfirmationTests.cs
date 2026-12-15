@@ -46,7 +46,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         int skipLeadingLines)
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             fileEncoding,
             true,
@@ -225,9 +225,11 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(result.ImportJobId, job.Id);
             Assert.Equal(ImportJobStatus.Completed, job.Status);
             Assert.Equal(ImportSourceFormat.Csv, job.SourceFormat);
-            Assert.Equal("VARCHAR", job.Plan!.Columns[0].Type);
-            Assert.Equal(skipLeadingLines, job.Plan.Configuration.SkipLeadingLines);
-            Assert.Equal(fileEncoding, job.Plan.Configuration.Encoding);
+            var storedPlan = Assert.IsType<DelimitedTextImportPlan>(job.Plan);
+
+            Assert.Equal("VARCHAR", storedPlan.Columns[0].Type);
+            Assert.Equal(skipLeadingLines, storedPlan.Configuration.SkipLeadingLines);
+            Assert.Equal(fileEncoding, storedPlan.Configuration.Encoding);
 
             var dataset = await context.Datasets.SingleAsync(
                 item => item.Id == result.DatasetId,
@@ -246,7 +248,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(2, version.RowCount);
             Assert.Equal(3, version.ColumnCount);
             Assert.Equal(0, version.QualityIssueCount);
-            Assert.Equal((long)bytes.Length, version.SourceFileSizeBytes);
+            Assert.Equal(bytes.Length, version.SourceFileSizeBytes);
             var parquetSize = await storage.ExecuteWithReadLeaseAsync(
                 version.StorageKey!,
                 (path, _) => Task.FromResult(new FileInfo(path).Length),
@@ -302,7 +304,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     public async Task Validate_ShouldRejectUnclosedQuoteAndPreventConfirmation()
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
             true,
@@ -375,7 +377,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     {
         var resourceOwnerId = Guid.NewGuid();
 
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
             true,
@@ -464,7 +466,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     public async Task ValidateAndConfirm_ShouldReplayAcceptedRepairsWithoutChangingSource()
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
             true,
@@ -598,9 +600,11 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
             Assert.Equal(ImportJobStatus.Completed, job.Status);
             Assert.NotNull(job.Plan);
-            Assert.Equal(options, job.Plan.RepairOptions);
-            Assert.Equal(expectedSummary, job.Plan.RepairSummary);
-            Assert.Equal(expectedHash, job.Plan.ValidatedContentSha256);
+            var storedPlan = Assert.IsType<DelimitedTextImportPlan>(job.Plan);
+
+            Assert.Equal(options, storedPlan.RepairOptions);
+            Assert.Equal(expectedSummary, storedPlan.RepairSummary);
+            Assert.Equal(expectedHash, storedPlan.ValidatedContentSha256);
 
             var version = await context.DatasetVersions.SingleAsync(
                 item => item.Id == result.DatasetVersionId,
@@ -677,7 +681,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     public async Task ConfirmedImport_ShouldRejectChangedContentEvenWhenRepairCountsMatch()
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
             true,
@@ -794,7 +798,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         bool isComplete)
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
             true,
@@ -856,7 +860,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     public async Task ValidateAndConfirm_ShouldReplayManualCorrectionsByOriginalRecordNumber()
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';', CsvFileEncoding.Utf8, true, '"', '"', false
         );
 
@@ -963,9 +967,18 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             var storage = verification.ServiceProvider.GetRequiredService<LocalFileStorage>();
             var job = await context.ImportJobs.SingleAsync(item => item.Id == result.ImportJobId, CancellationToken);
             Assert.Equal(ImportJobStatus.Completed, job.Status);
-            Assert.Equal(validated.Plan.ManualCorrections.ToArray(), job.Plan!.ManualCorrections.ToArray());
-            Assert.Equal(validated.Plan.RepairSummary, job.Plan.RepairSummary);
-            Assert.Equal(validated.Plan.ValidatedContentSha256, job.Plan.ValidatedContentSha256);
+            var storedPlan = Assert.IsType<DelimitedTextImportPlan>(job.Plan);
+
+            Assert.Equal(
+                validated.Plan.ManualCorrections.ToArray(),
+                storedPlan.ManualCorrections.ToArray()
+            );
+
+            Assert.Equal(validated.Plan.RepairSummary, storedPlan.RepairSummary);
+            Assert.Equal(
+                validated.Plan.ValidatedContentSha256,
+                storedPlan.ValidatedContentSha256
+            );
 
             var version = await context.DatasetVersions.SingleAsync(
                 item => item.Id == result.DatasetVersionId,
@@ -1029,7 +1042,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     {
         var resourceOwnerId = Guid.NewGuid();
 
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';', CsvFileEncoding.Utf8, true, '"', '"', false, skipLeadingLines: 1
         );
 
@@ -1210,9 +1223,19 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             );
 
             Assert.Equal(ImportJobStatus.Completed, job.Status);
-            Assert.Equal(validated.Plan.FragmentCorrections.ToArray(), job.Plan!.FragmentCorrections.ToArray());
-            Assert.Equal(validated.Plan.ValidatedContentSha256, job.Plan.ValidatedContentSha256);
-            Assert.Equal(validated.Plan.RepairSummary, job.Plan.RepairSummary);
+            var storedPlan = Assert.IsType<DelimitedTextImportPlan>(job.Plan);
+
+            Assert.Equal(
+                validated.Plan.FragmentCorrections.ToArray(),
+                storedPlan.FragmentCorrections.ToArray()
+            );
+
+            Assert.Equal(
+                validated.Plan.ValidatedContentSha256,
+                storedPlan.ValidatedContentSha256
+            );
+
+            Assert.Equal(validated.Plan.RepairSummary, storedPlan.RepairSummary);
 
             var version = await context.DatasetVersions.SingleAsync(
                 item => item.Id == result.DatasetVersionId,
@@ -1282,7 +1305,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     public async Task Validate_ShouldSuggestRepeatedHeaderRemovalEvenWhenConversionFails()
     {
         var resourceOwnerId = Guid.NewGuid();
-        var configuration = new CsvImportConfiguration(
+        var configuration = new DelimitedTextImportConfiguration(
             ';',
             CsvFileEncoding.Utf8,
             true,
@@ -1346,7 +1369,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     // validation guard without relying on what DuckDB can sniff from a sample.
     private async Task<ImportSession> CreateSessionAsync(
         Guid resourceOwnerId,
-        CsvImportConfiguration configuration,
+        DelimitedTextImportConfiguration configuration,
         byte[] sourceBytes)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
@@ -1364,7 +1387,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         );
 
         session.MarkReady(now);
-        session.SetPreview(new CsvImportPlan(configuration, new CsvImportColumn[]
+        session.SetPreview(new DelimitedTextImportPlan(configuration, new CsvImportColumn[]
         {
             new("Code", "BIGINT"),
             new("City", "VARCHAR"),

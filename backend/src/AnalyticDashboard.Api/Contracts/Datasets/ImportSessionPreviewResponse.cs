@@ -4,7 +4,7 @@ namespace AnalyticDashboard.Api.Contracts.Datasets;
 
 public sealed record ImportSessionPreviewResponse(
     long Revision,
-    CsvImportConfiguration Configuration,
+    DelimitedTextImportConfiguration Configuration,
     IReadOnlyList<CsvPreviewColumnResponse> Columns,
     IReadOnlyList<IReadOnlyList<string?>> Rows,
     bool HasTruncatedValues,

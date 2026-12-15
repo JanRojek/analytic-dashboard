@@ -6,7 +6,7 @@ public interface ICsvImportValidator
 {
     Task<CsvValidationSummary> ValidateAsync(
         string sourceStorageKey,
-        CsvImportPlan plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken
     );
 }

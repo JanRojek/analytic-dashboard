@@ -47,16 +47,18 @@ public sealed class ImportSessionValidationHandler
         }
 
         if (session.Status != ImportSessionStatus.Ready
-            || session.Revision != expectedRevision || session.Plan is null)
+            || session.SourceFormat != ImportSourceFormat.Csv
+            || session.Revision != expectedRevision
+            || session.Plan is not DelimitedTextImportPlan previewPlan)
         {
             return new ImportSessionValidationResult.Conflict();
         }
 
-        CsvImportPlan plan;
+        DelimitedTextImportPlan plan;
 
         try
         {
-            plan = session.Plan.WithTypes(columnTypes);
+            plan = previewPlan.WithTypes(columnTypes);
         }
         catch (ArgumentException)
         {

@@ -2,7 +2,7 @@
 
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
-
+using AnalyticDashboard.Domain.ValueObjects;
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
 
@@ -152,7 +152,7 @@ public sealed class ImportJobProcessor
                 () => _csvImporter.ImportAsync(
                     workItem.Job.SourceStorageKey,
                     resultStorageDirectory,
-                    workItem.Job.Plan,
+                    (DelimitedTextImportPlan?)workItem.Job.Plan,
                     conversionToken
                 ),
                 conversionToken

@@ -29,7 +29,7 @@ public sealed class ImportSessionPreviewHandler
         Guid sessionId,
         Guid ownerId,
         long expectedRevision,
-        CsvImportConfiguration? configuration,
+        DelimitedTextImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken)
     {
@@ -44,12 +44,9 @@ public sealed class ImportSessionPreviewHandler
             return new ImportSessionPreviewResult.NotFound();
         }
 
-        if (session.Status != ImportSessionStatus.Ready)
-        {
-            return new ImportSessionPreviewResult.Conflict();
-        }
-
-        if (session.Revision != expectedRevision)
+        if (session.Status != ImportSessionStatus.Ready
+            || session.SourceFormat != ImportSourceFormat.Csv
+            || session.Revision != expectedRevision)
         {
             return new ImportSessionPreviewResult.Conflict();
         }
@@ -80,11 +77,11 @@ public sealed class ImportSessionPreviewHandler
             return new ImportSessionPreviewResult.NotFound();
         }
 
-        CsvImportPlan plan;
+        DelimitedTextImportPlan plan;
 
         try
         {
-            plan = new CsvImportPlan(
+            plan = new DelimitedTextImportPlan(
                 preview.Configuration,
                 preview.Columns.Select(column => new CsvImportColumn(
                     column.Name,

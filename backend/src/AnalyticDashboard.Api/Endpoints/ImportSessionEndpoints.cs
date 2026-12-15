@@ -197,7 +197,7 @@ public static class ImportSessionEndpoints
                 );
             }
 
-            if (offset is < 0 || skipLeadingLines is < 0 or > CsvImportConfiguration.MaxSkipLeadingLines)
+            if (offset is < 0 || skipLeadingLines is < 0 or > DelimitedTextImportConfiguration.MaxSkipLeadingLines)
             {
                 return Results.ValidationProblem(
                     new Dictionary<string, string[]>
@@ -291,7 +291,7 @@ public static class ImportSessionEndpoints
                 );
             }
 
-            CsvImportConfiguration? configuration;
+            DelimitedTextImportConfiguration? configuration;
 
             try
             {

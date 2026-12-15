@@ -4,7 +4,7 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 
 internal static class CsvReadSql
 {
-    public static string Build(CsvImportPlan plan)
+    public static string Build(DelimitedTextImportPlan plan)
     {
         var configuration = plan.Configuration;
         var schema = string.Join(", ", plan.Columns.Select(

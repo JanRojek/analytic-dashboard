@@ -6,7 +6,7 @@ public interface ICsvImportPreviewReader
 {
     Task<CsvImportPreview> ReadAsync(
         string sourceStorageKey,
-        CsvImportConfiguration? configuration,
+        DelimitedTextImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken
     );

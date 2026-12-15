@@ -6,7 +6,7 @@ public abstract record ImportSessionValidationResult
 {
     public sealed record Success(
         long Revision,
-        CsvImportPlan Plan,
+        DelimitedTextImportPlan Plan,
         CsvStructuralDiagnostics Diagnostics
     ) : ImportSessionValidationResult;
 

@@ -9,11 +9,11 @@ public sealed record ImportSessionResponse(
     long FileSizeBytes,
     ImportSessionStatus Status,
     long Revision,
-    CsvImportConfiguration? Configuration,
+    DelimitedTextImportConfiguration? Configuration,
     DateTime CreatedAtUtc,
     DateTime ExpiresAtUtc,
     Guid? ConfirmedImportJobId,
-    CsvImportPlan? Plan = null
+    DelimitedTextImportPlan? Plan = null
 )
 {
     public static ImportSessionResponse FromSession(ImportSession session)
@@ -24,11 +24,11 @@ public sealed record ImportSessionResponse(
             session.FileSizeBytes,
             session.Status,
             session.Revision,
-            session.Configuration,
+            (DelimitedTextImportConfiguration?)session.Configuration,
             session.CreatedAtUtc,
             session.ExpiresAtUtc,
             session.ConfirmedImportJobId,
-            session.Plan
+            (DelimitedTextImportPlan?)session.Plan
         );
     }
 }

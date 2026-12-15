@@ -3,7 +3,7 @@ using AnalyticDashboard.Domain.ValueObjects;
 namespace AnalyticDashboard.Application.Datasets.ImportSessions;
 
 public sealed record CsvImportPreview(
-    CsvImportConfiguration Configuration,
+    DelimitedTextImportConfiguration Configuration,
     IReadOnlyList<CsvPreviewColumn> Columns,
     IReadOnlyList<IReadOnlyList<string?>> Rows,
     bool HasTruncatedValues,

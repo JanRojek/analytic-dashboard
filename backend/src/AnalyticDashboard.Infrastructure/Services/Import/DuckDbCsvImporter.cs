@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
@@ -43,7 +43,7 @@ public sealed class DuckDbCsvImporter
     public async Task<ImportArtifact> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
-        CsvImportPlan? plan,
+        DelimitedTextImportPlan? plan,
         CancellationToken cancellationToken)
     {
         var resultStorageKey = $"{resultStorageDirectory}/{Guid.NewGuid():N}.parquet";
@@ -195,7 +195,7 @@ public sealed class DuckDbCsvImporter
     internal async Task<ImportMetadata> ConvertToParquetAsync(
         string sourcePath,
         string parquetPath,
-        CsvImportPlan? plan,
+        DelimitedTextImportPlan? plan,
         CancellationToken cancellationToken)
     {
         await using var connection = CreateConnection(parquetPath);

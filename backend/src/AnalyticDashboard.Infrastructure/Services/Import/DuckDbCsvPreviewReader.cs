@@ -41,7 +41,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
     public Task<CsvImportPreview> ReadAsync(
         string sourceStorageKey,
-        CsvImportConfiguration? configuration,
+        DelimitedTextImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken)
     {
@@ -151,7 +151,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             cancellationToken
         );
 
-        if (offset < 0 || skipLeadingLines is < 0 or > CsvImportConfiguration.MaxSkipLeadingLines)
+        if (offset < 0 || skipLeadingLines is < 0 or > DelimitedTextImportConfiguration.MaxSkipLeadingLines)
         {
             throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, "Invalid raw preview range.");
         }
@@ -244,7 +244,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
     private async Task<CsvImportPreview> ReadCoreAsync(
         string sourcePath,
-        CsvImportConfiguration? requested,
+        DelimitedTextImportConfiguration? requested,
         IReadOnlyList<string?>? columnNames,
         CancellationToken cancellationToken)
     {
@@ -257,7 +257,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 cancellationToken
             );
 
-            var preparation = requested ?? new CsvImportConfiguration(
+            var preparation = requested ?? new DelimitedTextImportConfiguration(
                 ',',
                 encoding,
                 true,
@@ -433,7 +433,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         DuckDBConnection connection,
         string sourcePath,
         CsvFileEncoding encoding,
-        CsvImportConfiguration? requested,
+        DelimitedTextImportConfiguration? requested,
         CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
@@ -472,11 +472,11 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             );
         }
 
-        CsvImportConfiguration configuration;
+        DelimitedTextImportConfiguration configuration;
 
         try
         {
-            configuration = requested ?? new CsvImportConfiguration(
+            configuration = requested ?? new DelimitedTextImportConfiguration(
                 ParseDetectedCharacter(reader.GetString(0)) ?? throw new ArgumentException(),
                 encoding,
                 reader.GetBoolean(3),
@@ -567,7 +567,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         var columns = sniffed.Columns.Select((column, index) => new CsvPreviewColumn(
             reader.GetName(index),
             column.Type,
-            sniffed.Configuration.ImportAllColumnsAsText || !CsvImportPlan.IsSupportedType(column.Type)
+            sniffed.Configuration.ImportAllColumnsAsText || !DelimitedTextImportPlan.IsSupportedType(column.Type)
                 ? "VARCHAR"
                 : column.Type
         )).ToArray();
@@ -618,7 +618,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         );
     }
 
-    private static string DialectArguments(CsvImportConfiguration configuration)
+    private static string DialectArguments(DelimitedTextImportConfiguration configuration)
     {
         return $"delim = {SqlLiteral(configuration.Delimiter.ToString())}, "
             + $"quote = {SqlLiteral(configuration.Quote?.ToString() ?? "")}, "
@@ -645,7 +645,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
     private sealed record SniffedColumn(string Name, string Type);
 
     private sealed record SniffedCsv(
-        CsvImportConfiguration Configuration,
+        DelimitedTextImportConfiguration Configuration,
         SniffedColumn[] Columns
     );
 }

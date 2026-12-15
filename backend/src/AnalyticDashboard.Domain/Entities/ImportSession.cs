@@ -24,9 +24,9 @@ public sealed class ImportSession
 
     public long Revision { get; private set; }
 
-    public CsvImportConfiguration? Configuration { get; private set; }
+    public IImportConfiguration? Configuration { get; private set; }
 
-    public CsvImportPlan? Plan { get; private set; }
+    public IImportPlan? Plan { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -100,18 +100,20 @@ public sealed class ImportSession
         Status = ImportSessionStatus.Ready;
     }
 
-    public void SetConfiguration(
-        CsvImportConfiguration configuration,
-        DateTime nowUtc)
+    public void SetConfiguration(IImportConfiguration configuration, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         EnsureActive(nowUtc, ImportSessionStatus.Ready);
+        if (!configuration.SupportsSourceFormat(SourceFormat))
+        {
+            throw new ArgumentException("Configuration does not support the source format.");
+        }
         AdvanceRevision();
         Configuration = configuration;
         Plan = null;
     }
 
-    public void SetPreview(CsvImportPlan plan, DateTime nowUtc)
+    public void SetPreview(IImportPlan plan, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
@@ -124,15 +126,14 @@ public sealed class ImportSession
         Plan = plan;
     }
 
-    public void SetValidatedPlan(CsvImportPlan plan, DateTime nowUtc)
+    public void SetValidatedPlan(IImportPlan plan, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(plan);
         EnsureActive(nowUtc, ImportSessionStatus.Ready);
 
-        if (Plan is null || plan.Configuration != Configuration
-            || plan.ValidatedRowCount is null
-            || !Plan.Columns.Select(column => column.Name)
-                .SequenceEqual(plan.Columns.Select(column => column.Name)))
+        if (Plan is null || !plan.Configuration.SupportsSourceFormat(SourceFormat)
+            || !plan.Configuration.Equals(Configuration) || plan.ValidatedRowCount is null
+            || !Plan.HasSameColumnNamesAs(plan))
         {
             throw new InvalidOperationException("Validation must match the current preview schema.");
         }

@@ -12,7 +12,7 @@ public sealed record CsvPreviewConfigurationRequest(
     int SkipLeadingLines = 0
 )
 {
-    public CsvImportConfiguration ToConfiguration()
+    public DelimitedTextImportConfiguration ToConfiguration()
     {
         if (Delimiter is null || Encoding is null || HasHeader is null
             || ImportAllColumnsAsText is null)
@@ -20,7 +20,7 @@ public sealed record CsvPreviewConfigurationRequest(
             throw new ArgumentException("Delimiter, encoding, header and text mode are required.");
         }
 
-        return new CsvImportConfiguration(
+        return new DelimitedTextImportConfiguration(
             Delimiter.Value,
             Encoding.Value,
             HasHeader.Value,

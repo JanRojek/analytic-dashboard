@@ -98,7 +98,7 @@ internal static class CsvSourceEncoding
     public static async Task<string> PrepareUtf8Async(
         string sourcePath,
         string workspacePath,
-        CsvImportConfiguration configuration,
+        DelimitedTextImportConfiguration configuration,
         CancellationToken cancellationToken)
     {
         using var reader = await OpenReaderAsync(

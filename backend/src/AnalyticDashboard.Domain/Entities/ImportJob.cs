@@ -1,4 +1,4 @@
-﻿using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Domain.ValueObjects;
 
 namespace AnalyticDashboard.Domain.Entities;
 
@@ -14,7 +14,7 @@ public sealed class ImportJob
 
     public string SourceStorageKey { get; private set; }
 
-    public CsvImportPlan? Plan { get; private set; }
+    public IImportPlan? Plan { get; private set; }
 
     public ImportJobStatus Status { get; private set; }
 
@@ -76,13 +76,18 @@ public sealed class ImportJob
         Guid datasetVersionId,
         string sourceFileName,
         string sourceStorageKey,
-        CsvImportPlan plan)
+        IImportPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
         if (plan.ValidatedRowCount is null)
         {
             throw new ArgumentException("The import plan must be validated.", nameof(plan));
+        }
+
+        if (!plan.Configuration.SupportsSourceFormat(sourceFormat))
+        {
+            throw new ArgumentException("The import plan does not support the source format.", nameof(plan));
         }
 
         return new ImportJob(sourceFormat, datasetVersionId, sourceFileName, sourceStorageKey)
