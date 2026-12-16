@@ -466,6 +466,9 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             monitor
         ));
         services.AddScoped<DuckDbCsvImporter>();
+        services.AddScoped<IImportExecutor>(provider =>
+            provider.GetRequiredService<DuckDbCsvImporter>()
+        );
         services.AddScoped<ImportJobProcessor>();
         services.AddSingleton<ImportJobWorker>();
     }

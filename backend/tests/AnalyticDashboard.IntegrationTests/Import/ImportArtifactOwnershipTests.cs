@@ -184,12 +184,14 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                     .GetRequiredService<IImportJobRepository>();
                 var processor = new ImportJobProcessor(
                     new FailingFinalizationRepository(repository, commitSucceeded),
-                    new DuckDbCsvImporter(
-                        guarded,
-                        NullLogger<DuckDbCsvImporter>.Instance,
-                        Options.Create(new ImportJobOptions()),
-                        TimeProvider.System
-                    ),
+                    [
+                        new DuckDbCsvImporter(
+                            guarded,
+                            NullLogger<DuckDbCsvImporter>.Instance,
+                            Options.Create(new ImportJobOptions()),
+                            TimeProvider.System
+                        )
+                    ],
                     processingScope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                     processingScope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
                     processingScope.ServiceProvider.GetRequiredService<TimeProvider>(),

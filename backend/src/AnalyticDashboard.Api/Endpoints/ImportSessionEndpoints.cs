@@ -51,6 +51,7 @@ public static class ImportSessionEndpoints
 
             var result = await service.UploadAsync(
                 ownerId,
+                ImportSourceFormat.Csv,
                 stream,
                 file.FileName,
                 file.Length,

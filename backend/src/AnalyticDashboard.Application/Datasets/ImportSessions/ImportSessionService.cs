@@ -30,6 +30,7 @@ public sealed class ImportSessionService
 
     public async Task<CreateImportSessionResult> UploadAsync(
         Guid ownerId,
+        ImportSourceFormat sourceFormat,
         Stream fileStream,
         string fileName,
         long fileSizeBytes,
@@ -42,12 +43,12 @@ public sealed class ImportSessionService
             || originalFileName.EnumerateRunes().Count() > DatasetVersion.MaxOriginalFileNameLength
             || !string.Equals(
                 Path.GetExtension(originalFileName),
-                ".csv",
+                sourceFormat.GetFileExtension(),
                 StringComparison.OrdinalIgnoreCase
             ))
         {
             return new CreateImportSessionResult.InvalidFile(
-                "A valid CSV file name is required."
+                "The original file name does not match the source format."
             );
         }
 
@@ -60,7 +61,7 @@ public sealed class ImportSessionService
 
         var result = await _lifecycleStore.CreateAsync(
             ownerId,
-            ImportSourceFormat.Csv,
+            sourceFormat,
             originalFileName,
             fileSizeBytes,
             cancellationToken

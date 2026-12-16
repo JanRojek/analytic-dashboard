@@ -49,12 +49,14 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
         });
         var processor = new ImportJobProcessor(
             CreateRepository(processingContext, options),
-            new DuckDbCsvImporter(
-                storage,
-                NullLogger<DuckDbCsvImporter>.Instance,
-                options,
-                TimeProvider.System
-            ),
+            [
+                new DuckDbCsvImporter(
+                    storage,
+                    NullLogger<DuckDbCsvImporter>.Instance,
+                    options,
+                    TimeProvider.System
+                )
+            ],
             _fixture.Services.GetRequiredService<IServiceScopeFactory>(),
             options,
             TimeProvider.System,

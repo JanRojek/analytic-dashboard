@@ -381,12 +381,14 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
             var processor = new ImportJobProcessor(
                 CreateRepository(context),
-                new DuckDbCsvImporter(
-                    storage,
-                    NullLogger<DuckDbCsvImporter>.Instance,
-                    Options.Create(new ImportJobOptions()),
-                    TimeProvider.System
-                ),
+                [
+                    new DuckDbCsvImporter(
+                        storage,
+                        NullLogger<DuckDbCsvImporter>.Instance,
+                        Options.Create(new ImportJobOptions()),
+                        TimeProvider.System
+                    )
+                ],
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                 scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
                 scope.ServiceProvider.GetRequiredService<TimeProvider>(),
@@ -435,12 +437,14 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             );
             var processor = new ImportJobProcessor(
                 CreateRepository(oldContext),
-                new DuckDbCsvImporter(
-                    gate,
-                    NullLogger<DuckDbCsvImporter>.Instance,
-                    Options.Create(new ImportJobOptions()),
-                    TimeProvider.System
-                ),
+                [
+                    new DuckDbCsvImporter(
+                        gate,
+                        NullLogger<DuckDbCsvImporter>.Instance,
+                        Options.Create(new ImportJobOptions()),
+                        TimeProvider.System
+                    )
+                ],
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                 scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
                 scope.ServiceProvider.GetRequiredService<TimeProvider>(),

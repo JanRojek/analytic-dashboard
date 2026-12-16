@@ -133,6 +133,8 @@ public static class DependencyInjection
 
         services.AddScoped<DuckDbCsvImporter>();
 
+        services.AddScoped<IImportExecutor>(provider => provider.GetRequiredService<DuckDbCsvImporter>());
+
         services.AddScoped<ICsvImportPreviewReader, DuckDbCsvPreviewReader>();
 
         services.AddScoped<ICsvImportValidator, DuckDbCsvImportValidator>();

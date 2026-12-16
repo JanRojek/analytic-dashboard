@@ -4,12 +4,16 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AnalyticDashboard.Api.Contracts.Datasets;
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace AnalyticDashboard.IntegrationTests.Import;
 
@@ -53,6 +57,31 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         }
 
         return request;
+    }
+
+    private sealed class TestExecutor(bool supportsFormat) : IImportExecutor
+    {
+        public int CallCount { get; private set; }
+
+        public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
+        {
+            return supportsFormat
+                   && sourceFormat == ImportSourceFormat.Csv;
+        }
+
+        public Task<ImportArtifact> ImportAsync(
+            string sourceStorageKey,
+            string resultStorageDirectory,
+            IImportPlan? plan,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+
+            throw new PermanentImportException(
+                "Test import failure.",
+                new InvalidOperationException()
+            );
+        }
     }
 
     [Theory]
@@ -137,10 +166,13 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
                 var processor = assessmentTimesOut
                     ? ActivatorUtilities.CreateInstance<ImportJobProcessor>(
                         services,
-                        ActivatorUtilities.CreateInstance<DuckDbCsvImporter>(
-                            services,
-                            new ExpiredAssessmentTimeProvider()
-                        )
+                        (object)new IImportExecutor[]
+                        {
+                            ActivatorUtilities.CreateInstance<DuckDbCsvImporter>(
+                                services,
+                                new ExpiredAssessmentTimeProvider()
+                            )
+                        }
                     )
                     : services.GetRequiredService<ImportJobProcessor>();
 
@@ -460,6 +492,110 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
                 $"datasets/{dataset.Id:N}",
                 CancellationToken
             );
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ProcessNextAsync_ShouldRequireExactlyOneMatchingExecutor(int matchingExecutorCount)
+    {
+        var dataset = new Dataset(Guid.NewGuid(), "Sales");
+
+        var version = new DatasetVersion(
+            dataset.Id,
+            1,
+            ImportSourceFormat.Csv,
+            "sales.csv"
+        );
+
+        var job = new ImportJob(
+            ImportSourceFormat.Csv,
+            version.Id,
+            "sales.csv",
+            $"tests/import-jobs/{Guid.NewGuid():N}/source.csv"
+        );
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+
+        var services = scope.ServiceProvider;
+        var context = services.GetRequiredService<AppDbContext>();
+
+        context.AddRange(dataset, version, job);
+        await context.SaveChangesAsync(CancellationToken);
+        context.ChangeTracker.Clear();
+
+        var nonMatchingExecutor = new TestExecutor(false);
+
+        var matchingExecutors = Enumerable
+            .Range(0, matchingExecutorCount)
+            .Select(_ => new TestExecutor(true))
+            .ToArray();
+
+        IImportExecutor[] executors =
+        [
+            nonMatchingExecutor,
+            ..matchingExecutors
+        ];
+
+        var processor = new ImportJobProcessor(
+            services.GetRequiredService<IImportJobRepository>(),
+            executors,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            services.GetRequiredService<IOptions<ImportJobOptions>>(),
+            TimeProvider.System,
+            NullLogger<ImportJobProcessor>.Instance
+        );
+
+        try
+        {
+            Assert.True(
+                await processor.ProcessNextAsync(CancellationToken)
+            );
+
+            Assert.Equal(0, nonMatchingExecutor.CallCount);
+
+            Assert.All(matchingExecutors, executor =>
+            {
+                Assert.Equal(
+                    matchingExecutorCount == 1 ? 1 : 0,
+                    executor.CallCount
+                );
+            });
+
+            context.ChangeTracker.Clear();
+
+            var storedJob = await context.ImportJobs.SingleAsync(
+                item => item.Id == job.Id,
+                CancellationToken
+            );
+
+            var storedVersion = await context.DatasetVersions.SingleAsync(
+                item => item.Id == version.Id,
+                CancellationToken
+            );
+
+            if (matchingExecutorCount == 1)
+            {
+                Assert.Equal(ImportJobStatus.Failed, storedJob.Status);
+                Assert.Equal("Test import failure.", storedJob.ErrorMessage);
+                Assert.Equal(DatasetVersionStatus.Failed, storedVersion.Status);
+            }
+            else
+            {
+                Assert.Equal(ImportJobStatus.Running, storedJob.Status);
+                Assert.Null(storedJob.ErrorMessage);
+                Assert.Equal(DatasetVersionStatus.Pending, storedVersion.Status);
+            }
+
+            Assert.Equal(1L, storedJob.AttemptNumber);
+        }
+        finally
+        {
+            await context.Datasets
+                .Where(item => item.Id == dataset.Id)
+                .ExecuteDeleteAsync(CancellationToken.None);
         }
     }
 

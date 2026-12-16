@@ -404,4 +404,27 @@ public sealed class ImportSessionTests
         Assert.Equal(revision, session.Revision);
         Assert.Same(preview, session.Plan);
     }
+
+    [Theory]
+    [InlineData("sales.csv")]
+    [InlineData("sales.CSV")]
+    [InlineData("sales.CsV")]
+    public void Constructor_ShouldUseCanonicalStorageExtension(string fileName)
+    {
+        var session = new ImportSession(
+            Guid.NewGuid(),
+            ImportSourceFormat.Csv,
+            fileName,
+            1024,
+            Now,
+            TimeSpan.FromHours(24)
+        );
+
+        Assert.Equal(fileName, session.OriginalFileName);
+
+        Assert.Equal(
+            $"datasets/{session.DatasetId:N}/imports/{session.DatasetVersionId:N}/source.csv",
+            session.SourceStorageKey
+        );
+    }
 }

@@ -108,12 +108,14 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
         });
         var processor = new ImportJobProcessor(
             repository,
-            new DuckDbCsvImporter(
-                observedStorage,
-                NullLogger<DuckDbCsvImporter>.Instance,
-                options,
-                TimeProvider.System
-            ),
+            [
+                new DuckDbCsvImporter(
+                    observedStorage,
+                    NullLogger<DuckDbCsvImporter>.Instance,
+                    options,
+                    TimeProvider.System
+                )
+            ],
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             options,
             TimeProvider.System,

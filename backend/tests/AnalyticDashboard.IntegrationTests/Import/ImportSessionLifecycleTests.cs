@@ -297,6 +297,50 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
 
     }
 
+    [Theory]
+    [InlineData("sales.xlsx")]
+    [InlineData("sales.tsv")]
+    [InlineData("sales.json")]
+    [InlineData("sales")]
+    public async Task Upload_ShouldRejectFileExtensionNotMatchingSourceFormat(
+        string fileName)
+    {
+        var ownerId = Guid.NewGuid();
+
+        using var upload = CreateRequest(
+            HttpMethod.Post,
+            "/datasets/import-sessions/csv",
+            ownerId
+        );
+
+        var multipart = new MultipartFormDataContent();
+
+        multipart.Add(
+            new ByteArrayContent(Encoding.UTF8.GetBytes("Id,Name\n1,Alice")),
+            "file",
+            fileName
+        );
+
+        upload.Content = multipart;
+
+        using var response = await _fixture.Client.SendAsync(
+            upload,
+            CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+
+        var context = scope.ServiceProvider
+            .GetRequiredService<AppDbContext>();
+
+        Assert.False(await context.ImportSessions.AnyAsync(
+            session => session.OwnerId == ownerId,
+            CancellationToken
+        ));
+    }
+
     private async Task<CreateImportSessionResult> ReserveAsync(Guid resourceOwnerId)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();

@@ -1,10 +1,4 @@
-﻿using System.Text;
-
-using AnalyticDashboard.Application.Datasets.ImportSessions;
-using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Domain.ValueObjects;
-using DuckDB.NET.Data;
-using DuckDB.NET.Native;
+﻿using AnalyticDashboard.Application.Datasets.Persistence;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,7 +9,7 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 public sealed class ImportJobProcessor
 {
     private readonly IImportJobRepository _importJobRepository;
-    private readonly DuckDbCsvImporter _csvImporter;
+    private readonly IEnumerable<IImportExecutor> _importExecutors;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ImportJobOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -23,14 +17,14 @@ public sealed class ImportJobProcessor
 
     public ImportJobProcessor(
         IImportJobRepository importJobRepository,
-        DuckDbCsvImporter csvImporter,
+        IEnumerable<IImportExecutor> importExecutors,
         IServiceScopeFactory scopeFactory,
         IOptions<ImportJobOptions> options,
         TimeProvider timeProvider,
         ILogger<ImportJobProcessor> logger)
     {
         _importJobRepository = importJobRepository;
-        _csvImporter = csvImporter;
+        _importExecutors = importExecutors;
         _scopeFactory = scopeFactory;
         _options = options.Value;
         _timeProvider = timeProvider;
@@ -148,11 +142,16 @@ public sealed class ImportJobProcessor
 
         try
         {
+            var format = workItem.Job.SourceFormat;
+
+            var executor = _importExecutors.SingleOrDefault(executor => executor.SupportsSourceFormat(format))
+                ?? throw new InvalidOperationException($"No import executor registered for format {format}.");
+
             importResult = await Task.Run(
-                () => _csvImporter.ImportAsync(
+                () => executor.ImportAsync(
                     workItem.Job.SourceStorageKey,
                     resultStorageDirectory,
-                    (DelimitedTextImportPlan?)workItem.Job.Plan,
+                    workItem.Job.Plan,
                     conversionToken
                 ),
                 conversionToken
@@ -165,9 +164,10 @@ public sealed class ImportJobProcessor
             LogOwnershipLost(workItem);
             return true;
         }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException
-            or CsvPreviewException or DecoderFallbackException
-            or DuckDBException { ErrorType: DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion })
+        catch (Exception exception) when (
+            exception is FileNotFoundException
+            or DirectoryNotFoundException
+            or PermanentImportException)
         {
             var failed = await _importJobRepository.TryFailAsync(
                 workItem,
@@ -178,11 +178,13 @@ public sealed class ImportJobProcessor
             if (failed)
             {
                 _logger.LogWarning(
-                    "Import job {ImportJobId} attempt {AttemptNumber} failed permanently. ErrorType {ErrorType}. DuckDbErrorType {DuckDbErrorType}.",
+                    "Import job {ImportJobId} attempt {AttemptNumber} failed permanently. ErrorType {ErrorType}. DiagnosticCode {DiagnosticCode}.",
                     workItem.Job.Id,
                     workItem.AttemptNumber,
-                    exception.GetType().Name,
-                    exception is DuckDBException duckDbException ? duckDbException.ErrorType.ToString() : null
+                    (exception is PermanentImportException
+                        ? exception.InnerException ?? exception
+                        : exception).GetType().Name,
+                    (exception as PermanentImportException)?.DiagnosticCode
                 );
             }
             else
@@ -195,13 +197,12 @@ public sealed class ImportJobProcessor
         catch (Exception exception)
         {
             _logger.LogError(
-                "Import job {ImportJobId} attempt {AttemptNumber} failed unexpectedly. " +
-                "ErrorType {ErrorType}. DuckDbErrorType {DuckDbErrorType}.",
+                "Import job {ImportJobId} attempt {AttemptNumber} failed unexpectedly. ErrorType {ErrorType}.",
                 workItem.Job.Id,
                 workItem.AttemptNumber,
-                exception.GetType().Name,
-                exception is DuckDBException duckDbException ? duckDbException.ErrorType.ToString() : null
+                exception.GetType().Name
             );
+
             return false;
         }
 
@@ -323,12 +324,8 @@ public sealed class ImportJobProcessor
         {
             FileNotFoundException or DirectoryNotFoundException =>
                 "Import source is unavailable.",
-            DuckDBException { ErrorType: DuckDBErrorType.InvalidInput } =>
-                "CSV format is invalid.",
-            DuckDBException { ErrorType: DuckDBErrorType.Conversion } =>
-                "CSV values do not match the detected column types.",
-            CsvPreviewException or DecoderFallbackException =>
-                "CSV does not match the validated import plan.",
+            PermanentImportException permanentException
+                => permanentException.Message,
             _ => "Import failed."
         };
     }

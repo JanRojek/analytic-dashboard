@@ -929,6 +929,9 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         services.AddScoped<IOwnerWriteTransactionFactory, OwnerWriteTransactionFactory>();
         services.AddScoped<IImportJobRepository, ImportJobRepository>();
         services.AddScoped<DuckDbCsvImporter>();
+        services.AddScoped<IImportExecutor>(provider =>
+            provider.GetRequiredService<DuckDbCsvImporter>()
+        );
         services.AddScoped<ImportJobProcessor>();
         return services.BuildServiceProvider(validateScopes: true);
     }

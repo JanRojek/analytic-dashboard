@@ -1,17 +1,19 @@
 using System.Globalization;
-
+using System.Text;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
+using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 
 using DuckDB.NET.Data;
+using DuckDB.NET.Native;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace AnalyticDashboard.Infrastructure.Services.Import;
 
-public sealed class DuckDbCsvImporter
+public sealed class DuckDbCsvImporter : IImportExecutor
 {
     private static readonly TimeSpan QualityAssessmentTimeout = TimeSpan.FromSeconds(30);
 
@@ -30,6 +32,62 @@ public sealed class DuckDbCsvImporter
         _logger = logger;
         _options = options.Value;
         _timeProvider = timeProvider;
+    }
+
+    public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
+    {
+        return sourceFormat == ImportSourceFormat.Csv;
+    }
+
+    async Task<ImportArtifact> IImportExecutor.ImportAsync(
+        string sourceStorageKey,
+        string resultStorageDirectory,
+        IImportPlan? plan,
+        CancellationToken cancellationToken)
+    {
+        if (plan is not null && plan is not DelimitedTextImportPlan)
+        {
+            throw new ArgumentException(
+                "The importer requires a delimited text import plan.",
+                nameof(plan)
+            );
+        }
+
+        try
+        {
+            return await ImportAsync(
+                sourceStorageKey,
+                resultStorageDirectory,
+                (DelimitedTextImportPlan?)plan,
+                cancellationToken
+            );
+        }
+        catch (DuckDBException exception)
+            when (exception.ErrorType == DuckDBErrorType.InvalidInput)
+        {
+            throw new PermanentImportException(
+                "CSV format is invalid.",
+                exception,
+                exception.ErrorType.ToString()
+            );
+        }
+        catch (DuckDBException exception)
+            when (exception.ErrorType == DuckDBErrorType.Conversion)
+        {
+            throw new PermanentImportException(
+                "CSV values do not match the detected column types.",
+                exception,
+                exception.ErrorType.ToString()
+            );
+        }
+        catch (Exception exception)
+            when (exception is CsvPreviewException or DecoderFallbackException)
+        {
+            throw new PermanentImportException(
+                "CSV does not match the validated import plan.",
+                exception
+            );
+        }
     }
 
     public Task<ImportArtifact> ImportAsync(

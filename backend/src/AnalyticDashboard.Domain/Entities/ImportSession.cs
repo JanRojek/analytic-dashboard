@@ -54,12 +54,17 @@ public sealed class ImportSession
             throw new ArgumentOutOfRangeException(nameof(sourceFormat));
         }
 
+        var extension = sourceFormat.GetFileExtension();
+
         if (string.IsNullOrWhiteSpace(originalFileName)
             || originalFileName.EnumerateRunes().Count() > DatasetVersion.MaxOriginalFileNameLength
             || originalFileName.IndexOfAny(['/', '\\', '\0']) >= 0
-            || !string.Equals(Path.GetExtension(originalFileName), ".csv", StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(Path.GetExtension(originalFileName), extension, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("An original CSV file name is required.", nameof(originalFileName));
+            throw new ArgumentException(
+                "The original file name does not match the source format.",
+                nameof(originalFileName)
+            );
         }
 
         if (fileSizeBytes <= 0)
@@ -81,7 +86,7 @@ public sealed class ImportSession
         DatasetVersionId = Guid.NewGuid();
         OriginalFileName = originalFileName;
         FileSizeBytes = fileSizeBytes;
-        SourceStorageKey = $"datasets/{DatasetId:N}/imports/{DatasetVersionId:N}/source.csv";
+        SourceStorageKey = $"datasets/{DatasetId:N}/imports/{DatasetVersionId:N}/source{extension}";
         Status = ImportSessionStatus.Uploading;
         CreatedAtUtc = nowUtc;
         ExpiresAtUtc = nowUtc.Add(lifetime);
