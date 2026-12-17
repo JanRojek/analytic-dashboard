@@ -1365,8 +1365,218 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         }
     }
 
-    // Seed a preview so malformed source files can exercise the independent
-    // validation guard without relying on what DuckDB can sniff from a sample.
+    [Theory]
+    [InlineData("\r\n", "\n", "", false, true)]
+    [InlineData("\n", "\r\n", "\r", true, true)]
+    [InlineData("\r\n", "\r\n", "\r\n", false, false)]
+    public async Task ValidateAndConfirm_ShouldPreserveValuesWhenNormalizingRecordTerminators(
+        string headerTerminator,
+        string firstTerminator,
+        string lastTerminator,
+        bool padMissingFields,
+        bool shouldNormalize)
+    {
+        var ownerId = Guid.NewGuid();
+
+        var configuration = new DelimitedTextImportConfiguration(
+            ';',
+            CsvFileEncoding.Utf8,
+            true,
+            '"',
+            '"',
+            false
+        );
+
+        const string header = "Code;City;Amount";
+        const string city = "New\r\nYork\nManhattan";
+
+        var firstRecord = $"1;\"{city}\";10";
+        var lastRecord = padMissingFields
+            ? "2;Paris"
+            : "2;Paris;20";
+
+        var csv = header + headerTerminator
+            + firstRecord + firstTerminator
+            + lastRecord + lastTerminator;
+
+        var bytes = Encoding.UTF8.GetBytes(csv);
+
+        var session = await CreateSessionAsync(
+            ownerId,
+            configuration,
+            bytes
+        );
+
+        var url = SessionUrl(session);
+
+        try
+        {
+            var options = new CsvRepairOptions(
+                PadMissingTrailingFields: padMissingFields
+            );
+
+            using var validation = await PostAsync(
+                ownerId,
+                url + "/validate",
+                new ImportSessionValidationRequest(
+                    session.Revision,
+                    ["BIGINT", "VARCHAR", "BIGINT"],
+                    options
+                )
+            );
+
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+
+            var validated = await validation.Content
+                .ReadFromJsonAsync<ImportSessionValidationResponse>(
+                    JsonOptions,
+                    CancellationToken
+                );
+
+            Assert.NotNull(validated);
+            Assert.Equal(2, validated.Plan.ValidatedRowCount);
+
+            var expectedSummary = new CsvRepairSummary(
+                padMissingFields ? 1 : 0,
+                padMissingFields ? 1 : 0,
+                0, 0, 0, 0
+            );
+
+            Assert.Equal(expectedSummary, validated.Plan.RepairSummary);
+
+            var expectedPreparedCsv =
+                header + ExpectedTerminator(headerTerminator)
+                + firstRecord + ExpectedTerminator(firstTerminator)
+                + (padMissingFields ? lastRecord + ";" : lastRecord)
+                + ExpectedTerminator(lastTerminator);
+
+            var expectedHash = Convert.ToHexString(
+                SHA256.HashData(
+                    Encoding.UTF8.GetBytes(expectedPreparedCsv)
+                )
+            );
+
+            Assert.Equal(
+                expectedHash,
+                validated.Plan.ValidatedContentSha256
+            );
+
+            using var confirmation = await PostAsync(
+                ownerId,
+                url + "/confirm",
+                new ConfirmImportSessionRequest(
+                    validated.Revision,
+                    "Mixed terminators"
+                )
+            );
+
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+
+            var result = await confirmation.Content
+                .ReadFromJsonAsync<ImportCsvDatasetResponse>(
+                    JsonOptions,
+                    CancellationToken
+                );
+
+            Assert.NotNull(result);
+
+            await using (var processing = _fixture.Services.CreateAsyncScope())
+            {
+                var processor = processing.ServiceProvider
+                    .GetRequiredService<ImportJobProcessor>();
+
+                Assert.True(
+                    await processor.ProcessNextAsync(CancellationToken)
+                );
+            }
+
+            await using var verification = _fixture.Services.CreateAsyncScope();
+
+            var context = verification.ServiceProvider
+                .GetRequiredService<AppDbContext>();
+
+            var storage = verification.ServiceProvider
+                .GetRequiredService<LocalFileStorage>();
+
+            var version = await context.DatasetVersions.SingleAsync(
+                item => item.Id == result.DatasetVersionId,
+                CancellationToken
+            );
+
+            Assert.Equal(DatasetVersionStatus.Ready, version.Status);
+            Assert.Equal(2, version.RowCount);
+            Assert.Equal(3, version.ColumnCount);
+
+            await storage.ExecuteWithReadLeaseAsync(
+                version.StorageKey!,
+                async (path, ct) =>
+                {
+                    await using var connection =
+                        new DuckDBConnection("DataSource=:memory:");
+
+                    await connection.OpenAsync(ct);
+
+                    await using var command = connection.CreateCommand();
+
+                    command.CommandText =
+                        "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
+
+                    command.Parameters.Add(
+                        new DuckDBParameter("path", path)
+                    );
+
+                    await using var reader =
+                        await command.ExecuteReaderAsync(ct);
+
+                    Assert.True(await reader.ReadAsync(ct));
+                    Assert.Equal(1L, reader.GetInt64(0));
+                    Assert.Equal(city, reader.GetString(1));
+                    Assert.Equal(10L, reader.GetInt64(2));
+
+                    Assert.True(await reader.ReadAsync(ct));
+                    Assert.Equal(2L, reader.GetInt64(0));
+                    Assert.Equal("Paris", reader.GetString(1));
+
+                    if (padMissingFields)
+                    {
+                        Assert.True(reader.IsDBNull(2));
+                    }
+                    else
+                    {
+                        Assert.Equal(20L, reader.GetInt64(2));
+                    }
+
+                    Assert.False(await reader.ReadAsync(ct));
+
+                    return true;
+                },
+                CancellationToken
+            );
+
+            await using var original = await storage.OpenReadAsync(
+                session.SourceStorageKey,
+                CancellationToken
+            );
+
+            using var buffer = new MemoryStream();
+
+            await original.CopyToAsync(buffer, CancellationToken);
+
+            Assert.Equal(bytes, buffer.ToArray());
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+
+        string ExpectedTerminator(string terminator)
+        {
+            return shouldNormalize && terminator.Length > 0
+                ? "\n"
+                : terminator;
+        }
+    }
+
     private async Task<ImportSession> CreateSessionAsync(
         Guid resourceOwnerId,
         DelimitedTextImportConfiguration configuration,

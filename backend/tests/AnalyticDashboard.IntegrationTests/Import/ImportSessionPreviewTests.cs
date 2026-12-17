@@ -6,7 +6,6 @@ using System.Text.Json.Serialization;
 
 using AnalyticDashboard.Api.Contracts.Datasets;
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Storage;
@@ -320,6 +319,72 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         finally
         {
             await CleanupSessionsAsync(resourceOwnerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_ShouldSupportMixedRecordTerminators(
+        bool manualConfiguration)
+    {
+        var ownerId = Guid.NewGuid();
+
+        var bytes = Encoding.UTF8.GetBytes(
+            "Name;Amount;Note\r\n" +
+            "Alice;10;\"hello;world\"\n" +
+            "Bob;20;\"line1\r\nline2\"\r\n" +
+            "Charlie;30;example\n"
+        );
+
+        try
+        {
+            var session = await UploadAsync(ownerId, bytes);
+
+            var configuration = manualConfiguration
+                ? new CsvPreviewConfigurationRequest(
+                    ';',
+                    CsvFileEncoding.Utf8,
+                    true,
+                    '"',
+                    '"',
+                    false
+                )
+                : null;
+
+            var body = new ImportSessionPreviewRequest(
+                session.Revision,
+                configuration
+            );
+
+            using var response = await PreviewAsync(
+                ownerId,
+                PreviewUrl(session),
+                body
+            );
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var preview = await response.Content
+                .ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                    JsonOptions,
+                    CancellationToken
+                );
+
+            Assert.NotNull(preview);
+
+            Assert.Equal(';', preview.Configuration.Delimiter);
+            Assert.True(preview.Configuration.HasHeader);
+            Assert.False(preview.IsSchemaOnly);
+
+            Assert.Equal(3, preview.Rows.Count);
+            Assert.Equal("hello;world", preview.Rows[0][2]);
+            Assert.Equal("line1\r\nline2", preview.Rows[1][2]);
+            Assert.Equal("example", preview.Rows[2][2]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
         }
     }
 

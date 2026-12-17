@@ -80,7 +80,7 @@ internal static class CsvStructureInspector
         var rawRecord = new StringBuilder();
 
         var hasContent = false;
-        var skipLf = false;
+        var pendingCr = false;
 
         int read;
 
@@ -94,24 +94,34 @@ internal static class CsvStructureInspector
             for (var index = 0; index < read; index++)
             {
                 var character = buffer[index];
-                sourceOffset++;
 
-                if (skipLf)
+                if (pendingCr)
                 {
-                    skipLf = false;
+                    pendingCr = false;
 
                     if (character == '\n')
                     {
-                        recordStartOffset = sourceOffset;
+                        sourceOffset++;
+                        CompleteRecord("\r\n");
                         continue;
                     }
+
+                    CompleteRecord("\r");
                 }
+
+                sourceOffset++;
 
                 if (state is not (FieldState.Quoted or FieldState.Escaped)
                     && character is ('\r' or '\n'))
                 {
-                    CompleteRecord(character);
-                    skipLf = character == '\r';
+                    if (character == '\r')
+                    {
+                        pendingCr = true;
+                    }
+                    else
+                    {
+                        CompleteRecord("\n");
+                    }
 
                     continue;
                 }
@@ -221,6 +231,11 @@ internal static class CsvStructureInspector
             }
         }
 
+        if (pendingCr)
+        {
+            CompleteRecord("\r");
+        }
+
         if (state is FieldState.Quoted or FieldState.Escaped)
         {
             return StopAtUncertainRecord(
@@ -245,7 +260,7 @@ internal static class CsvStructureInspector
 
         return CreateReport(isComplete: true);
 
-        void CompleteRecord(char? terminator)
+        void CompleteRecord(string? terminator)
         {
             var recordNumber = records + 1;
             var isHeader = configuration.HasHeader && recordNumber == 1;

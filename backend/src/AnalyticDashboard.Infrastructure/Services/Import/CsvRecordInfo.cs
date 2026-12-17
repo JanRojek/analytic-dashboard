@@ -7,7 +7,7 @@ internal readonly record struct CsvRecordInfo(
     long FieldCount,
     long ContentLength,
     long LastNonEmptyField,
-    char? Terminator,
+    string? Terminator,
     bool IsBlank,
     bool IsRepeatedHeader,
     CsvStructuralIssue? Issue

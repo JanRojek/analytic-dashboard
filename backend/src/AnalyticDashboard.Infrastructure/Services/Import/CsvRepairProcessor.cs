@@ -75,11 +75,26 @@ internal static class CsvRepairProcessor
             }
         }
 
+        string? firstTerminator = null;
+        var normalizeTerminators = false;
+
         var (diagnostics, summary) = await AnalyzeAsync(
             utf8Path,
             plan,
             corrections,
-            cancellationToken
+            cancellationToken,
+            onRecord: (record, action) =>
+            {
+                if (action is RepairAction.SkipBlank or RepairAction.SkipHeader or RepairAction.SkipManual
+                    || record.Terminator is null)
+                {
+                    return;
+                }
+
+                firstTerminator ??= record.Terminator;
+
+                normalizeTerminators |= record.Terminator != firstTerminator;
+            }
         );
 
         if (!diagnostics.IsComplete || diagnostics.HasUncertainRecordBoundaries
@@ -109,7 +124,7 @@ internal static class CsvRepairProcessor
             );
         }
 
-        if (summary.RepairedRecordCount == 0 && summary.SkippedRecordCount == 0)
+        if (summary is { RepairedRecordCount: 0, SkippedRecordCount: 0 } && !normalizeTerminators)
         {
             return new CsvPreparedSource(utf8Path, diagnostics, summary, expectedRows);
         }
@@ -120,6 +135,7 @@ internal static class CsvRepairProcessor
             utf8Path,
             repairedPath,
             plan,
+            normalizeTerminators,
             corrections,
             diagnostics,
             summary,
@@ -209,7 +225,6 @@ internal static class CsvRepairProcessor
             }
         );
 
-        // The inspector cannot identify a complete record for these two cases.
         if (!diagnostics.IsComplete || diagnostics.CompletedRecordCount == 0)
         {
             var terminalIssue = diagnostics.Issues.LastOrDefault();
@@ -353,12 +368,12 @@ internal static class CsvRepairProcessor
         string sourcePath,
         string repairedPath,
         DelimitedTextImportPlan plan,
+        bool normalizeTerminators,
         IReadOnlyDictionary<long, CsvManualCorrection> corrections,
         CsvStructuralDiagnostics originalDiagnostics,
         CsvRepairSummary originalSummary,
         CancellationToken cancellationToken)
     {
-        // Copy source ranges without buffering entire records.
         using var source = new StreamReader(
             sourcePath,
             new UTF8Encoding(true, true),
@@ -429,24 +444,17 @@ internal static class CsvRepairProcessor
 
             if (record.Terminator is { } terminator)
             {
-                if (source.Read() != terminator)
+                foreach (var character in terminator)
                 {
-                    throw SourceMismatch();
+                    if (source.Read() != character)
+                    {
+                        throw SourceMismatch();
+                    }
                 }
 
                 if (!skip)
                 {
-                    writer.Write(terminator);
-                }
-
-                if (terminator == '\r' && source.Peek() == '\n')
-                {
-                    source.Read();
-
-                    if (!skip)
-                    {
-                        writer.Write('\n');
-                    }
+                    writer.Write(normalizeTerminators ? "\n" : terminator);
                 }
             }
 
