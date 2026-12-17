@@ -7,5 +7,6 @@ public enum CsvPreviewFailure
     Busy,
     Timeout,
     UnsupportedEncoding,
-    TooManyColumns
+    TooManyColumns,
+    RecordTooLarge
 }

@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="AnalyticDashboard.IntegrationTests" />
   </ItemGroup>
 
 </Project>

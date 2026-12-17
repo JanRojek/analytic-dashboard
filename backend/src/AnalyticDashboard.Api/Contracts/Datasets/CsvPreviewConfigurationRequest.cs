@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
+
 using AnalyticDashboard.Domain.ValueObjects;
 
 namespace AnalyticDashboard.Api.Contracts.Datasets;
 
 public sealed record CsvPreviewConfigurationRequest(
-    char? Delimiter,
+    [property: JsonRequired] char? Delimiter,
     CsvFileEncoding? Encoding,
     bool? HasHeader,
     char? Quote,
@@ -14,14 +16,14 @@ public sealed record CsvPreviewConfigurationRequest(
 {
     public DelimitedTextImportConfiguration ToConfiguration()
     {
-        if (Delimiter is null || Encoding is null || HasHeader is null
+        if (Encoding is null || HasHeader is null
             || ImportAllColumnsAsText is null)
         {
-            throw new ArgumentException("Delimiter, encoding, header and text mode are required.");
+            throw new ArgumentException("Encoding, header and text mode are required.");
         }
 
         return new DelimitedTextImportConfiguration(
-            Delimiter.Value,
+            Delimiter,
             Encoding.Value,
             HasHeader.Value,
             Quote,

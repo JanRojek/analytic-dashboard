@@ -38,16 +38,19 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData(CsvFileEncoding.Windows1250, 0)]
-    [InlineData(CsvFileEncoding.Utf16Le, 2)]
-    [InlineData(CsvFileEncoding.Utf16Be, 2)]
+    [InlineData(CsvFileEncoding.Windows1250, 0, ';', false)]
+    [InlineData(CsvFileEncoding.Utf16Le, 2, ';', false)]
+    [InlineData(CsvFileEncoding.Utf16Be, 2, ';', false)]
+    [InlineData(CsvFileEncoding.Utf8, 0, '│', true)]
     public async Task Confirm_ShouldUseValidatedSchemaAndCreateOnlyOneJob(
         CsvFileEncoding fileEncoding,
-        int skipLeadingLines)
+        int skipLeadingLines,
+        char delimiter,
+        bool inferDialect)
     {
         var resourceOwnerId = Guid.NewGuid();
         var configuration = new DelimitedTextImportConfiguration(
-            ';',
+            delimiter,
             fileEncoding,
             true,
             '"',
@@ -58,6 +61,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
         var encoding = fileEncoding switch
         {
+            CsvFileEncoding.Utf8 => Encoding.UTF8,
             CsvFileEncoding.Windows1250 => CodePagesEncodingProvider.Instance.GetEncoding(1250)!,
             CsvFileEncoding.Utf16Le => new UnicodeEncoding(false, true, true),
             CsvFileEncoding.Utf16Be => new UnicodeEncoding(true, true, true),
@@ -65,7 +69,10 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         };
 
         var preamble = skipLeadingLines == 0 ? "" : "Sales report\r\nGenerated for review\n";
-        var text = preamble + "Code;City;Amount\r\n001;Łódź;10\r\n002;Żary;20\r\n";
+        var city = inferDialect ? $"Łódź{delimiter}centrum" : "Łódź";
+        var text = preamble + $"Code{delimiter}City{delimiter}Amount\r\n"
+            + $"001{delimiter}\"{city}\"{delimiter}10" + (inferDialect ? "\n" : "\r\n")
+            + $"002{delimiter}Żary{delimiter}20\r\n";
         var bytes = encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
 
         var session = await CreateSessionAsync(resourceOwnerId, configuration, bytes);
@@ -74,7 +81,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         try
         {
             var settings = new CsvPreviewConfigurationRequest(
-                ';',
+                delimiter,
                 fileEncoding,
                 true,
                 '"',
@@ -86,7 +93,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             using var previewResponse = await PostAsync(
                 resourceOwnerId,
                 url + "/preview",
-                new ImportSessionPreviewRequest(session.Revision, settings)
+                new ImportSessionPreviewRequest(session.Revision, inferDialect ? null : settings)
             );
             Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
 
@@ -98,7 +105,8 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.False(preview.IsSchemaOnly);
             Assert.Equal(skipLeadingLines, preview.Configuration.SkipLeadingLines);
             Assert.Equal("001", preview.Rows[0][0]);
-            Assert.Equal("Łódź", preview.Rows[0][1]);
+            Assert.Equal(city, preview.Rows[0][1]);
+            Assert.Equal(delimiter, preview.Configuration.Delimiter);
 
             var confirmation = new ConfirmImportSessionRequest(preview.Revision, "Custom name");
 
@@ -230,6 +238,8 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal("VARCHAR", storedPlan.Columns[0].Type);
             Assert.Equal(skipLeadingLines, storedPlan.Configuration.SkipLeadingLines);
             Assert.Equal(fileEncoding, storedPlan.Configuration.Encoding);
+            Assert.Equal(delimiter, storedPlan.Configuration.Delimiter);
+            Assert.NotNull(storedPlan.ValidatedContentSha256);
 
             var dataset = await context.Datasets.SingleAsync(
                 item => item.Id == result.DatasetId,
@@ -281,7 +291,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                     await using var reader = await command.ExecuteReaderAsync(ct);
                     Assert.True(await reader.ReadAsync(ct));
                     Assert.Equal("001", reader.GetString(0));
-                    Assert.Equal("Łódź", reader.GetString(1));
+                    Assert.Equal(city, reader.GetString(1));
                     Assert.Equal(10L, reader.GetInt64(2));
                     Assert.True(await reader.ReadAsync(ct));
                     Assert.Equal("002", reader.GetString(0));

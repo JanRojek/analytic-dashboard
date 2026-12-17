@@ -9,7 +9,8 @@ internal sealed record CsvPreparedSource(
     string Path,
     CsvStructuralDiagnostics Diagnostics,
     CsvRepairSummary RepairSummary,
-    long ExpectedRowCount
+    long ExpectedRowCount,
+    bool NormalizedTerminators = false
 )
 {
     public async Task<string> ComputeContentSha256Async(CancellationToken cancellationToken)

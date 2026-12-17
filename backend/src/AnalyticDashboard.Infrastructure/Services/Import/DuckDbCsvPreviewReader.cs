@@ -117,6 +117,10 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 "The file cannot be decoded using the selected encoding."
             );
         }
+        catch (DuckDBException exception) when (DuckDbCsvRecordLimit.IsExceeded(exception))
+        {
+            throw DuckDbCsvRecordLimit.CreateException();
+        }
         catch (DuckDBException exception) when (exception.ErrorType is
             DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
         {
@@ -286,81 +290,31 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             await using var connection = new DuckDBConnection(connectionString.ConnectionString);
             await connection.OpenAsync(cancellationToken);
 
-            if (columnNames is not null)
+            var manual = columnNames is null ? null : new SniffedCsv(
+                requested ?? throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv, "A manual schema requires a complete CSV configuration."),
+                NormalizeManualColumns(columnNames)
+            );
+
+            try
             {
-                if (requested is null)
-                {
-                    throw new CsvPreviewException(
-                        CsvPreviewFailure.InvalidCsv,
-                        "A manual schema requires a complete CSV configuration."
-                    );
-                }
-
-                var manual = new SniffedCsv(
-                    requested,
-                    NormalizeManualColumns(columnNames)
-                );
-
-                try
-                {
-                    var preview = await ReadRowsAsync(
-                        connection,
-                        utf8Path,
-                        manual,
-                        false,
-                        cancellationToken
-                    );
-
-                    if (!preview.Columns.Select(column => column.Name)
-                        .SequenceEqual(manual.Columns.Select(column => column.Name)))
-                    {
-                        throw new CsvPreviewException(
-                            CsvPreviewFailure.InvalidCsv,
-                            "The preview does not match the manual schema."
-                        );
-                    }
-
-                    return preview;
-                }
-                catch (DuckDBException exception) when (exception.ErrorType is
-                    DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-                catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.InvalidCsv)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
+                return await ReadPreviewAsync(
+                    connection, utf8Path, workspace.FullName, encoding, requested, manual, cancellationToken);
+            }
+            catch (Exception exception) when (manual is not null && (
+                IsPreviewDataError(exception) || exception is DuckDBException { ErrorType: DuckDBErrorType.Conversion }))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
 
                 return new CsvImportPreview(
-                    requested,
-                    manual.Columns.Select(column => new CsvPreviewColumn(
-                        column.Name,
-                        "VARCHAR",
-                        "VARCHAR"
-                    )).ToArray(),
+                    manual.Configuration,
+                    manual.Columns.Select(column => new CsvPreviewColumn(column.Name, "VARCHAR", "VARCHAR")).ToArray(),
                     [],
                     false,
                     false,
                     IsSchemaOnly: true
                 );
             }
-
-            var sniffed = await SniffAsync(
-                connection,
-                utf8Path,
-                encoding,
-                requested,
-                cancellationToken
-            );
-
-            return await ReadRowsAsync(
-                connection,
-                utf8Path,
-                sniffed,
-                requested is null,
-                cancellationToken
-            );
         }
         finally
         {
@@ -377,6 +331,115 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             }
         }
     }
+
+    private static async Task<CsvImportPreview> ReadPreviewAsync(
+        DuckDBConnection connection,
+        string path,
+        string workspace,
+        CsvFileEncoding encoding,
+        DelimitedTextImportConfiguration? requested,
+        SniffedCsv? manual,
+        CancellationToken cancellationToken)
+    {
+        if (requested is null)
+        {
+            var inferred = await CsvPreviewNormalizer.InferAsync(
+                path, workspace, encoding, MaxRows + 1, cancellationToken);
+            if (inferred is null)
+            {
+                // Inference can stop before the first complete wide record. Let DuckDB
+                // diagnose its own byte limit without using its guess as the selected dialect.
+                try
+                {
+                    await SniffAsync(connection, path, encoding, null, cancellationToken);
+                }
+                catch (Exception exception) when (IsPreviewDataError(exception))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv, "Could not safely infer a CSV dialect. Select the delimiter and quoting settings manually.");
+            }
+
+            var candidate = inferred.Value;
+            var sniffed = await SniffAsync(
+                connection, candidate.Path, encoding, candidate.Configuration, cancellationToken,
+                normalized: candidate.Normalized, inferHeader: true);
+            if (sniffed.Columns.Length != candidate.Fields
+                || sniffed.Configuration.Delimiter != candidate.Configuration.Delimiter
+                || sniffed.Configuration.Quote != candidate.Configuration.Quote
+                || sniffed.Configuration.Escape != candidate.Configuration.Escape)
+            {
+                throw new CsvPreviewException(
+                    CsvPreviewFailure.InvalidCsv, "The preview does not match the inferred CSV dialect.");
+            }
+
+            var preview = await ReadRowsAsync(
+                connection, candidate.Path, sniffed, true, cancellationToken, normalized: candidate.Normalized);
+            return CheckRecordCount(preview, candidate.Records, sniffed.Configuration.HasHeader);
+        }
+
+        try
+        {
+            var sniffed = manual ?? await SniffAsync(connection, path, encoding, requested, cancellationToken);
+            if (!await CsvPreviewNormalizer.HasMixedTerminatorsAsync(
+                    path, requested, MaxRows + (requested.HasHeader ? 1 : 0), cancellationToken))
+            {
+                return await ReadRowsAsync(connection, path, sniffed, false, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (IsPreviewDataError(exception))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await CsvPreviewNormalizer.HasMixedTerminatorsAsync(path, requested, maxRecords: null, cancellationToken))
+            {
+                var retry = await ReadNormalizedAsync();
+                if (retry is not null)
+                {
+                    return retry;
+                }
+            }
+
+            throw;
+        }
+
+        return await ReadNormalizedAsync() ?? throw new CsvPreviewException(
+            CsvPreviewFailure.InvalidCsv,
+            "CSV preview could not safely resolve mixed record terminators. Check the delimiter and quoting settings."
+        );
+
+        async Task<CsvImportPreview?> ReadNormalizedAsync()
+        {
+            var normalized = await CsvPreviewNormalizer.NormalizeAsync(path, workspace, requested, cancellationToken);
+            if (normalized is not { } prepared)
+            {
+                return null;
+            }
+
+            var sniffed = manual ?? await SniffAsync(
+                connection, prepared.Path, encoding, requested, cancellationToken, normalized: true);
+            var preview = await ReadRowsAsync(
+                connection, prepared.Path, sniffed, false, cancellationToken, normalized: true);
+            return CheckRecordCount(preview, prepared.Records, sniffed.Configuration.HasHeader);
+        }
+    }
+
+    private static CsvImportPreview CheckRecordCount(CsvImportPreview preview, long records, bool hasHeader)
+    {
+        if (preview.Rows.Count != Math.Min(MaxRows, records - (hasHeader ? 1 : 0)))
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv, "The preview does not match the inspected CSV records.");
+        }
+
+        return preview;
+    }
+
+    private static bool IsPreviewDataError(Exception exception) =>
+        exception is CsvPreviewException { Failure: CsvPreviewFailure.InvalidCsv }
+        || (exception is DuckDBException { ErrorType: DuckDBErrorType.InvalidInput } duckDb
+            && !DuckDbCsvRecordLimit.IsExceeded(duckDb));
 
     private static SniffedColumn[] NormalizeManualColumns(IReadOnlyList<string?> names)
     {
@@ -434,22 +497,26 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         string sourcePath,
         CsvFileEncoding encoding,
         DelimitedTextImportConfiguration? requested,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool normalized = false,
+        bool inferHeader = false)
     {
         await using var command = connection.CreateCommand();
 
-        var dialect = requested is null ? "" : ", " + DialectArguments(requested);
+        var dialect = requested is null ? "" : ", " + DialectArguments(requested, includeHeader: !inferHeader);
+        var terminator = NormalizedTerminatorArgument(normalized);
 
         command.CommandText = $"""
             SELECT Delimiter, Quote, Escape, HasHeader, SkipRows, to_json(Columns)::VARCHAR
             FROM sniff_csv(
                 $sourcePath,
                 sample_size = {SampleSize},
+                max_line_size = {DuckDbCsvRecordLimit.Bytes},
                 skip = 0,
                 comment = '',
                 strict_mode = true,
                 parallel = false
-                {dialect}
+                {dialect}{terminator}
             );
             """;
 
@@ -476,8 +543,8 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
         try
         {
-            configuration = requested ?? new DelimitedTextImportConfiguration(
-                ParseDetectedCharacter(reader.GetString(0)) ?? throw new ArgumentException(),
+            configuration = requested is not null && !inferHeader ? requested : new DelimitedTextImportConfiguration(
+                ParseDetectedCharacter(reader.GetString(0)),
                 encoding,
                 reader.GetBoolean(3),
                 ParseDetectedCharacter(reader.GetString(1)),
@@ -519,12 +586,14 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         string sourcePath,
         SniffedCsv sniffed,
         bool encodingWasInferred,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool normalized = false)
     {
         var schema = string.Join(", ", sniffed.Columns.Select(
             column => $"{SqlLiteral(column.Name)}: 'VARCHAR'"
         ));
 
+        var terminator = NormalizedTerminatorArgument(normalized);
         await using var command = connection.CreateCommand();
 
         command.CommandText = $$"""
@@ -532,6 +601,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             FROM read_csv(
                 $sourcePath,
                 auto_detect = false,
+                max_line_size = {{DuckDbCsvRecordLimit.Bytes}},
                 {{DialectArguments(sniffed.Configuration)}},
                 columns = { {{schema}} },
                 skip = 0,
@@ -540,7 +610,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 ignore_errors = false,
                 null_padding = false,
                 allow_quoted_nulls = false,
-                parallel = false
+                parallel = false{{terminator}}
             )
             LIMIT {{MaxRows}};
             """;
@@ -556,7 +626,9 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
 
-        if (reader.FieldCount != sniffed.Columns.Length)
+        if (reader.FieldCount != sniffed.Columns.Length
+            || !Enumerable.Range(0, reader.FieldCount).Select(reader.GetName)
+                .SequenceEqual(sniffed.Columns.Select(column => column.Name)))
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
@@ -618,13 +690,16 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         );
     }
 
-    private static string DialectArguments(DelimitedTextImportConfiguration configuration)
+    private static string DialectArguments(DelimitedTextImportConfiguration configuration, bool includeHeader = true)
     {
-        return $"delim = {SqlLiteral(configuration.Delimiter.ToString())}, "
+        var header = includeHeader ? $", header = {(configuration.HasHeader ? "true" : "false")}" : "";
+        return $"delim = {SqlLiteral(configuration.Delimiter?.ToString() ?? "")}, "
             + $"quote = {SqlLiteral(configuration.Quote?.ToString() ?? "")}, "
-            + $"escape = {SqlLiteral(configuration.Escape?.ToString() ?? "")}, "
-            + $"header = {(configuration.HasHeader ? "true" : "false")}";
+            + $"escape = {SqlLiteral(configuration.Escape?.ToString() ?? "")}{header}";
     }
+
+    private static string NormalizedTerminatorArgument(bool normalized) =>
+        normalized ? @", new_line = '\n'" : "";
 
     private static string SqlLiteral(string value)
     {

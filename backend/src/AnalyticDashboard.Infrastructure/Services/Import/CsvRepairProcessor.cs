@@ -26,7 +26,8 @@ internal static class CsvRepairProcessor
         string utf8Path,
         string workspacePath,
         DelimitedTextImportPlan plan,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool normalizeMixedTerminators = true)
     {
         utf8Path = await CsvFragmentRepairProcessor.ApplyAsync(
             utf8Path,
@@ -85,7 +86,8 @@ internal static class CsvRepairProcessor
             cancellationToken,
             onRecord: (record, action) =>
             {
-                if (action is RepairAction.SkipBlank or RepairAction.SkipHeader or RepairAction.SkipManual
+                if (!normalizeMixedTerminators
+                    || action is RepairAction.SkipBlank or RepairAction.SkipHeader or RepairAction.SkipManual
                     || record.Terminator is null)
                 {
                     return;
@@ -158,7 +160,7 @@ internal static class CsvRepairProcessor
             );
         }
 
-        return new CsvPreparedSource(repairedPath, diagnostics, summary, expectedRows);
+        return new CsvPreparedSource(repairedPath, diagnostics, summary, expectedRows, normalizeTerminators);
     }
 
     private static async Task<(CsvStructuralDiagnostics Diagnostics, CsvRepairSummary Summary)> AnalyzeAsync(
@@ -439,7 +441,7 @@ internal static class CsvRepairProcessor
 
             for (var index = 0L; index < pad; index++)
             {
-                writer.Write(plan.Configuration.Delimiter);
+                writer.Write(plan.Configuration.Delimiter!.Value);
             }
 
             if (record.Terminator is { } terminator)

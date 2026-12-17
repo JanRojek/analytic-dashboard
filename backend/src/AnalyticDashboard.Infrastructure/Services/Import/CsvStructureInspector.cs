@@ -45,8 +45,38 @@ internal static class CsvStructureInspector
         CancellationToken cancellationToken,
         Action<CsvRecordInfo>? onRecord = null)
     {
-        var configuration = plan.Configuration;
-        var expectedFields = plan.Columns.Count;
+        var result = await InspectCoreAsync(reader, plan.Configuration, plan.Columns.Count, cancellationToken, onRecord);
+        return result.Diagnostics;
+    }
+
+    internal static async Task<CsvBoundaryScanResult> ScanRecordBoundariesAsync(
+        TextReader reader,
+        DelimitedTextImportConfiguration configuration,
+        Func<CsvRecordInfo, bool> onRecord,
+        CancellationToken cancellationToken,
+        bool isPrefix = false,
+        bool checkQuote = false,
+        bool checkEscape = false,
+        bool checkDelimiter = false)
+    {
+        var result = await InspectCoreAsync(
+            reader, configuration, null, cancellationToken, scanRecord: onRecord, isPrefix: isPrefix,
+            checkQuote: checkQuote, checkEscape: checkEscape, checkDelimiter: checkDelimiter);
+        return result.Boundary;
+    }
+
+    private static async Task<(CsvStructuralDiagnostics Diagnostics, CsvBoundaryScanResult Boundary)> InspectCoreAsync(
+        TextReader reader,
+        DelimitedTextImportConfiguration configuration,
+        int? expectedFields,
+        CancellationToken cancellationToken,
+        Action<CsvRecordInfo>? onRecord = null,
+        Func<CsvRecordInfo, bool>? scanRecord = null,
+        bool isPrefix = false,
+        bool checkQuote = false,
+        bool checkEscape = false,
+        bool checkDelimiter = false)
+    {
         var buffer = new char[reader is StringReader ? 4096 : 64 * 1024];
 
         var issues = new List<CsvStructuralIssue>();
@@ -67,7 +97,7 @@ internal static class CsvStructureInspector
         var repeatedHeaders = 0L;
         var headerHasIssues = false;
 
-        var header = configuration.HasHeader ? new StringBuilder() : null;
+        var header = expectedFields.HasValue && configuration.HasHeader ? new StringBuilder() : null;
         string? comparableHeader = null;
         var headerDetectionLimited = false;
         var matchesHeader = false;
@@ -81,6 +111,11 @@ internal static class CsvStructureInspector
 
         var hasContent = false;
         var pendingCr = false;
+        var usesQuote = false;
+        var usesEscape = false;
+        var alternativeSyntax = false;
+        char? possibleEscape = null;
+        var delimiterEvidence = checkDelimiter ? new CsvDialectEvidence() : null;
 
         int read;
 
@@ -102,11 +137,18 @@ internal static class CsvStructureInspector
                     if (character == '\n')
                     {
                         sourceOffset++;
-                        CompleteRecord("\r\n");
+                        if (!CompleteRecord("\r\n"))
+                        {
+                            return CreateReport(CsvBoundaryScanResult.Stopped);
+                        }
+
                         continue;
                     }
 
-                    CompleteRecord("\r");
+                    if (!CompleteRecord("\r"))
+                    {
+                        return CreateReport(CsvBoundaryScanResult.Stopped);
+                    }
                 }
 
                 sourceOffset++;
@@ -118,19 +160,19 @@ internal static class CsvStructureInspector
                     {
                         pendingCr = true;
                     }
-                    else
+                    else if (!CompleteRecord("\n"))
                     {
-                        CompleteRecord("\n");
+                        return CreateReport(CsvBoundaryScanResult.Stopped);
                     }
 
                     continue;
                 }
 
-                if (configuration.HasHeader && records == 0 && !headerDetectionLimited)
+                if (header is not null)
                 {
                     if (contentLength < MaxComparableHeaderChars)
                     {
-                        header!.Append(character);
+                        header.Append(character);
                     }
                     else
                     {
@@ -144,12 +186,21 @@ internal static class CsvStructureInspector
                         && character == comparableHeader[(int)contentLength];
                 }
 
-                if (contentLength < MaxRawRecordChars)
+                if (expectedFields.HasValue && contentLength < MaxRawRecordChars)
                 {
                     rawRecord.Append(character);
                 }
 
                 contentLength++;
+
+                if (checkQuote && state == FieldState.Start && character is ('"' or '\'')
+                    && character != configuration.Quote)
+                {
+                    alternativeSyntax = true;
+                }
+
+                delimiterEvidence?.Observe(
+                    character, contentLength - 1, state is FieldState.Start or FieldState.Unquoted or FieldState.AfterQuote);
 
                 if (character != configuration.Delimiter
                     || state is FieldState.Quoted or FieldState.Escaped)
@@ -167,12 +218,22 @@ internal static class CsvStructureInspector
                         );
                     }
 
+                    usesEscape = true;
                     state = FieldState.Quoted;
                     continue;
                 }
 
                 if (state == FieldState.Quoted)
                 {
+                    if (checkEscape)
+                    {
+                        alternativeSyntax |= possibleEscape is { } escapeCandidate
+                            && (character == escapeCandidate || character == configuration.Quote);
+                        possibleEscape = character is ('\\' or '"' or '\'')
+                            && character != configuration.Quote && character != configuration.Escape
+                            ? character : null;
+                    }
+
                     if (character == configuration.Quote)
                     {
                         state = FieldState.AfterQuote;
@@ -189,6 +250,7 @@ internal static class CsvStructureInspector
                     && character == configuration.Quote
                     && configuration.Quote == configuration.Escape)
                 {
+                    usesEscape = true;
                     state = FieldState.Quoted;
                     continue;
                 }
@@ -219,6 +281,7 @@ internal static class CsvStructureInspector
                         );
                     }
 
+                    usesQuote = true;
                     state = FieldState.Quoted;
                     openingQuoteOffset = sourceOffset - 1;
                 }
@@ -231,9 +294,14 @@ internal static class CsvStructureInspector
             }
         }
 
-        if (pendingCr)
+        if (isPrefix)
         {
-            CompleteRecord("\r");
+            return CreateReport(CsvBoundaryScanResult.EndOfSample);
+        }
+
+        if (pendingCr && !CompleteRecord("\r"))
+        {
+            return CreateReport(CsvBoundaryScanResult.Stopped);
         }
 
         if (state is FieldState.Quoted or FieldState.Escaped)
@@ -243,9 +311,9 @@ internal static class CsvStructureInspector
             );
         }
 
-        if (hasContent)
+        if (hasContent && !CompleteRecord(null))
         {
-            CompleteRecord(null);
+            return CreateReport(CsvBoundaryScanResult.Stopped);
         }
 
         if (records == 0)
@@ -258,9 +326,9 @@ internal static class CsvStructureInspector
             ));
         }
 
-        return CreateReport(isComplete: true);
+        return CreateReport(CsvBoundaryScanResult.EndOfSource);
 
-        void CompleteRecord(string? terminator)
+        bool CompleteRecord(string? terminator)
         {
             var recordNumber = records + 1;
             var isHeader = configuration.HasHeader && recordNumber == 1;
@@ -268,7 +336,7 @@ internal static class CsvStructureInspector
                 && matchesHeader && comparableHeader is not null
                 && contentLength == comparableHeader.Length;
 
-            if (isHeader)
+            if (isHeader && expectedFields.HasValue)
             {
                 headerHasIssues = !hasContent || fields != expectedFields;
                 comparableHeader = headerHasIssues ? null : header?.ToString();
@@ -293,26 +361,26 @@ internal static class CsvStructureInspector
 
                 issue = CreateRecordIssue(CsvStructuralIssueKind.BlankRecord, null);
             }
-            else if (fields < expectedFields)
+            else if (expectedFields is { } width && fields < width)
             {
                 missingFieldRecords++;
 
                 if (!isHeader)
                 {
                     missingDataRecords++;
-                    missingDataFields += expectedFields - fields;
+                    missingDataFields += width - fields;
                 }
 
                 issue = CreateRecordIssue(CsvStructuralIssueKind.MissingFields, fields);
             }
-            else if (fields > expectedFields)
+            else if (expectedFields is { } maxWidth && fields > maxWidth)
             {
                 extraFieldRecords++;
 
-                if (!isHeader && lastNonEmptyField <= expectedFields)
+                if (!isHeader && lastNonEmptyField <= maxWidth)
                 {
                     trimmableExtraRecords++;
-                    trimmableExtraFields += fields - expectedFields;
+                    trimmableExtraFields += fields - maxWidth;
                 }
 
                 issue = CreateRecordIssue(CsvStructuralIssueKind.ExtraFields, fields);
@@ -323,7 +391,7 @@ internal static class CsvStructureInspector
                 AddIssue(issue);
             }
 
-            onRecord?.Invoke(new CsvRecordInfo(
+            var record = new CsvRecordInfo(
                 recordNumber,
                 fields,
                 contentLength,
@@ -331,8 +399,14 @@ internal static class CsvStructureInspector
                 terminator,
                 !hasContent,
                 isRepeatedHeader,
-                issue
-            ));
+                issue,
+                usesQuote,
+                usesEscape,
+                alternativeSyntax,
+                delimiterEvidence?.CompleteRecord(contentLength) ?? false
+            );
+            onRecord?.Invoke(record);
+            var continueScan = scanRecord?.Invoke(record) ?? true;
 
             records++;
             recordStartOffset = sourceOffset;
@@ -343,7 +417,12 @@ internal static class CsvStructureInspector
             lastNonEmptyField = 0;
             matchesHeader = comparableHeader is not null;
             hasContent = false;
+            usesQuote = false;
+            usesEscape = false;
+            alternativeSyntax = false;
+            possibleEscape = null;
             state = FieldState.Start;
+            return continueScan;
 
             CsvStructuralIssue CreateRecordIssue(CsvStructuralIssueKind kind, long? actualFields)
             {
@@ -378,7 +457,7 @@ internal static class CsvStructureInspector
             }
         }
 
-        CsvStructuralDiagnostics StopAtUncertainRecord(
+        (CsvStructuralDiagnostics, CsvBoundaryScanResult) StopAtUncertainRecord(
             CsvStructuralIssueKind kind)
         {
             if (issues.Count == MaxReportedIssues)
@@ -412,20 +491,20 @@ internal static class CsvStructureInspector
                 headerHasIssues = true;
             }
 
-            return CreateReport(isComplete: false);
+            return CreateReport(CsvBoundaryScanResult.UncertainBoundary);
         }
 
-        CsvStructuralDiagnostics CreateReport(bool isComplete)
+        (CsvStructuralDiagnostics, CsvBoundaryScanResult) CreateReport(CsvBoundaryScanResult boundary)
         {
-            return new CsvStructuralDiagnostics(
-                expectedFields,
+            return (new CsvStructuralDiagnostics(
+                expectedFields ?? 0,
                 configuration.HasHeader,
                 records,
                 missingFieldRecords,
                 extraFieldRecords,
                 blankRecords,
-                isComplete,
-                !isComplete,
+                boundary == CsvBoundaryScanResult.EndOfSource,
+                boundary == CsvBoundaryScanResult.UncertainBoundary,
                 issuesTruncated,
                 issues.AsReadOnly(),
                 headerHasIssues,
@@ -436,7 +515,7 @@ internal static class CsvStructureInspector
                 blankDataRecords,
                 repeatedHeaders,
                 headerDetectionLimited
-            );
+            ), boundary);
         }
     }
 }

@@ -15,7 +15,8 @@ internal static class CsvReadSql
             read_csv(
                 $sourcePath,
                 auto_detect = false,
-                delim = {{Literal(configuration.Delimiter.ToString())}},
+                delim = {{Literal(configuration.Delimiter?.ToString() ?? "")}},
+                max_line_size = {{DuckDbCsvRecordLimit.Bytes}},
                 quote = {{Literal(configuration.Quote?.ToString() ?? "")}},
                 escape = {{Literal(configuration.Escape?.ToString() ?? "")}},
                 header = {{(configuration.HasHeader ? "true" : "false")}},

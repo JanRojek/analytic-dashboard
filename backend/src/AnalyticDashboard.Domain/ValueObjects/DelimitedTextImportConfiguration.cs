@@ -4,7 +4,7 @@ namespace AnalyticDashboard.Domain.ValueObjects;
 
 public sealed record DelimitedTextImportConfiguration : IImportConfiguration
 {
-    public char Delimiter { get; }
+    public char? Delimiter { get; }
 
     public CsvFileEncoding Encoding { get; }
 
@@ -26,7 +26,7 @@ public sealed record DelimitedTextImportConfiguration : IImportConfiguration
     }
 
     public DelimitedTextImportConfiguration(
-        char delimiter,
+        char? delimiter,
         CsvFileEncoding encoding,
         bool hasHeader,
         char? quote,
@@ -34,9 +34,9 @@ public sealed record DelimitedTextImportConfiguration : IImportConfiguration
         bool importAllColumnsAsText,
         int skipLeadingLines = 0)
     {
-        if (delimiter is not (',' or ';' or '\t' or '|'))
+        if (delimiter is { } separator && !IsSupportedDelimiter(separator))
         {
-            throw new ArgumentOutOfRangeException(nameof(delimiter));
+            throw new ArgumentException("Use a single character other than a control character, or choose no delimiter.", nameof(delimiter));
         }
 
         if (!Enum.IsDefined(encoding))
@@ -62,6 +62,11 @@ public sealed record DelimitedTextImportConfiguration : IImportConfiguration
             );
         }
 
+        if (delimiter is not null && (delimiter == quote || delimiter == escape))
+        {
+            throw new ArgumentException("The delimiter must differ from the quote and escape characters.", nameof(delimiter));
+        }
+
         if (skipLeadingLines is < 0 or > MaxSkipLeadingLines)
         {
             throw new ArgumentOutOfRangeException(nameof(skipLeadingLines));
@@ -75,4 +80,7 @@ public sealed record DelimitedTextImportConfiguration : IImportConfiguration
         ImportAllColumnsAsText = importAllColumnsAsText;
         SkipLeadingLines = skipLeadingLines;
     }
+
+    public static bool IsSupportedDelimiter(char character) =>
+        character == '\t' || (!char.IsControl(character) && !char.IsSurrogate(character) && character != '\uFEFF');
 }

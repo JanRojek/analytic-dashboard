@@ -62,6 +62,10 @@ public sealed class DuckDbCsvImporter : IImportExecutor
                 cancellationToken
             );
         }
+        catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.RecordTooLarge)
+        {
+            throw new PermanentImportException(exception.Message, exception, "csv_record_too_large");
+        }
         catch (DuckDBException exception)
             when (exception.ErrorType == DuckDBErrorType.InvalidInput)
         {
@@ -147,9 +151,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
                     );
                 }
 
-                if (prepared.ExpectedRowCount != plan.ValidatedRowCount
-                    || (plan.RepairSummary is not null
-                        && prepared.RepairSummary != plan.RepairSummary))
+                if (!MatchesValidatedStructure(prepared, plan))
                 {
                     throw new CsvPreviewException(
                         CsvPreviewFailure.InvalidCsv,
@@ -159,21 +161,24 @@ public sealed class DuckDbCsvImporter : IImportExecutor
 
                 // Older validated plans do not contain a content digest.
                 // Keep their existing schema, row count and repair checks.
-                if (plan.ValidatedContentSha256 is not null)
+                if (plan.ValidatedContentSha256 is { } digest
+                    && !await MatchesValidatedContentAsync(prepared, digest, cancellationToken))
                 {
-                    var contentSha256 = await prepared.ComputeContentSha256Async(
-                        cancellationToken
-                    );
-
-                    if (!string.Equals(
-                        contentSha256,
-                        plan.ValidatedContentSha256,
-                        StringComparison.Ordinal))
+                    // A plan approved before newline normalization may name the old prepared bytes.
+                    if (!prepared.NormalizedTerminators)
                     {
-                        throw new CsvPreviewException(
-                            CsvPreviewFailure.InvalidCsv,
-                            "The prepared CSV content no longer matches the validated import plan."
-                        );
+                        throw ContentMismatch();
+                    }
+
+                    var legacyWorkspace = workspace.CreateSubdirectory("original-terminators");
+                    prepared = await CsvRepairProcessor.PrepareAsync(
+                        sourcePath, legacyWorkspace.FullName, plan, cancellationToken,
+                        normalizeMixedTerminators: false);
+
+                    if (!MatchesValidatedStructure(prepared, plan)
+                        || !await MatchesValidatedContentAsync(prepared, digest, cancellationToken))
+                    {
+                        throw ContentMismatch();
                     }
                 }
 
@@ -224,6 +229,17 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         }
     }
 
+    private static bool MatchesValidatedStructure(CsvPreparedSource prepared, DelimitedTextImportPlan plan) =>
+        prepared.ExpectedRowCount == plan.ValidatedRowCount
+        && (plan.RepairSummary is null || prepared.RepairSummary == plan.RepairSummary);
+
+    private static async Task<bool> MatchesValidatedContentAsync(
+        CsvPreparedSource prepared, string digest, CancellationToken cancellationToken) =>
+        string.Equals(await prepared.ComputeContentSha256Async(cancellationToken), digest, StringComparison.Ordinal);
+
+    private static CsvPreviewException ContentMismatch() => new(
+        CsvPreviewFailure.InvalidCsv, "The prepared CSV content no longer matches the validated import plan.");
+
     private async Task CopySourceToTempAsync(
         string sourceStorageKey,
         string tempSourcePath,
@@ -273,7 +289,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         cancellationToken.ThrowIfCancellationRequested();
 
         var csvRead = plan is null
-            ? "read_csv_auto($sourcePath, header = true)"
+            ? $"read_csv_auto($sourcePath, header = true, max_line_size = {DuckDbCsvRecordLimit.Bytes})"
             : CsvReadSql.Build(plan);
 
         command.CommandText = $"""
@@ -303,9 +319,14 @@ public sealed class DuckDbCsvImporter : IImportExecutor
             )
         );
 
-        await command.ExecuteNonQueryAsync(
-            cancellationToken
-        );
+        try
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (DuckDBException exception) when (DuckDbCsvRecordLimit.IsExceeded(exception))
+        {
+            throw DuckDbCsvRecordLimit.CreateException();
+        }
 
         command.Parameters.Clear();
         command.Parameters.Add(

@@ -298,6 +298,17 @@ public static class ImportSessionEndpoints
             {
                 configuration = body.Configuration?.ToConfiguration();
             }
+            catch (ArgumentException exception) when (exception.ParamName == "delimiter")
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["Configuration.Delimiter"] =
+                    [
+                        "Choose no delimiter, or use one character other than a control character. "
+                        + "Tab is allowed. The delimiter must differ from quote and escape."
+                    ]
+                });
+            }
             catch (ArgumentException)
             {
                 return Results.ValidationProblem(
@@ -306,6 +317,14 @@ public static class ImportSessionEndpoints
                         ["Configuration"] = ["Invalid or incomplete CSV configuration."]
                     }
                 );
+            }
+
+            if (configuration is { Delimiter: null } && body.ColumnNames is { Count: > 1 })
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["ColumnNames"] = ["Use one column name when no delimiter is selected."]
+                });
             }
 
             var result = await handler.HandleAsync(

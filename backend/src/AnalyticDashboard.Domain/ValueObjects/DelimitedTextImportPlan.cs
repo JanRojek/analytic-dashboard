@@ -59,6 +59,7 @@ public sealed class DelimitedTextImportPlan : IImportPlan
         ArgumentNullException.ThrowIfNull(columns);
 
         if (columns.Count is < 1 or > 512
+            || (configuration.Delimiter is null && columns.Count != 1)
             || ContainsNull(columns)
             || columns.Any(column => string.IsNullOrWhiteSpace(column.Name)
                 || column.Name.Contains('\0')

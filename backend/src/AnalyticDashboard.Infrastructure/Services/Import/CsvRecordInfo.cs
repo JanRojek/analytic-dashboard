@@ -10,5 +10,9 @@ internal readonly record struct CsvRecordInfo(
     string? Terminator,
     bool IsBlank,
     bool IsRepeatedHeader,
-    CsvStructuralIssue? Issue
+    CsvStructuralIssue? Issue,
+    bool UsesQuote = false,
+    bool UsesEscape = false,
+    bool HasAlternativeSyntax = false,
+    bool HasConflictingDelimiter = false
 );

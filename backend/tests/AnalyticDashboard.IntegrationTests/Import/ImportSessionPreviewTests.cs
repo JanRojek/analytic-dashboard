@@ -388,6 +388,652 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         }
     }
 
+
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("")]
+    public async Task Preview_ShouldNormalizeMixedTerminatorsWithManualColumnsAndSkippedLines(string finalTerminator)
+    {
+        var ownerId = Guid.NewGuid();
+        const string prefix = "Name\tAmount\tNote\r\nAlice\t10\t";
+        var firstRecord = prefix + new string('x', 65_535 - prefix.Length);
+        const string multiline = "line1\r\nline2\nline3\rline4'x";
+        var tail = "\r\nBob\t20\t'line1\r\nline2\nline3\rline4\\'x'\r"
+            + "Charlie\t\t''\nDana\t40\t" + finalTerminator;
+        const string preamble = "export metadata\r\n";
+        var text = preamble + firstRecord + tail;
+        byte[] bytes = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(text)];
+
+        try
+        {
+            var session = await UploadAsync(ownerId, bytes);
+            var configuration = new CsvPreviewConfigurationRequest(
+                '\t', CsvFileEncoding.Utf16Le, true, '\'', '\\', false, SkipLeadingLines: 1);
+
+            using var response = await PreviewAsync(
+                ownerId,
+                PreviewUrl(session),
+                new ImportSessionPreviewRequest(session.Revision, configuration, ["First", "Second", "Third"])
+            );
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.False(preview.IsSchemaOnly);
+            Assert.Equal(new[] { "First", "Second", "Third" }, preview.Columns.Select(column => column.Name));
+            Assert.Equal(4, preview.Rows.Count);
+            Assert.Equal(multiline, preview.Rows[1][2]);
+            Assert.Null(preview.Rows[2][1]);
+            Assert.Equal("", preview.Rows[2][2]);
+            Assert.Equal("Dana", preview.Rows[3][0]);
+            Assert.Null(preview.Rows[3][2]);
+
+            using var rawRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/datasets/import-sessions/{session.Id}/raw-preview?offset={preamble.Length + firstRecord.Length}"
+            );
+            rawRequest.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
+            using var rawResponse = await _fixture.Client.SendAsync(rawRequest, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, rawResponse.StatusCode);
+            var raw = await rawResponse.Content.ReadFromJsonAsync<ImportSessionRawPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(raw);
+            Assert.Equal(tail, raw.Text);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("First,Second;Third\r\none,two;three\nfour,five;six\r")]
+    [InlineData("Name;Note\r\nAlice;\"literal\"\nBob;\"another\"\r")]
+    public async Task Preview_ShouldRejectAmbiguousMixedTerminators(string text)
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+
+            var configuration = new CsvPreviewConfigurationRequest(
+                ';', CsvFileEncoding.Utf8, true, '"', '"', false);
+            using var manualResponse = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, configuration));
+            Assert.Equal(HttpStatusCode.OK, manualResponse.StatusCode);
+            var preview = await manualResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.False(preview.IsSchemaOnly);
+            Assert.Equal(2, preview.Rows.Count);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Preview_ShouldDetectNonstandardDialectFromBoundedMixedSample()
+    {
+        var ownerId = Guid.NewGuid();
+        var text = "Name|Note\r\nAlice|'a|b\\'c'\nBob|'line1\r\nline2'\r"
+            + string.Concat(Enumerable.Repeat($"Other|{new string('x', 600)}\n", 500));
+
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.False(preview.IsSchemaOnly);
+            Assert.Equal('|', preview.Configuration.Delimiter);
+            Assert.Equal('\'', preview.Configuration.Quote);
+            Assert.Equal('\\', preview.Configuration.Escape);
+            Assert.True(preview.Configuration.HasHeader);
+            Assert.Equal(100, preview.Rows.Count);
+            Assert.Equal("a|b'c", preview.Rows[0][1]);
+            Assert.Equal("line1\r\nline2", preview.Rows[1][1]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Preview_ShouldNotReturnPartiallyNormalizedRowsAfterUnclosedQuote()
+    {
+        var ownerId = Guid.NewGuid();
+        const string text = "Name;Amount\r\nAlice;10\nBob;20\r\nCharlie;\"unclosed\nDana;40";
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var automatic = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, automatic.StatusCode);
+
+            var configuration = new CsvPreviewConfigurationRequest(
+                ';', CsvFileEncoding.Utf8, true, '"', '"', false);
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session),
+                new ImportSessionPreviewRequest(session.Revision, configuration, ["Name", "Amount"]));
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.True(preview.IsSchemaOnly);
+            Assert.Empty(preview.Rows);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+
+    [Theory]
+    [InlineData('^', false, false)]
+    [InlineData('│', false, true)]
+    [InlineData('+', false, false)]
+    [InlineData('-', false, false)]
+    [InlineData('~', true, true)]
+    [InlineData('\'', true, false)]
+    [InlineData(' ', true, false)]
+    [InlineData('X', true, false)]
+    public async Task Preview_ShouldReadCustomSeparators(char delimiter, bool manual, bool mixed)
+    {
+        var ownerId = Guid.NewGuid();
+        var text = $"Name{delimiter}Value{delimiter}Amount\r\n"
+            + $"Alice{delimiter}\"at 10:30{delimiter}with me\"{delimiter}10" + (mixed ? "\n" : "\r\n")
+            + $"Bob{delimiter}tomorrow{delimiter}20\r\n";
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            var settings = manual
+                ? new CsvPreviewConfigurationRequest(delimiter, CsvFileEncoding.Utf8, true, '"', '"', false)
+                : null;
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, settings));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(delimiter, preview.Configuration.Delimiter);
+            Assert.Equal($"at 10:30{delimiter}with me", preview.Rows[0][1]);
+            Assert.Equal("tomorrow", preview.Rows[1][1]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_ShouldReadSingleColumnWithoutInventingDelimiter(bool manual)
+    {
+        var ownerId = Guid.NewGuid();
+        const string text = "Note\r\n\"first,\r\nsecond\"\n\"\"\r09:30";
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            var settings = manual
+                ? new CsvPreviewConfigurationRequest(null, CsvFileEncoding.Utf8, true, '"', '"', true)
+                : null;
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, settings));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Null(preview.Configuration.Delimiter);
+            Assert.Equal("Note", Assert.Single(preview.Columns).Name);
+            Assert.Equal(new[] { "first,\r\nsecond", "", "09:30" }, preview.Rows.Select(row => Assert.Single(row)));
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("Time\r\n09:30\n18:45\r", "09:30", true)]
+    [InlineData("Date\r\n2026-12-17\n2026-12-18\r", "2026-12-17", true)]
+    [InlineData("Price\r\n1,50\n2,75\r", "1,50", true)]
+    [InlineData("Price\n1,50\n-2,75\n+3,25\n+4,25\n", "1,50", true)]
+    [InlineData("Name\r\nJane Doe\nLos Angeles\r", "Jane Doe", true)]
+    [InlineData("1,50\n-2,75\n+3,25\n", "", false)]
+    [InlineData("Name;Value\r\nAlice;10\nBob;20;extra\r", "", false)]
+    [InlineData("Title\r\nAlice^10\nBob^20\r", "", false)]
+    public async Task Preview_ShouldDistinguishScalarValuesFromBrokenColumnWidths(string text, string firstValue, bool valid)
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            if (valid)
+            {
+                var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                    JsonOptions, CancellationToken);
+                Assert.NotNull(preview);
+                Assert.Null(preview.Configuration.Delimiter);
+                Assert.Equal(firstValue, Assert.Single(preview.Rows[0]));
+            }
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("\n", "\n", "\n")]
+    [InlineData("\r\n", "\r\n", "\r\n")]
+    [InlineData("\r\n", "\n", "\r")]
+    public async Task Preview_ShouldRequireExplicitDelimiterForAmbiguousHeaderlessNumbers(
+        string firstEnd, string secondEnd, string lastEnd)
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var text = $"1,2{firstEnd}3,4{secondEnd}5,6{lastEnd}";
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var automatic = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, automatic.StatusCode);
+
+            var settings = new CsvPreviewConfigurationRequest(',', CsvFileEncoding.Utf8, false, '"', '"', true);
+            using var split = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, settings));
+            Assert.Equal(HttpStatusCode.OK, split.StatusCode);
+            var splitPreview = await split.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(splitPreview);
+            Assert.False(splitPreview.Configuration.HasHeader);
+            Assert.Equal(new[] { "1", "3", "5" }, splitPreview.Rows.Select(row => row[0]));
+            Assert.Equal(new[] { "2", "4", "6" }, splitPreview.Rows.Select(row => row[1]));
+
+            using var single = await PreviewAsync(ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(
+                splitPreview.Revision, settings with { Delimiter = null }));
+            Assert.Equal(HttpStatusCode.OK, single.StatusCode);
+            var singlePreview = await single.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(singlePreview);
+            Assert.Equal(new[] { "1,2", "3,4", "5,6" }, singlePreview.Rows.Select(row => Assert.Single(row)));
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Preview_ShouldIgnoreQuotedSymbolsWhenShortlistingDialects(bool hasHeader)
+    {
+        var ownerId = Guid.NewGuid();
+        const string value = "text, ±#@$%&*+=!?.Θ§¶¤¥†‡•→←↑↓≠≈«»‹›―×÷©®™😀";
+        var text = (hasHeader ? "Note,Amount\r\n" : "") + $"\"{value}\",25\r\nclean,43\n";
+
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(',', preview.Configuration.Delimiter);
+            Assert.Equal(hasHeader, preview.Configuration.HasHeader);
+            Assert.Equal(new[] { value, "25" }, preview.Rows[0]);
+            Assert.Equal(new[] { "clean", "43" }, preview.Rows[1]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Preview_ShouldInferAllNumericRowsWhenTheFieldCountIsUnambiguous()
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var session = await UploadAsync(ownerId, "1,2,3\r\n4,5,6\n7,8,9\r"u8.ToArray());
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.False(preview.Configuration.HasHeader);
+            Assert.Equal(',', preview.Configuration.Delimiter);
+            Assert.Equal(3, preview.Rows.Count);
+            Assert.Equal(new[] { "1", "2", "3" }, preview.Rows[0]);
+            Assert.Equal(new[] { "7", "8", "9" }, preview.Rows[2]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewAndValidation_ShouldPersistExplicitNullDelimiterButRejectOmission()
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var session = await UploadAsync(ownerId, "Note\n\"alpha, beta\"\nsecond\n"u8.ToArray());
+            using var omitted = CreateRequest(ownerId, PreviewUrl(session));
+            omitted.Content = JsonContent.Create(new
+            {
+                session.Revision,
+                Configuration = new
+                {
+                    Encoding = CsvFileEncoding.Utf8,
+                    HasHeader = true,
+                    Quote = '"',
+                    Escape = '"',
+                    ImportAllColumnsAsText = true
+                }
+            }, options: JsonOptions);
+            using var rejected = await _fixture.Client.SendAsync(omitted, CancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+            var settings = new CsvPreviewConfigurationRequest(null, CsvFileEncoding.Utf8, true, '"', '"', true);
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, settings));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(session.Revision + 1, preview.Revision);
+
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var persisted = await context.ImportSessions.AsNoTracking().SingleAsync(item => item.Id == session.Id, CancellationToken);
+            Assert.Null(Assert.IsType<DelimitedTextImportConfiguration>(persisted.Configuration).Delimiter);
+            var previewPlan = Assert.IsType<DelimitedTextImportPlan>(persisted.Plan);
+            Assert.Null(previewPlan.Configuration.Delimiter);
+            Assert.Equal("Note", Assert.Single(previewPlan.Columns).Name);
+
+            using var validate = CreateRequest(ownerId, $"/datasets/import-sessions/{session.Id}/validate");
+            validate.Content = JsonContent.Create(new ImportSessionValidationRequest(preview.Revision, null), options: JsonOptions);
+            using var validated = await _fixture.Client.SendAsync(validate, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, validated.StatusCode);
+
+            persisted = await context.ImportSessions.AsNoTracking().SingleAsync(item => item.Id == session.Id, CancellationToken);
+            var validatedPlan = Assert.IsType<DelimitedTextImportPlan>(persisted.Plan);
+            Assert.Null(validatedPlan.Configuration.Delimiter);
+            Assert.Equal(2, validatedPlan.ValidatedRowCount);
+            Assert.Matches("^[0-9A-Fa-f]{64}$", Assert.IsType<string>(validatedPlan.ValidatedContentSha256));
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 500)]
+    [InlineData(true, 120)]
+    public async Task Preview_ShouldRequireExplicitEscapeWhenLateSyntaxChangesInterpretation(bool wideFirstRecord, int repeatCount)
+    {
+        var ownerId = Guid.NewGuid();
+        var firstValue = wideFirstRecord ? "x;y" + new string('x', 300_000) : "x;y";
+        var filler = wideFirstRecord ? "Other;regular\n" : $"Other;{new string('x', 600)}\n";
+        var text = $"Name;Value\r\nAlice;\"{firstValue}\"\n"
+            + string.Concat(Enumerable.Repeat(filler, repeatCount))
+            + "Late;\"one\\\\two\"\n";
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+
+            var settings = new CsvPreviewConfigurationRequest(';', CsvFileEncoding.Utf8, true, '"', '\\', false);
+            using var manual = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, settings));
+            Assert.Equal(HttpStatusCode.OK, manual.StatusCode);
+            var preview = await manual.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal('\\', preview.Configuration.Escape);
+            Assert.Equal(firstValue[..Math.Min(firstValue.Length, 512)], preview.Rows[0][1]);
+
+            var lateSettings = settings with { HasHeader = false, SkipLeadingLines = repeatCount + 2 };
+            using var late = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(preview.Revision, lateSettings));
+            Assert.Equal(HttpStatusCode.OK, late.StatusCode);
+            var latePreview = await late.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(latePreview);
+            Assert.Equal(new[] { "Late", "one\\two" }, Assert.Single(latePreview.Rows));
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("Price", "1,50", "2,75", "1,50", "2,75")]
+    [InlineData("Price", "1.50", "2.75", "1.50", "2.75")]
+    [InlineData("Time", "09:30", "18:45:15", "09:30", "18:45:15")]
+    [InlineData("Date", "2026-12-17", "2026-12-18", "2026-12-17", "2026-12-18")]
+    [InlineData("Name", "Jane Doe", "Los Angeles", "Jane Doe", "Los Angeles")]
+    [InlineData("Note", "\"Hello, world!\"", "\"First\r\nsecond?\"", "Hello, world!", "First\r\nsecond?")]
+    public async Task Preview_ShouldInterpretOneColumnTheSameWayInSmallAndLargeFiles(
+        string header, string first, string second, string expectedFirst, string expectedSecond)
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            foreach (var repeats in new[] { 1, 5_000 })
+            {
+                var text = "\uFEFF" + header + "\r\n" + string.Concat(Enumerable.Repeat($"{first}\n{second}\r\n", repeats));
+                var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+                using var response = await PreviewAsync(
+                    ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+                Assert.NotNull(preview);
+                Assert.Null(preview.Configuration.Delimiter);
+                Assert.Equal(header, Assert.Single(preview.Columns).Name);
+                Assert.Equal(Math.Min(100, repeats * 2), preview.Rows.Count);
+                Assert.Equal(expectedFirst, Assert.Single(preview.Rows[0]));
+                Assert.Equal(expectedSecond, Assert.Single(preview.Rows[1]));
+            }
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("1,50", "-2,75", "+3,25", false)]
+    [InlineData("1.50", "-2.75", "+3.25", false)]
+    [InlineData("1", "-2", "+3", false)]
+    [InlineData("1,50", "-2,75", "+3,25", true)]
+    [InlineData("1.50", "-2.75", "+3.25", true)]
+    [InlineData("1", "-2", "+3", true)]
+    public async Task Preview_ShouldReadSignedNumbersInOneColumn(
+        string unsigned, string negative, string positive, bool signsAfterSample)
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var repeats = signsAfterSample ? 17_000 : 1;
+            var prefix = string.Concat(Enumerable.Repeat(unsigned + "\n", repeats));
+            var text = $"Price\n{prefix}{negative}\n{positive}\n";
+
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Null(preview.Configuration.Delimiter);
+            Assert.Equal("Price", Assert.Single(preview.Columns).Name);
+            var expected = signsAfterSample ? Enumerable.Repeat(unsigned, 100) : new[] { unsigned, negative, positive };
+            Assert.Equal(expected, preview.Rows.Select(row => Assert.Single(row)));
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("Price", "1,50", "unexpected,field")]
+    [InlineData("Time", "09:30", "unexpected:field")]
+    [InlineData("Name", "Jane Doe", "First,Second")]
+    [InlineData("Name", "Jane Doe", "First+Second")]
+    [InlineData("Name", "Jane Doe", "First-Second")]
+    [InlineData("Name", "Jane Doe", "First|Second\nThird|Fourth")]
+    [InlineData("Note", "\"rain, then sun\"", "\"one\\\\two\"")]
+    [InlineData("Note", "\"rain, then sun\"", "\"unterminated")]
+    public async Task Preview_ShouldRejectChangedSingleColumnDialectAfterSample(string header, string value, string tail)
+    {
+        var ownerId = Guid.NewGuid();
+        try
+        {
+            var text = header + "\n" + string.Concat(Enumerable.Repeat(value + "\n", 8_000)) + tail + "\n";
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Validation_ShouldCheckIncorrectFieldCountBeyondAutomaticPreview()
+    {
+        var ownerId = Guid.NewGuid();
+        var text = "Name;Value\nAlice;\"x;y\"\n"
+            + string.Concat(Enumerable.Repeat($"Other;{new string('x', 600)}\n", 500))
+            + "Late;value;extra\n";
+
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(new[] { "Alice", "x;y" }, preview.Rows[0]);
+
+            using var validate = CreateRequest(ownerId, $"/datasets/import-sessions/{session.Id}/validate");
+            validate.Content = JsonContent.Create(new ImportSessionValidationRequest(preview.Revision, null), options: JsonOptions);
+            using var validated = await _fixture.Client.SendAsync(validate, CancellationToken);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, validated.StatusCode);
+            using var problem = JsonDocument.Parse(await validated.Content.ReadAsStringAsync(CancellationToken));
+            Assert.Equal("csv_structural_issues", problem.RootElement.GetProperty("code").GetString());
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_ShouldReportByteLimitWithoutReturningOnlySchema(bool manualColumns)
+    {
+        var ownerId = Guid.NewGuid();
+        var text = "Id,Note\n1,private-" + new string('é', 1_000_000) + "\n";
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            var settings = manualColumns
+                ? new CsvPreviewConfigurationRequest(',', CsvFileEncoding.Utf8, true, '"', '"', true)
+                : null;
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session),
+                new ImportSessionPreviewRequest(session.Revision, settings, manualColumns ? ["Id", "Note"] : null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
+            Assert.Equal("RecordTooLarge", error.RootElement.GetProperty("code").GetString());
+            Assert.Equal("A CSV record exceeds the maximum supported record size of 2,000,000 bytes.",
+                error.RootElement.GetProperty("detail").GetString());
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Preview_ShouldReadUniformDataWhenTheFirstRowExtendsPastTheDialectSample()
+    {
+        var ownerId = Guid.NewGuid();
+        var text = "Id,Note\n1," + new string('x', 300_000) + "\n";
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(',', preview.Configuration.Delimiter);
+            Assert.Equal(new string('x', 512), Assert.Single(preview.Rows)[1]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData("\n", "\n", 300_000)]
+    [InlineData("\r\n", "\r", 300_000)]
+    [InlineData("\r\n", "\r", 1_999_950)]
+    public async Task Preview_ShouldReadCompleteWideFirstRecordWithoutHeaders(
+        string firstEnd, string secondEnd, int length)
+    {
+        var ownerId = Guid.NewGuid();
+        var text = $"001,\"start\r\n{new string('x', length)}\",25{firstEnd}"
+            + $"002,\"next\n{new string('y', length)}\",43{secondEnd}003,tail,12";
+
+        try
+        {
+            var session = await UploadAsync(ownerId, Encoding.UTF8.GetBytes(text));
+            using var response = await PreviewAsync(
+                ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(',', preview.Configuration.Delimiter);
+            Assert.False(preview.Configuration.HasHeader);
+            Assert.True(preview.HasTruncatedValues);
+            Assert.Equal(new[] { "001", "start\r\n" + new string('x', 505), "25" }, preview.Rows[0]);
+            Assert.Equal(new[] { "002", "next\n" + new string('y', 507), "43" }, preview.Rows[1]);
+            Assert.Equal(new[] { "003", "tail", "12" }, preview.Rows[2]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(ownerId);
+        }
+    }
+
     private async Task CleanupSessionsAsync(Guid resourceOwnerId)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();

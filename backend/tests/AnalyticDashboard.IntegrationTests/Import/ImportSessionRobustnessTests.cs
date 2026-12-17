@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using AnalyticDashboard.Infrastructure.Storage;
@@ -231,6 +232,82 @@ public sealed class ImportSessionRobustnessTests
         );
     }
 
+    [Fact]
+    public async Task ValidateAndImport_ShouldPreserveSingleColumnValuesAfterRepair()
+    {
+        const string source = "Note\r\n\"first,\r\nsecond\"\n\r\nNote\r\"\"\r\nplain;tail";
+        const string prepared = "Note\n\"first,\r\nsecond\"\n\"\"\nplain;tail";
+        var plan = new DelimitedTextImportPlan(
+            Configuration(delimiter: null), [new("Note", "VARCHAR")],
+            repairOptions: new CsvRepairOptions(SkipBlankRecords: true, SkipRepeatedHeaders: true));
+
+        await AssertImportAsync(source, prepared, plan, new CsvRepairSummary(0, 0, 0, 0, 1, 1),
+            [["first,\r\nsecond"], [""], ["plain;tail"]]);
+    }
+
+    [Fact]
+    public async Task ValidateAndImport_ShouldReportNativeByteLimitAfterFragmentRepair()
+    {
+        using var workspace = new TestStorage();
+        const string header = "Id,Text,Amount\n";
+        var value = new string('é', 999_998);
+        var source = header + "1," + value + ",0\n";
+        var plan = new DelimitedTextImportPlan(Configuration(), Columns());
+        await workspace.SaveSourceAsync(source);
+        var validation = await workspace.Validator.ValidateAsync(workspace.SourceKey, plan, CancellationToken);
+        Assert.Equal(1, validation.RowCount);
+
+        var repaired = plan.WithFragmentCorrections([new(header.Length + 2, "é", "éé")]);
+        var error = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Validator.ValidateAsync(workspace.SourceKey, repaired, CancellationToken));
+        Assert.Equal(CsvPreviewFailure.RecordTooLarge, error.Failure);
+        Assert.DoesNotContain("é", error.Message, StringComparison.Ordinal);
+
+        // Simulate an already approved plan with the right repair counts and content digest.
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(header + "1,é" + value + ",0\n")));
+        var validated = repaired.WithValidation(1, new CsvRepairSummary(0, 0, 0, 0, 0, 0, FragmentCorrectionCount: 1), digest);
+        var importer = (IImportExecutor)workspace.Importer;
+        var execution = await Assert.ThrowsAsync<PermanentImportException>(() =>
+            importer.ImportAsync(workspace.SourceKey, workspace.ResultDirectory, validated, CancellationToken));
+        Assert.Equal("csv_record_too_large", execution.DiagnosticCode);
+        Assert.Equal(error.Message, execution.Message);
+        await workspace.AssertSourceAsync(source);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Import_ShouldHonorDigestOfPreviouslyApprovedTerminators(bool changeValue)
+    {
+        using var workspace = new TestStorage();
+        const string approved = "Id,Text,Amount\r\n1,keep,10\r";
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(approved)));
+        var plan = new DelimitedTextImportPlan(
+            Configuration(), Columns(), validatedRowCount: 1, validatedContentSha256: digest);
+        await workspace.SaveSourceAsync(changeValue ? approved.Replace("keep", "edit", StringComparison.Ordinal) : approved);
+
+        if (changeValue)
+        {
+            var failure = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+                workspace.Importer.ImportAsync(workspace.SourceKey, workspace.ResultDirectory, plan, CancellationToken));
+            Assert.Contains("content no longer matches", failure.Message, StringComparison.Ordinal);
+            return;
+        }
+
+        var import = await workspace.Importer.ImportAsync(workspace.SourceKey, workspace.ResultDirectory, plan, CancellationToken);
+        Assert.Equal(1, import.RowCount);
+        await workspace.Storage.ExecuteWithReadLeaseAsync(import.StorageKey, async (path, ct) =>
+        {
+            await using var connection = new DuckDBConnection("Data Source=:memory:");
+            await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Text FROM read_parquet($path)";
+            command.Parameters.Add(new DuckDBParameter("path", path));
+            Assert.Equal("keep", await command.ExecuteScalarAsync(ct));
+            return true;
+        }, CancellationToken);
+    }
+
     private static async Task AssertImportAsync(
         string source,
         string prepared,
@@ -269,7 +346,7 @@ public sealed class ImportSessionRobustnessTests
         );
 
         Assert.Equal(rows.Count, imported.RowCount);
-        Assert.Equal(3, imported.ColumnCount);
+        Assert.Equal(plan.Columns.Count, imported.ColumnCount);
 
         await workspace.Storage.ExecuteWithReadLeaseAsync(
             imported.StorageKey,
@@ -282,9 +359,8 @@ public sealed class ImportSessionRobustnessTests
                 command.Parameters.Add(new DuckDBParameter("path", path));
                 await using var reader = await command.ExecuteReaderAsync(ct);
 
-                Assert.Equal("Id", reader.GetName(0));
-                Assert.Equal("Text", reader.GetName(1));
-                Assert.Equal("Amount", reader.GetName(2));
+                Assert.Equal(plan.Columns.Select(column => column.Name),
+                    Enumerable.Range(0, reader.FieldCount).Select(reader.GetName));
 
                 foreach (var row in rows)
                 {
@@ -312,7 +388,7 @@ public sealed class ImportSessionRobustnessTests
         await workspace.AssertSourceAsync(source);
     }
 
-    private static DelimitedTextImportConfiguration Configuration(char delimiter = ',', bool hasHeader = true)
+    private static DelimitedTextImportConfiguration Configuration(char? delimiter = ',', bool hasHeader = true)
     {
         return new DelimitedTextImportConfiguration(delimiter, CsvFileEncoding.Utf8, hasHeader, '"', '"', false);
     }

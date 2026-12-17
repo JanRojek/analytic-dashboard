@@ -313,10 +313,24 @@ public sealed class ImportSessionTests
     [Fact]
     public void Configuration_ShouldRejectUnsupportedValues()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => CreateConfiguration('x'));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DelimitedTextImportConfiguration(',', (CsvFileEncoding)100, true, '"', '"', false));
         Assert.Throws<ArgumentException>(() => new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, null, '"', false));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, 'x', null, false));
+        Assert.Throws<ArgumentException>("delimiter", () => new DelimitedTextImportConfiguration(
+            '\\', CsvFileEncoding.Utf8, true, '"', '\\', false));
+    }
+
+    [Theory]
+    [InlineData('\0')]
+    [InlineData('\r')]
+    [InlineData('\n')]
+    [InlineData('\u001f')]
+    [InlineData('\uD800')]
+    [InlineData('\uFEFF')]
+    [InlineData('"')]
+    public void Configuration_ShouldRejectInvalidDelimiter(char delimiter)
+    {
+        Assert.Throws<ArgumentException>("delimiter", () => CreateConfiguration(delimiter));
     }
 
     [Theory]
