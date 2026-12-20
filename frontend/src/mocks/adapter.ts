@@ -103,13 +103,14 @@ export const demoAdapter: DataAdapter = {
         ({
           dataset,
           datasetType,
+          sourceFormat,
           columns,
           rows,
           lastUpdatedAtUtc,
         }): DatasetListItem => ({
           ...dataset,
           lastUpdatedAtUtc: lastUpdatedAtUtc ?? null,
-          sourceFormat: !datasetType && dataset.currentVersion ? "CSV" : null,
+          sourceFormat,
           datasetType: datasetType ?? "Original",
           status: dataset.currentVersion ? "Ready" : "Unknown",
           latestImportStatus: null,
@@ -278,6 +279,7 @@ export const demoAdapter: DataAdapter = {
       };
       state.datasets.unshift({
         dataset,
+        sourceFormat: "CSV",
         columns,
         rows,
         lastUpdatedAtUtc: dataset.createdAtUtc,
@@ -406,11 +408,11 @@ export const demoAdapter: DataAdapter = {
       widgetCount: widgets.length,
       datasets: state.datasets
         .filter(({ dataset }) => sources.has(dataset.id))
-        .map(({ dataset, datasetType }): DashboardDataset => ({
+        .map(({ dataset, datasetType, sourceFormat }): DashboardDataset => ({
           id: dataset.id,
           name: dataset.name,
           datasetType: datasetType ?? "Original",
-          sourceFormat: !datasetType && dataset.currentVersion ? "CSV" : null,
+          sourceFormat,
         }))
         .sort(
           (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),

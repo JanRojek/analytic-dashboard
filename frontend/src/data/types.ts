@@ -51,6 +51,7 @@ export type DatasetSort =
   | "MostIssues";
 
 export type DatasetType = "Original" | "Prepared";
+export type ImportSourceFormat = "CSV" | "TSV";
 
 export interface DatasetListParams extends PaginationParams {
   datasetType?: DatasetType | "All";
@@ -90,7 +91,7 @@ export type DatasetUsageDashboard = Pick<DashboardListItem, "id" | "name">;
 
 export interface DatasetListItem extends Dataset {
   lastUpdatedAtUtc: string | null;
-  sourceFormat: "CSV" | null;
+  sourceFormat: ImportSourceFormat | null;
   datasetType: DatasetType;
   status: DatasetReadiness;
   latestImportStatus: ImportJobStatus | null;
@@ -170,7 +171,7 @@ export interface DashboardDataset {
   id: string;
   name: string;
   datasetType: DatasetType;
-  sourceFormat: DatasetListItem["sourceFormat"];
+  sourceFormat: ImportSourceFormat | null;
 }
 
 export type EditorDashboard = Pick<Dashboard, "id" | "name" | "revision"> & {

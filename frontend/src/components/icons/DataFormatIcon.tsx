@@ -5,12 +5,13 @@ import { dataFormatIcons, type DataFormat } from "./dataFormatIcons";
 import "./dataFormatIcon.css";
 
 export function DataFormatIcon({ format }: { format: DataFormat | null }) {
-  const Icon = format === null ? FileQuestionMark : dataFormatIcons[format];
+  const formatIcon = format === null ? undefined : dataFormatIcons[format];
+  const Icon = formatIcon ?? FileQuestionMark;
 
   return (
     <span
       className="aperture-data-format-icon"
-      data-unknown={format === null || undefined}
+      data-unknown={!formatIcon || undefined}
       aria-hidden="true"
     >
       <Icon size={24} strokeWidth={1.75} />

@@ -2,6 +2,7 @@ import type {
   Dashboard,
   DataRow,
   Dataset,
+  ImportSourceFormat,
   TransformStep,
   User,
   Widget,
@@ -9,6 +10,7 @@ import type {
 
 export interface StoredDataset {
   dataset: Dataset;
+  sourceFormat: ImportSourceFormat | null;
   datasetType?: "Prepared";
   lastUpdatedAtUtc?: string;
   sourceFileSizeBytes?: number;
@@ -85,7 +87,7 @@ export function createSeed(): DemoState {
     currentVersion: {
       id: "v-customer",
       versionNumber: 1,
-      originalFileName: "customer_support_h1_2026.csv",
+      originalFileName: "customer_support_h1_2026.tsv",
       rowCount: customerRows.length,
       columnCount: 5,
     },
@@ -98,11 +100,13 @@ export function createSeed(): DemoState {
     datasets: [
       {
         dataset: retail,
+        sourceFormat: "CSV",
         columns: Object.keys(retailRows[0]),
         rows: retailRows,
       },
       {
         dataset: customer,
+        sourceFormat: "TSV",
         columns: Object.keys(customerRows[0]),
         rows: customerRows,
       },

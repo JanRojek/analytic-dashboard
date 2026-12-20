@@ -30,6 +30,37 @@ async function withFetch(mock, action) {
   }
 }
 
+test("API adapter preserves CSV, TSV and null source formats for datasets and dashboard sources", async () => {
+  const sources = ["CSV", "TSV", null].map((sourceFormat, index) => ({
+    id: `source-${index}`,
+    name: `Dataset ${index}`,
+    datasetType: "Original",
+    sourceFormat,
+  }));
+  await withFetch(
+    async (url) => {
+      if (url.startsWith("/api/datasets?")) {
+        return jsonResponse({
+          items: sources,
+          page: 1,
+          pageSize: 25,
+          totalCount: 3,
+          totalPages: 1,
+        });
+      }
+      assert.equal(url, "/api/dashboards/overview");
+      return jsonResponse({ id: "overview", datasets: sources });
+    },
+    async () => {
+      assert.deepEqual((await apiAdapter.listDatasets()).items, sources);
+      assert.deepEqual(
+        (await apiAdapter.getDashboard("overview")).datasets,
+        sources,
+      );
+    },
+  );
+});
+
 test("auth operations use the exact backend contracts and include cookies", async () => {
   const requests = [];
   await withFetch(

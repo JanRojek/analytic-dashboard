@@ -25,6 +25,9 @@ import { DEMO_STORAGE_KEY } from "../src/mocks/store.ts";
 let vite;
 let DataPage;
 let DatasetSelect;
+let DatasetDetailsDialog;
+let ImportFailureDialog;
+let DashboardDetailsDialog;
 let SessionContext;
 let useImportDataset;
 let useRenameDataset;
@@ -52,6 +55,15 @@ before(async () => {
   ));
   ({ DatasetSelect } = await vite.ssrLoadModule(
     "/src/features/data/components/DatasetSelect.tsx",
+  ));
+  ({ DatasetDetailsDialog } = await vite.ssrLoadModule(
+    "/src/features/data/components/DatasetDetailsDialog.tsx",
+  ));
+  ({ ImportFailureDialog } = await vite.ssrLoadModule(
+    "/src/features/data/components/ImportFailureDialog.tsx",
+  ));
+  ({ DashboardDetailsDialog } = await vite.ssrLoadModule(
+    "/src/features/dashboards/DashboardDialogs.tsx",
   ));
   ({ SessionContext } = await vite.ssrLoadModule(
     "/src/session/SessionContext.ts",
@@ -94,12 +106,12 @@ function queryClient() {
 function render(
   element,
   client,
-  { url = "/", path = "/", adapter = {}, scope = cacheScope } = {},
+  { url = "/", path = "/", adapter = {}, scope = cacheScope, mantineEnv } = {},
 ) {
   return renderToStaticMarkup(
     h(
       MantineProvider,
-      null,
+      { env: mantineEnv },
       h(
         QueryClientProvider,
         { client },
@@ -135,12 +147,67 @@ const ready = {
   },
 };
 
+test("dataset and dashboard dialogs display CSV, TSV and an unknown source format", () => {
+  const client = queryClient();
+  const sources = [
+    ready,
+    { ...ready, id: "tsv", name: "TSV source", sourceFormat: "TSV" },
+    { ...ready, id: "unknown", name: "Unknown source", sourceFormat: null },
+  ];
+  const dashboard = {
+    id: "dashboard",
+    name: "Mixed sources",
+    widgetCount: 3,
+    createdAtUtc: ready.createdAtUtc,
+  };
+  const labels = ["CSV", "TSV", "Unknown format"];
+  const options = { mantineEnv: "test" };
+  try {
+    for (const [index, dataset] of sources.entries()) {
+      client.setQueryData(
+        queryKeys.datasets.detail(cacheScope, dataset.id),
+        dataset,
+      );
+      client.setQueryData(queryKeys.datasets.usage(cacheScope, dataset.id), []);
+      const details = render(
+        h(DatasetDetailsDialog, { dataset, onClose() {} }),
+        client,
+        options,
+      );
+      assert.ok(details.includes(`Original dataset · ${labels[index]}`));
+      const failure = render(
+        h(ImportFailureDialog, { dataset, onClose() {} }),
+        client,
+        options,
+      );
+      assert.ok(failure.includes(`<dd>${labels[index]}</dd>`));
+    }
+
+    client.setQueryData(queryKeys.dashboards.detail(cacheScope, dashboard.id), {
+      ...dashboard,
+      datasets: sources,
+    });
+    const details = render(
+      h(DashboardDetailsDialog, { dashboard, onClose() {} }),
+      client,
+      options,
+    );
+    for (const label of labels)
+      assert.ok(details.includes(`Original · ${label}`));
+    assert.match(details, /lucide-file-text/);
+    assert.match(details, /lucide-file-question-mark/);
+  } finally {
+    client.clear();
+  }
+});
+
 test("DataPage forwards URL filters, sort and pagination and renders saved quality", async () => {
   const client = queryClient();
   const calls = [];
   const page = {
     items: [
       ready,
+      { ...ready, id: "tsv", name: "TSV source", sourceFormat: "TSV" },
       { ...ready, id: "unknown", name: "Unknown source", sourceFormat: null },
     ],
     page: 2,
@@ -174,6 +241,9 @@ test("DataPage forwards URL filters, sort and pagination and renders saved quali
     });
     assert.match(html, /Visible source/);
     assert.match(html, />CSV<\/span>/);
+    assert.match(html, /TSV source/);
+    assert.match(html, /lucide-file-text/);
+    assert.match(html, />TSV<\/span>/);
     assert.match(html, /Unknown source/);
     assert.match(html, /lucide-file-question-mark/);
     assert.match(html, />Unknown format<\/span>/);

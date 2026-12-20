@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
@@ -172,7 +172,7 @@ export function DatasetWorkspace({ datasetId }: { datasetId: string }) {
                     ? (importStatus.data.errorMessage ??
                       "Import failed. Please try again.")
                     : importStatus.data?.status === "Running"
-                      ? "The server is processing your CSV file."
+                      ? "The server is processing your file."
                       : importStatus.data?.status === "Completed"
                         ? "Import completed. Loading your dataset..."
                         : importStatus.isFetching

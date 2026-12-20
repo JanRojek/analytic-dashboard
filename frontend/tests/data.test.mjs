@@ -194,6 +194,63 @@ test("corrupt persisted data is reported without silently replacing user work", 
   assert.equal(storage.getItem(DEMO_STORAGE_KEY), "{corrupt");
 });
 
+test("demo uses stored source formats in dataset and dashboard responses", async () => {
+  const storage = memoryStorage();
+  const state = createSeed();
+  const [csv, tsv] = state.datasets;
+  assert.equal(csv.sourceFormat, "CSV");
+  assert.equal(tsv.sourceFormat, "TSV");
+  delete csv.sourceFormat;
+  const unknown = {
+    ...csv,
+    sourceFormat: null,
+    dataset: { ...csv.dataset, id: "unknown" },
+  };
+  state.datasets.push(unknown);
+  for (const item of [tsv, unknown]) {
+    const datasetId = item.dataset.id;
+    state.widgets.push({
+      ...state.widgets[0],
+      id: `widget-${datasetId}`,
+      datasetId,
+    });
+  }
+  storage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: storage,
+  });
+  try {
+    const expected = {
+      [csv.dataset.id]: "CSV",
+      [tsv.dataset.id]: "TSV",
+      unknown: null,
+    };
+    const list = await demoAdapter.listDatasets();
+    assert.deepEqual(
+      Object.fromEntries(
+        list.items.map(({ id, sourceFormat }) => [id, sourceFormat]),
+      ),
+      expected,
+    );
+    const dashboard = await demoAdapter.getDashboard(state.dashboards[0].id);
+    assert.deepEqual(
+      Object.fromEntries(
+        dashboard.datasets.map(({ id, sourceFormat }) => [id, sourceFormat]),
+      ),
+      expected,
+    );
+    await assert.rejects(
+      demoAdapter.importCsv(new File(["a\tb\n1\t2"], "source.tsv")),
+      /Choose a \.csv file/,
+    );
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  }
+});
+
 test("a complete local journey persists imports, prepared datasets, dashboards and chart queries", async () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", {

@@ -37,6 +37,14 @@ export function readDemoState(storage: StorageLike = localStorage): DemoState {
     )
       throw new Error("Invalid datasets");
 
+    for (const dataset of state.datasets) {
+      // Older demo saves only supported importing CSV.
+      if (dataset.sourceFormat === undefined) {
+        dataset.sourceFormat =
+          !dataset.datasetType && dataset.dataset.currentVersion ? "CSV" : null;
+      }
+    }
+
     for (const dashboard of state.dashboards) {
       if (!Number.isSafeInteger(dashboard.revision) || dashboard.revision < 0) {
         dashboard.revision = 0;

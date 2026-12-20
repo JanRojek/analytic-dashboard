@@ -32,6 +32,7 @@ export function ImportFailureDialog({
       ? statusQuery.data
       : null;
   const status = job?.status;
+  const { sourceFormat } = dataset;
 
   useEffect(() => {
     if (status && status !== "Failed") {
@@ -60,7 +61,7 @@ export function ImportFailureDialog({
         <dl className="aperture-resource-dialog-metadata">
           <div>
             <dt>Source format</dt>
-            <dd>{dataset.sourceFormat ?? "Unknown format"}</dd>
+            <dd>{sourceFormat ?? "Unknown format"}</dd>
           </div>
           {status === "Failed" && (
             <div>
@@ -103,13 +104,13 @@ export function ImportFailureDialog({
           <InlineMessage
             tone="error"
             title={
-              dataset.sourceFormat === "CSV"
-                ? "Could not import the CSV"
+              sourceFormat
+                ? `Could not import the ${sourceFormat}`
                 : "Could not import the file"
             }
           >
-            {dataset.sourceFormat === "CSV"
-              ? "The server could not complete this CSV import."
+            {sourceFormat
+              ? `The server could not complete this ${sourceFormat} import.`
               : "The server could not complete this import."}
           </InlineMessage>
         ) : (
