@@ -125,7 +125,7 @@ internal static class CsvFragmentRepairProcessor
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "The fragment-repaired CSV exceeds the 4 GiB temporary output limit."
+                    "The fragment-repaired source exceeds the 4 GiB temporary output limit."
                 );
             }
         }

@@ -22,7 +22,7 @@ public sealed record DelimitedTextImportConfiguration : IImportConfiguration
 
     public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
     {
-        return sourceFormat == ImportSourceFormat.Csv;
+        return sourceFormat.IsDelimitedText();
     }
 
     public DelimitedTextImportConfiguration(

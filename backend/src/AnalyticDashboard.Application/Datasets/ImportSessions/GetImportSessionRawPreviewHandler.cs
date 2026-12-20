@@ -36,7 +36,7 @@ public sealed class GetImportSessionRawPreviewHandler
         }
 
         if (session.Status != ImportSessionStatus.Ready
-            || session.SourceFormat != ImportSourceFormat.Csv
+            || !session.SourceFormat.IsDelimitedText()
             || (session.Configuration is not null
             && session.Configuration is not DelimitedTextImportConfiguration))
         {

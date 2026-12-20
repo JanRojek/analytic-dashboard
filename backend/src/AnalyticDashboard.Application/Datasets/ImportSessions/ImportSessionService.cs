@@ -52,10 +52,10 @@ public sealed class ImportSessionService
             );
         }
 
-        if (fileSizeBytes <= 0 || fileSizeBytes > ImportSessionLimits.MaxCsvFileBytes)
+        if (fileSizeBytes is <= 0 or > ImportSessionLimits.MaxDelimitedTextFileBytes)
         {
             return new CreateImportSessionResult.InvalidFile(
-                "CSV size must be between 1 byte and 1 GiB."
+                "File size must be between 1 byte and 1 GiB."
             );
         }
 

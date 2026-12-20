@@ -971,7 +971,7 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
             Assert.Equal("RecordTooLarge", error.RootElement.GetProperty("code").GetString());
-            Assert.Equal("A CSV record exceeds the maximum supported record size of 2,000,000 bytes.",
+            Assert.Equal("A record exceeds the maximum supported record size of 2,000,000 bytes.",
                 error.RootElement.GetProperty("detail").GetString());
         }
         finally

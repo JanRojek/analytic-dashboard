@@ -178,7 +178,7 @@ internal static class CsvSourceEncoding
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "No CSV content remains after skipping the selected leading lines."
+                "No content remains after skipping the selected leading lines."
             );
         }
 
@@ -198,7 +198,7 @@ internal static class CsvSourceEncoding
             CsvFileEncoding.Windows1252 => GetCodePage(1252),
             _ => throw new CsvPreviewException(
                 CsvPreviewFailure.UnsupportedEncoding,
-                "Unsupported CSV encoding."
+                "Unsupported text encoding."
             )
         };
     }
@@ -219,7 +219,7 @@ internal static class CsvSourceEncoding
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.UnsupportedEncoding,
-                "UTF-32 CSV files are not supported. Select or convert to a supported encoding."
+                "UTF-32 files are not supported. Select or convert to a supported encoding."
             );
         }
 

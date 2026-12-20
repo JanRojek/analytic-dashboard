@@ -36,7 +36,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
     {
         if (!await Slots.WaitAsync(0, cancellationToken))
         {
-            throw new CsvPreviewException(CsvPreviewFailure.Busy, "CSV validation is busy.");
+            throw new CsvPreviewException(CsvPreviewFailure.Busy, "Import validation is busy.");
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -59,7 +59,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.Timeout,
-                "CSV validation exceeded its execution time limit."
+                "Import validation exceeded its execution time limit."
             );
         }
         catch (Exception exception) when (exception is FileNotFoundException
@@ -131,7 +131,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
 
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "CSV data does not match the selected schema or column types. Try adjusting the settings or importing the affected columns as text.",
+                    "The data does not match the selected schema or column types. Try adjusting the settings or importing the affected columns as text.",
                     prepared.Diagnostics
                 );
             }
@@ -140,7 +140,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "DuckDB's result does not match the independently inspected CSV structure. No data has been imported."
+                    "DuckDB's result does not match the independently inspected record structure. No data has been imported."
                 );
             }
 

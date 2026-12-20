@@ -47,7 +47,7 @@ public sealed class ImportSessionValidationHandler
         }
 
         if (session.Status != ImportSessionStatus.Ready
-            || session.SourceFormat != ImportSourceFormat.Csv
+            || !session.SourceFormat.IsDelimitedText()
             || session.Revision != expectedRevision
             || session.Plan is not DelimitedTextImportPlan previewPlan)
         {

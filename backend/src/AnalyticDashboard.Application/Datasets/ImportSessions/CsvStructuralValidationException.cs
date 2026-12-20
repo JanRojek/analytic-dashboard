@@ -6,7 +6,7 @@ public sealed class CsvStructuralValidationException : Exception
 
     public CsvStructuralValidationException(
         CsvStructuralDiagnostics diagnostics)
-        : base("CSV structural issues must be resolved before import.")
+        : base("Structural issues must be resolved before import.")
     {
         Diagnostics = diagnostics;
     }

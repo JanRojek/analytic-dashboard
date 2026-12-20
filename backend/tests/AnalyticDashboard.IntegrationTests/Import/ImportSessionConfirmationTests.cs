@@ -38,6 +38,173 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
+    [InlineData("data.tsv", '\t', true, false)]
+    [InlineData("data.TSV", ';', false, false)]
+    [InlineData("repair.tsv", '\t', false, true)]
+    [InlineData("single.tsv", null, true, false)]
+    public async Task TsvImport_ShouldPreserveFormatAndPublishValidatedValues(
+        string fileName, char? delimiter, bool inferDialect, bool repair)
+    {
+        var ownerId = Guid.NewGuid();
+        const string quotedValue = "north\tend\r\nsouth";
+        var text = delimiter is { } separator
+            ? $"Code{separator}Note\r\n001{separator}\"{quotedValue}\"\n"
+                + (repair ? "002\r" : $"002{separator}plain\r")
+            : $"Note\r\n\"{quotedValue}\"\nplain\r";
+        var bytes = Encoding.UTF8.GetBytes(text);
+
+        using var upload = new HttpRequestMessage(HttpMethod.Post, "/datasets/import-sessions/tsv");
+        upload.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
+        upload.Headers.Add("X-Aperture-Request", "fetch");
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(bytes), "file", fileName);
+        upload.Content = form;
+        using var uploaded = await _fixture.Client.SendAsync(upload, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, uploaded.StatusCode);
+        var uploadResponse = await uploaded.Content.ReadFromJsonAsync<ImportSessionResponse>(JsonOptions, CancellationToken);
+        Assert.NotNull(uploadResponse);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = await context.ImportSessions.AsNoTracking().SingleAsync(
+            item => item.Id == uploadResponse.Id, CancellationToken);
+        var url = SessionUrl(session);
+
+        try
+        {
+            Assert.Equal(url, uploaded.Headers.Location?.OriginalString);
+            Assert.Equal("TSV", uploadResponse.SourceFormat);
+            Assert.Equal(fileName, uploadResponse.OriginalFileName);
+            Assert.Equal(bytes.Length, uploadResponse.FileSizeBytes);
+            Assert.Equal(ImportSourceFormat.Tsv, session.SourceFormat);
+            Assert.EndsWith("/source.tsv", session.SourceStorageKey);
+
+            var raw = await GetJsonAsync<ImportSessionRawPreviewResponse>(ownerId, url + "/raw-preview");
+            Assert.Equal(text, raw.Text);
+            Assert.Equal(CsvFileEncoding.Utf8, raw.Encoding);
+            Assert.False(raw.IsTruncated);
+
+            var settings = inferDialect ? null : new CsvPreviewConfigurationRequest(
+                delimiter, CsvFileEncoding.Utf8, true, '"', '"', true);
+            using var previewResponse = await PostAsync(ownerId, url + "/preview", new ImportSessionPreviewRequest(
+                uploadResponse.Revision, settings, repair ? ["Code", "Note"] : null));
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(delimiter, preview.Configuration.Delimiter);
+            Assert.True(preview.Configuration.HasHeader);
+
+            string[] columns = delimiter is null ? ["Note"] : ["Code", "Note"];
+            string[] firstRow = delimiter is null ? [quotedValue] : ["001", quotedValue];
+            string?[] secondRow = delimiter is null ? ["plain"] : ["002", repair ? null : "plain"];
+            Assert.Equal(columns, preview.Columns.Select(column => column.Name));
+            if (!repair)
+            {
+                Assert.False(preview.IsSchemaOnly);
+                Assert.Equal(2, preview.Rows.Count);
+                Assert.Equal(firstRow, preview.Rows[0]);
+                Assert.Equal(secondRow, preview.Rows[1]);
+            }
+
+            var validationRequest = new ImportSessionValidationRequest(
+                preview.Revision, columns.Select(_ => "VARCHAR").ToArray());
+            if (repair)
+            {
+                using var strict = await PostAsync(ownerId, url + "/validate", validationRequest);
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, strict.StatusCode);
+                var problem = await strict.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+                Assert.Equal("csv_structural_issues", problem.GetProperty("code").GetString());
+                Assert.Equal("Import structure validation failed", problem.GetProperty("title").GetString());
+                validationRequest = validationRequest with
+                {
+                    RepairOptions = new CsvRepairOptions(PadMissingTrailingFields: true)
+                };
+            }
+
+            using var validation = await PostAsync(ownerId, url + "/validate", validationRequest);
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+            Assert.Equal(2, validated.Plan.ValidatedRowCount);
+            if (repair)
+            {
+                Assert.Equal(1, validated.Plan.RepairSummary?.PaddedRecordCount);
+            }
+
+            using var confirmation = await PostAsync(
+                ownerId, url + "/confirm", new ConfirmImportSessionRequest(validated.Revision, "Imported TSV"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(result);
+            Assert.Equal(session.DatasetId, result.DatasetId);
+            Assert.Equal(session.DatasetVersionId, result.DatasetVersionId);
+
+            await using (var processingScope = _fixture.Services.CreateAsyncScope())
+            {
+                var processor = processingScope.ServiceProvider.GetRequiredService<ImportJobProcessor>();
+                Assert.True(await processor.ProcessNextAsync(CancellationToken));
+            }
+
+            var job = await context.ImportJobs.AsNoTracking().SingleAsync(item => item.Id == result.ImportJobId, CancellationToken);
+            var version = await context.DatasetVersions.AsNoTracking().SingleAsync(
+                item => item.Id == result.DatasetVersionId, CancellationToken);
+            Assert.Equal(ImportJobStatus.Completed, job.Status);
+            Assert.Equal(DatasetVersionStatus.Ready, version.Status);
+            Assert.Equal(ImportSourceFormat.Tsv, job.SourceFormat);
+            Assert.Equal(ImportSourceFormat.Tsv, version.SourceFormat);
+            Assert.Equal(fileName, version.OriginalFileName);
+            Assert.Equal(session.SourceStorageKey, job.SourceStorageKey);
+            Assert.Equal(2, version.RowCount);
+            Assert.Equal(columns.Length, version.ColumnCount);
+            var storedPlan = Assert.IsType<DelimitedTextImportPlan>(job.Plan);
+            Assert.Equal(delimiter, storedPlan.Configuration.Delimiter);
+            Assert.NotNull(storedPlan.ValidatedContentSha256);
+            Assert.Equal(validated.Plan.ValidatedContentSha256, storedPlan.ValidatedContentSha256);
+            Assert.Equal(validated.Plan.RepairSummary, storedPlan.RepairSummary);
+
+            var confirmed = await GetJsonAsync<ImportSessionResponse>(ownerId, url);
+            Assert.Equal("TSV", confirmed.SourceFormat);
+            Assert.Equal(ImportSessionStatus.Confirmed, confirmed.Status);
+            Assert.Equal(job.Id, confirmed.ConfirmedImportJobId);
+            var list = await GetJsonAsync<GetDatasetsResponse>(ownerId, "/datasets");
+            var item = Assert.Single(list.Items);
+            Assert.Equal(result.DatasetId, item.Id);
+            Assert.Equal(result.DatasetVersionId, item.CurrentVersion?.Id);
+            Assert.Equal("TSV", item.SourceFormat);
+
+            var storage = scope.ServiceProvider.GetRequiredService<LocalFileStorage>();
+            await storage.ExecuteWithReadLeaseAsync(
+                version.StorageKey!,
+                async (path, ct) =>
+                {
+                    await using var connection = new DuckDBConnection("DataSource=:memory:");
+                    await connection.OpenAsync(ct);
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = delimiter is null
+                        ? "SELECT Note FROM read_parquet($path) ORDER BY Note"
+                        : "SELECT Code, Note FROM read_parquet($path) ORDER BY Code";
+                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    await using var reader = await command.ExecuteReaderAsync(ct);
+
+                    foreach (var expectedRow in new[] { firstRow, secondRow })
+                    {
+                        Assert.True(await reader.ReadAsync(ct));
+                        Assert.Equal(expectedRow, Enumerable.Range(0, reader.FieldCount)
+                            .Select(index => reader.IsDBNull(index) ? null : reader.GetString(index)));
+                    }
+
+                    Assert.False(await reader.ReadAsync(ct));
+                    return true;
+                },
+                CancellationToken);
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Theory]
     [InlineData(CsvFileEncoding.Windows1250, 0, ';', false)]
     [InlineData(CsvFileEncoding.Utf16Le, 2, ';', false)]
     [InlineData(CsvFileEncoding.Utf16Be, 2, ';', false)]
@@ -784,7 +951,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             Assert.Equal(ImportJobStatus.Failed, job.Status);
             Assert.Equal(1L, job.AttemptNumber);
-            Assert.Equal("CSV does not match the validated import plan.", job.ErrorMessage);
+            Assert.Equal("The source does not match the validated import plan.", job.ErrorMessage);
             Assert.Equal(DatasetVersionStatus.Failed, version.Status);
             Assert.Null(version.StorageKey);
             Assert.Null(dataset.CurrentVersionId);
@@ -1621,6 +1788,15 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
         await storage.SaveAsync(session.SourceStorageKey, source, CancellationToken);
 
         return session;
+    }
+
+    private async Task<T> GetJsonAsync<T>(Guid ownerId, string url)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
+        using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.IsType<T>(await response.Content.ReadFromJsonAsync<T>(JsonOptions, CancellationToken));
     }
 
     private async Task<HttpResponseMessage> PostAsync<T>(

@@ -71,7 +71,7 @@ internal static class CsvRepairProcessor
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    $"Replacement for record {correction.RecordNumber} must contain exactly one complete CSV record matching the schema."
+                    $"Replacement for record {correction.RecordNumber} must contain exactly one complete record matching the schema."
                 );
             }
         }
@@ -156,7 +156,7 @@ internal static class CsvRepairProcessor
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "The repaired CSV did not pass independent structural verification."
+                "The repaired source did not pass independent structural verification."
             );
         }
 
@@ -492,7 +492,7 @@ internal static class CsvRepairProcessor
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "The repaired CSV would exceed the 4 GiB temporary output limit."
+                    "The repaired source would exceed the 4 GiB temporary output limit."
                 );
             }
         }
@@ -502,7 +502,7 @@ internal static class CsvRepairProcessor
     {
         return new CsvPreviewException(
             CsvPreviewFailure.InvalidCsv,
-            "The CSV source changed or did not match its inspected record boundaries."
+            "The source changed or did not match its inspected record boundaries."
         );
     }
 }

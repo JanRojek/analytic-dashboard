@@ -45,7 +45,7 @@ public sealed class ImportSessionPreviewHandler
         }
 
         if (session.Status != ImportSessionStatus.Ready
-            || session.SourceFormat != ImportSourceFormat.Csv
+            || !session.SourceFormat.IsDelimitedText()
             || session.Revision != expectedRevision)
         {
             return new ImportSessionPreviewResult.Conflict();

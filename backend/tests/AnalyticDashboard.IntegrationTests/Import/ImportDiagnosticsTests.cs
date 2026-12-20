@@ -204,8 +204,8 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             Assert.Equal(outcome switch
             {
                 "missing" or "directory_missing" => "Import source is unavailable.",
-                "invalid_csv" => "CSV format is invalid.",
-                "conversion_error" => "CSV values do not match the detected column types.",
+                "invalid_csv" => "The delimited text format is invalid.",
+                "conversion_error" => "The source values do not match the detected column types.",
                 _ => null
             }, savedJob.ErrorMessage);
         }

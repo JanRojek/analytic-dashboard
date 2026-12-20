@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using System.Security.Claims;
+
 using AnalyticDashboard.Api.Auth;
 using AnalyticDashboard.Api.Contracts.Datasets;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
-using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,82 +22,8 @@ public static class ImportSessionEndpoints
             .RequireAuthorization()
             .ProducesProblem(StatusCodes.Status500InternalServerError);
 
-        sessions.MapPost("/csv", async (
-            IFormFile file,
-            HttpRequest request,
-            ClaimsPrincipal user,
-            ImportSessionService service,
-            CancellationToken cancellationToken) =>
-        {
-            if (!HasMutationHeader(request))
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            if (!user.TryGetUserId(out var ownerId))
-            {
-                return Results.Unauthorized();
-            }
-
-            if (file.Length > ImportSessionLimits.MaxCsvFileBytes)
-            {
-                return Results.Problem(
-                    statusCode: StatusCodes.Status413PayloadTooLarge,
-                    title: "CSV file too large",
-                    detail: "The CSV file cannot exceed 1 GiB."
-                );
-            }
-
-            await using var stream = file.OpenReadStream();
-
-            var result = await service.UploadAsync(
-                ownerId,
-                ImportSourceFormat.Csv,
-                stream,
-                file.FileName,
-                file.Length,
-                cancellationToken
-            );
-
-            return result switch
-            {
-                CreateImportSessionResult.Created created => Results.Created(
-                    $"/datasets/import-sessions/{created.Session.Id}",
-                    ImportSessionResponse.FromSession(created.Session)
-                ),
-                CreateImportSessionResult.InvalidFile invalid => Results.ValidationProblem(
-                    new Dictionary<string, string[]> { ["File"] = [invalid.Message] }
-                ),
-                CreateImportSessionResult.LimitReached => Results.Problem(
-                    statusCode: StatusCodes.Status409Conflict,
-                    title: "Active import session limit reached",
-                    extensions: new Dictionary<string, object?>
-                    {
-                        ["code"] = "import_session_limit_reached"
-                    }
-                ),
-                CreateImportSessionResult.SessionUnavailable => Results.Problem(
-                    statusCode: StatusCodes.Status409Conflict,
-                    title: "Import session is no longer available"
-                ),
-                _ => throw new UnreachableException()
-            };
-        })
-        .WithName("CreateCsvImportSession")
-        .DisableAntiforgery()
-        .WithMetadata(
-            new RequestSizeLimitAttribute(ImportSessionLimits.MaxCsvRequestBytes),
-            new RequestFormLimitsAttribute
-            {
-                MultipartBodyLengthLimit = ImportSessionLimits.MaxCsvFileBytes
-            }
-        )
-        .Produces<ImportSessionResponse>(StatusCodes.Status201Created)
-        .ProducesValidationProblem()
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status403Forbidden)
-        .ProducesProblem(StatusCodes.Status409Conflict)
-        .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
+        MapUploadEndpoint(sessions, "/csv", "CreateCsvImportSession", ImportSourceFormat.Csv);
+        MapUploadEndpoint(sessions, "/tsv", "CreateTsvImportSession", ImportSourceFormat.Tsv);
 
         sessions.MapGet("/{sessionId:guid}", async (
             Guid sessionId,
@@ -193,7 +120,7 @@ public static class ImportSessionEndpoints
                 return Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["Encoding"] = ["Unsupported CSV encoding."]
+                        ["Encoding"] = ["Unsupported text encoding."]
                     }
                 );
             }
@@ -203,7 +130,7 @@ public static class ImportSessionEndpoints
                 return Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["Offset"] = ["Invalid raw CSV preview offset or leading line count."]
+                        ["Offset"] = ["Invalid raw preview offset or leading line count."]
                     }
                 );
             }
@@ -236,7 +163,7 @@ public static class ImportSessionEndpoints
                 GetImportSessionRawPreviewResult.Failed failed => PreviewProblem(
                     failed.Failure,
                     failed.Message,
-                    "CSV raw preview unavailable"
+                    "Raw import preview unavailable"
                 ),
                 _ => throw new UnreachableException()
             };
@@ -287,7 +214,7 @@ public static class ImportSessionEndpoints
                 return Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["ColumnNames"] = ["Provide a complete CSV configuration and 1 to 512 column names, each up to 255 characters without control characters."]
+                        ["ColumnNames"] = ["Provide a complete delimited text configuration and 1 to 512 column names, each up to 255 characters without control characters."]
                     }
                 );
             }
@@ -314,7 +241,7 @@ public static class ImportSessionEndpoints
                 return Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["Configuration"] = ["Invalid or incomplete CSV configuration."]
+                        ["Configuration"] = ["Invalid or incomplete delimited text configuration."]
                     }
                 );
             }
@@ -457,13 +384,13 @@ public static class ImportSessionEndpoints
                 ImportSessionValidationResult.InvalidTypes => Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["ColumnTypes"] = ["Invalid column types for the current CSV schema."]
+                        ["ColumnTypes"] = ["Invalid column types for the current import schema."]
                     }
                 ),
                 ImportSessionValidationResult.InvalidRepairOptions => Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["RepairOptions"] = ["Repeated header removal requires a CSV header."]
+                        ["RepairOptions"] = ["Repeated header removal requires a header."]
                     }
                 ),
                 ImportSessionValidationResult.InvalidManualCorrections => Results.ValidationProblem(
@@ -480,7 +407,7 @@ public static class ImportSessionEndpoints
                 ),
                 ImportSessionValidationResult.StructuralFailure failed => Results.Problem(
                     statusCode: StatusCodes.Status422UnprocessableEntity,
-                    title: "CSV structural validation failed",
+                    title: "Import structure validation failed",
                     detail: "Resolve the reported structural issues before import.",
                     extensions: new Dictionary<string, object?>
                     {
@@ -492,7 +419,7 @@ public static class ImportSessionEndpoints
                 ImportSessionValidationResult.Failed failed => PreviewProblem(
                     failed.Failure,
                     failed.Message,
-                    "CSV validation failed",
+                    "Import validation failed",
                     failed.Diagnostics,
                     body.ExpectedRevision.Value
                 ),
@@ -580,6 +507,99 @@ public static class ImportSessionEndpoints
         return app;
     }
 
+    private static void MapUploadEndpoint(
+        RouteGroupBuilder sessions,
+        string route,
+        string endpointName,
+        ImportSourceFormat sourceFormat)
+    {
+        sessions.MapPost(route, (
+            IFormFile file,
+            HttpRequest request,
+            ClaimsPrincipal user,
+            ImportSessionService service,
+            CancellationToken cancellationToken) =>
+            UploadImportSessionAsync(file, sourceFormat, request, user, service, cancellationToken))
+            .WithName(endpointName)
+            .DisableAntiforgery()
+            .WithMetadata(
+                new RequestSizeLimitAttribute(ImportSessionLimits.MaxDelimitedTextRequestBytes),
+                new RequestFormLimitsAttribute
+                {
+                    MultipartBodyLengthLimit = ImportSessionLimits.MaxDelimitedTextFileBytes
+                }
+            )
+            .Produces<ImportSessionResponse>(StatusCodes.Status201Created)
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
+    }
+
+    private static async Task<IResult> UploadImportSessionAsync(
+        IFormFile file,
+        ImportSourceFormat sourceFormat,
+        HttpRequest request,
+        ClaimsPrincipal user,
+        ImportSessionService service,
+        CancellationToken cancellationToken)
+    {
+        if (!HasMutationHeader(request))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (!user.TryGetUserId(out var ownerId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (file.Length > ImportSessionLimits.MaxDelimitedTextFileBytes)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "File too large",
+                detail: "The file size cannot exceed 1 GiB."
+            );
+        }
+
+        await using var stream = file.OpenReadStream();
+
+        var result = await service.UploadAsync(
+            ownerId,
+            sourceFormat,
+            stream,
+            file.FileName,
+            file.Length,
+            cancellationToken
+        );
+
+        return result switch
+        {
+            CreateImportSessionResult.Created created => Results.Created(
+                $"/datasets/import-sessions/{created.Session.Id}",
+                ImportSessionResponse.FromSession(created.Session)
+            ),
+            CreateImportSessionResult.InvalidFile invalid => Results.ValidationProblem(
+                new Dictionary<string, string[]> { ["File"] = [invalid.Message] }
+            ),
+            CreateImportSessionResult.LimitReached => Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Active import session limit reached",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = "import_session_limit_reached"
+                }
+            ),
+            CreateImportSessionResult.SessionUnavailable => Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Import session is no longer available"
+            ),
+            _ => throw new UnreachableException()
+        };
+    }
+
     private static IResult SessionConflict()
     {
         return Results.Problem(
@@ -595,7 +615,7 @@ public static class ImportSessionEndpoints
     private static IResult PreviewProblem(
         CsvPreviewFailure failure,
         string message,
-        string title = "CSV preview unavailable",
+        string title = "Import preview unavailable",
         CsvStructuralDiagnostics? diagnostics = null,
         long? revision = null)
     {

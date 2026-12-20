@@ -6,6 +6,7 @@ namespace AnalyticDashboard.Api.Contracts.Datasets;
 public sealed record ImportSessionResponse(
     Guid Id,
     string OriginalFileName,
+    string SourceFormat,
     long FileSizeBytes,
     ImportSessionStatus Status,
     long Revision,
@@ -21,6 +22,7 @@ public sealed record ImportSessionResponse(
         return new ImportSessionResponse(
             session.Id,
             session.OriginalFileName,
+            ImportSourceFormatMapper.ToResponseValue(session.SourceFormat),
             session.FileSizeBytes,
             session.Status,
             session.Revision,

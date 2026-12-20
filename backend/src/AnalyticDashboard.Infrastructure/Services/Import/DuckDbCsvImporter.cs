@@ -36,7 +36,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
 
     public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
     {
-        return sourceFormat == ImportSourceFormat.Csv;
+        return sourceFormat.IsDelimitedText();
     }
 
     async Task<ImportArtifact> IImportExecutor.ImportAsync(
@@ -70,7 +70,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
             when (exception.ErrorType == DuckDBErrorType.InvalidInput)
         {
             throw new PermanentImportException(
-                "CSV format is invalid.",
+                "The delimited text format is invalid.",
                 exception,
                 exception.ErrorType.ToString()
             );
@@ -79,7 +79,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
             when (exception.ErrorType == DuckDBErrorType.Conversion)
         {
             throw new PermanentImportException(
-                "CSV values do not match the detected column types.",
+                "The source values do not match the detected column types.",
                 exception,
                 exception.ErrorType.ToString()
             );
@@ -88,7 +88,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
             when (exception is CsvPreviewException or DecoderFallbackException)
         {
             throw new PermanentImportException(
-                "CSV does not match the validated import plan.",
+                "The source does not match the validated import plan.",
                 exception
             );
         }
@@ -147,7 +147,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
                 {
                     throw new CsvPreviewException(
                         CsvPreviewFailure.InvalidCsv,
-                        "The source no longer matches the validated CSV structure."
+                        "The source no longer matches the validated record structure."
                     );
                 }
 
@@ -238,7 +238,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         string.Equals(await prepared.ComputeContentSha256Async(cancellationToken), digest, StringComparison.Ordinal);
 
     private static CsvPreviewException ContentMismatch() => new(
-        CsvPreviewFailure.InvalidCsv, "The prepared CSV content no longer matches the validated import plan.");
+        CsvPreviewFailure.InvalidCsv, "The prepared source content no longer matches the validated import plan.");
 
     private async Task CopySourceToTempAsync(
         string sourceStorageKey,

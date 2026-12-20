@@ -103,8 +103,8 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
         var readyVersion = new DatasetVersion(
             dataset.Id,
             1,
-            ImportSourceFormat.Csv,
-            "sales.csv"
+            ImportSourceFormat.Tsv,
+            "sales.tsv"
         );
 
         readyVersion.MarkReady("sales.parquet", 100, 4);
@@ -170,7 +170,7 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
         });
 
         Assert.Equal("CSV", sources[0].GetProperty("sourceFormat").GetString());
-        Assert.Equal("CSV", sources[1].GetProperty("sourceFormat").GetString());
+        Assert.Equal("TSV", sources[1].GetProperty("sourceFormat").GetString());
         Assert.Equal(JsonValueKind.Null, sources[2].GetProperty("sourceFormat").ValueKind);
     }
 

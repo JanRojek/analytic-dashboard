@@ -630,5 +630,5 @@ internal static class CsvPreviewNormalizer
     }
 
     private static CsvPreviewException SourceMismatch() => new(
-        CsvPreviewFailure.InvalidCsv, "The CSV source did not match its inspected record boundaries.");
+        CsvPreviewFailure.InvalidCsv, "The source did not match its inspected record boundaries.");
 }

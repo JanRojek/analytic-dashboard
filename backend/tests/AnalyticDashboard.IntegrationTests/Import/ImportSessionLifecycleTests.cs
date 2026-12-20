@@ -12,6 +12,9 @@ using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Storage;
 
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -33,18 +36,21 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         _fixture = fixture;
     }
 
-    [Fact]
-    public async Task UploadAndCancel_ShouldPreserveSourceAndOnlyAllowOwnerToReadOrCancel()
+    [Theory]
+    [InlineData("csv", "CSV", ImportSourceFormat.Csv, ';')]
+    [InlineData("tsv", "TSV", ImportSourceFormat.Tsv, '\t')]
+    public async Task UploadAndCancel_ShouldPreserveSourceAndOnlyAllowOwnerToReadOrCancel(
+        string route, string sourceFormat, ImportSourceFormat expectedFormat, char delimiter)
     {
         var ownerId = Guid.NewGuid();
         var resourceOwnerId = ownerId;
-        var source = Encoding.UTF8.GetBytes("Name;Amount\r\nAlice;10\r\n");
-        var url = $"/datasets/import-sessions";
+        var source = Encoding.UTF8.GetBytes($"Name{delimiter}Amount\r\nAlice{delimiter}10\r\n");
+        const string url = "/datasets/import-sessions";
+        var fileName = $"sales.{route}";
 
-
-        using var upload = CreateRequest(HttpMethod.Post, $"{url}/csv", ownerId);
+        using var upload = CreateRequest(HttpMethod.Post, $"{url}/{route}", ownerId);
         var multipart = new MultipartFormDataContent();
-        multipart.Add(new ByteArrayContent(source), "file", "sales.csv");
+        multipart.Add(new ByteArrayContent(source), "file", fileName);
         upload.Content = multipart;
 
         using var uploadResponse = await _fixture.Client.SendAsync(upload, CancellationToken);
@@ -60,7 +66,8 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         Assert.Equal($"/datasets/import-sessions/{session.Id}", uploadResponse.Headers.Location?.ToString());
         Assert.Equal(ImportSessionStatus.Ready, session.Status);
         Assert.Equal(1L, session.Revision);
-        Assert.Equal("sales.csv", session.OriginalFileName);
+        Assert.Equal(fileName, session.OriginalFileName);
+        Assert.Equal(sourceFormat, session.SourceFormat);
         Assert.Equal(source.Length, session.FileSizeBytes);
 
         Guid datasetId;
@@ -77,6 +84,7 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
             );
 
             Assert.Equal(ownerId, stored.OwnerId);
+            Assert.Equal(expectedFormat, stored.SourceFormat);
 
             datasetId = stored.DatasetId;
             storageKey = stored.SourceStorageKey;
@@ -298,18 +306,23 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData("sales.xlsx")]
-    [InlineData("sales.tsv")]
-    [InlineData("sales.json")]
-    [InlineData("sales")]
+    [InlineData("csv", "sales.xlsx")]
+    [InlineData("csv", "sales.tsv")]
+    [InlineData("csv", "sales.TSV")]
+    [InlineData("csv", "sales.json")]
+    [InlineData("csv", "sales")]
+    [InlineData("tsv", "sales.csv")]
+    [InlineData("tsv", "sales.CSV")]
+    [InlineData("tsv", "sales.xlsx")]
+    [InlineData("tsv", "sales")]
     public async Task Upload_ShouldRejectFileExtensionNotMatchingSourceFormat(
-        string fileName)
+        string route, string fileName)
     {
         var ownerId = Guid.NewGuid();
 
         using var upload = CreateRequest(
             HttpMethod.Post,
-            "/datasets/import-sessions/csv",
+            $"/datasets/import-sessions/{route}",
             ownerId
         );
 
@@ -329,6 +342,9 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         );
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+        Assert.Equal("The original file name does not match the source format.",
+            problem.GetProperty("errors").GetProperty("File")[0].GetString());
 
         await using var scope = _fixture.Services.CreateAsyncScope();
 
@@ -339,6 +355,56 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
             session => session.OwnerId == ownerId,
             CancellationToken
         ));
+    }
+
+    [Theory]
+    [InlineData("csv", "CreateCsvImportSession")]
+    [InlineData("tsv", "CreateTsvImportSession")]
+    public async Task Upload_ShouldShareLimitsAndRejectUnauthorizedOrEmptyRequests(string route, string endpointName)
+    {
+        var dataSource = _fixture.Services.GetRequiredService<EndpointDataSource>();
+        var endpoint = Assert.Single(dataSource.Endpoints,
+            item => item.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == endpointName);
+        Assert.Equal(ImportSessionLimits.MaxDelimitedTextRequestBytes,
+            endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
+        Assert.Equal(ImportSessionLimits.MaxDelimitedTextFileBytes,
+            endpoint.Metadata.GetMetadata<RequestFormLimitsAttribute>()?.MultipartBodyLengthLimit);
+
+        var ownerId = Guid.NewGuid();
+        foreach (var (authenticated, mutationHeader, expected) in new[]
+        {
+            (false, true, HttpStatusCode.Unauthorized),
+            (true, false, HttpStatusCode.Forbidden),
+            (true, true, HttpStatusCode.BadRequest)
+        })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/datasets/import-sessions/{route}");
+            if (authenticated)
+            {
+                request.Headers.Add(TestAuthHandler.UserIdHeader, ownerId.ToString());
+            }
+
+            if (mutationHeader)
+            {
+                request.Headers.Add("X-Aperture-Request", "fetch");
+            }
+
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent([]), "file", $"empty.{route}");
+            request.Content = form;
+            using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+            Assert.Equal(expected, response.StatusCode);
+            if (expected == HttpStatusCode.BadRequest)
+            {
+                var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+                Assert.Equal("File size must be between 1 byte and 1 GiB.",
+                    problem.GetProperty("errors").GetProperty("File")[0].GetString());
+            }
+        }
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await context.ImportSessions.AnyAsync(session => session.OwnerId == ownerId, CancellationToken));
     }
 
     private async Task<CreateImportSessionResult> ReserveAsync(Guid resourceOwnerId)

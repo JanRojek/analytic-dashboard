@@ -441,4 +441,71 @@ public sealed class ImportSessionTests
             session.SourceStorageKey
         );
     }
+
+    [Theory]
+    [InlineData(ImportSourceFormat.Csv, "data.CSV", ".csv")]
+    [InlineData(ImportSourceFormat.Tsv, "data.TSV", ".tsv")]
+    public void Session_ShouldUseCanonicalSourceExtension(
+        ImportSourceFormat sourceFormat,
+        string fileName,
+        string extension)
+    {
+        var session = new ImportSession(
+            Guid.NewGuid(),
+            sourceFormat,
+            fileName,
+            100,
+            DateTime.UtcNow,
+            TimeSpan.FromHours(1)
+        );
+
+        Assert.Equal(sourceFormat, session.SourceFormat);
+        Assert.Equal(fileName, session.OriginalFileName);
+
+        Assert.Equal(
+            $"datasets/{session.DatasetId:N}/imports/"
+            + $"{session.DatasetVersionId:N}/source{extension}",
+            session.SourceStorageKey
+        );
+    }
+
+    [Theory]
+    [InlineData(ImportSourceFormat.Csv, "data.tsv")]
+    [InlineData(ImportSourceFormat.Tsv, "data.csv")]
+    public void Session_ShouldRejectMismatchedSourceExtension(
+        ImportSourceFormat sourceFormat,
+        string fileName)
+    {
+        Assert.Throws<ArgumentException>(() => new ImportSession(
+            Guid.NewGuid(),
+            sourceFormat,
+            fileName,
+            100,
+            DateTime.UtcNow,
+            TimeSpan.FromHours(1)
+        ));
+    }
+
+    [Theory]
+    [InlineData(ImportSourceFormat.Csv, true)]
+    [InlineData(ImportSourceFormat.Tsv, true)]
+    [InlineData((ImportSourceFormat)999, false)]
+    public void DelimitedTextConfiguration_ShouldSupportExpectedFormats(
+        ImportSourceFormat sourceFormat,
+        bool expected)
+    {
+        var configuration = new DelimitedTextImportConfiguration(
+            '\t',
+            CsvFileEncoding.Utf8,
+            true,
+            '"',
+            '"',
+            false
+        );
+
+        Assert.Equal(
+            expected,
+            configuration.SupportsSourceFormat(sourceFormat)
+        );
+    }
 }

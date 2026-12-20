@@ -27,9 +27,9 @@ namespace AnalyticDashboard.Api.Endpoints;
 
 public static class DatasetEndpoints
 {
-    private const long MaxCsvFileBytes = ImportSessionLimits.MaxCsvFileBytes;
+    private const long MaxCsvFileBytes = ImportSessionLimits.MaxDelimitedTextFileBytes;
 
-    private const long MaxCsvRequestBytes = ImportSessionLimits.MaxCsvRequestBytes;
+    private const long MaxCsvRequestBytes = ImportSessionLimits.MaxDelimitedTextRequestBytes;
 
     public static IEndpointRouteBuilder MapDatasetEndpoints(
         this IEndpointRouteBuilder app)

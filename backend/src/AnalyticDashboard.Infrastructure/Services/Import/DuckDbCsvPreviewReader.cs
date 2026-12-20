@@ -75,7 +75,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.Busy,
-                "All CSV preview slots are busy. Try again shortly."
+                "All import preview slots are busy. Try again shortly."
             );
         }
 
@@ -99,7 +99,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.Timeout,
-                "CSV preview exceeded its execution time limit."
+                "Import preview exceeded its execution time limit."
             );
         }
         catch (Exception exception) when (exception is FileNotFoundException
@@ -128,7 +128,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "CSV preview failed. Check the encoding, delimiter, header and quoting settings."
+                "Import preview failed. Check the encoding, delimiter, header and quoting settings."
             );
         }
         finally
@@ -176,7 +176,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "No CSV content remains after skipping the selected leading lines."
+                    "No content remains after skipping the selected leading lines."
                 );
             }
 
@@ -195,7 +195,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "No CSV content remains after skipping the selected leading lines."
+                "No content remains after skipping the selected leading lines."
             );
         }
 
@@ -292,7 +292,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
             var manual = columnNames is null ? null : new SniffedCsv(
                 requested ?? throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv, "A manual schema requires a complete CSV configuration."),
+                    CsvPreviewFailure.InvalidCsv, "A manual schema requires a complete delimited text configuration."),
                 NormalizeManualColumns(columnNames)
             );
 
@@ -359,7 +359,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 }
 
                 throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv, "Could not safely infer a CSV dialect. Select the delimiter and quoting settings manually.");
+                    CsvPreviewFailure.InvalidCsv, "Could not safely infer a delimited text dialect. Select the delimiter and quoting settings manually.");
             }
 
             var candidate = inferred.Value;
@@ -372,7 +372,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 || sniffed.Configuration.Escape != candidate.Configuration.Escape)
             {
                 throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv, "The preview does not match the inferred CSV dialect.");
+                    CsvPreviewFailure.InvalidCsv, "The preview does not match the inferred dialect.");
             }
 
             var preview = await ReadRowsAsync(
@@ -406,7 +406,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
         return await ReadNormalizedAsync() ?? throw new CsvPreviewException(
             CsvPreviewFailure.InvalidCsv,
-            "CSV preview could not safely resolve mixed record terminators. Check the delimiter and quoting settings."
+            "Import preview could not safely resolve mixed record terminators. Check the delimiter and quoting settings."
         );
 
         async Task<CsvImportPreview?> ReadNormalizedAsync()
@@ -430,7 +430,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         if (preview.Rows.Count != Math.Min(MaxRows, records - (hasHeader ? 1 : 0)))
         {
             throw new CsvPreviewException(
-                CsvPreviewFailure.InvalidCsv, "The preview does not match the inspected CSV records.");
+                CsvPreviewFailure.InvalidCsv, "The preview does not match the inspected records.");
         }
 
         return preview;
@@ -449,7 +449,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "Invalid manual CSV column schema."
+                "Invalid manual import schema."
             );
         }
 
@@ -535,7 +535,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "Could not infer a CSV schema without skipping source rows."
+                "Could not infer the import schema without skipping source rows."
             );
         }
 
@@ -556,7 +556,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
-                "The detected CSV dialect is unsupported. Select the settings manually."
+                "The detected dialect is unsupported. Select the settings manually."
             );
         }
 
@@ -567,14 +567,14 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
         if (columns.Length == 0)
         {
-            throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, "No CSV columns were found.");
+            throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, "No columns were found.");
         }
 
         if (columns.Length > MaxColumns)
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.TooManyColumns,
-                $"CSV preview supports up to {MaxColumns} columns."
+                $"Import preview supports up to {MaxColumns} columns."
             );
         }
 
