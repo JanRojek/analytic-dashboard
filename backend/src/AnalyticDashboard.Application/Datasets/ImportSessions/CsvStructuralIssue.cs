@@ -11,4 +11,8 @@ public sealed record CsvStructuralIssue(
     long? ErrorOffset = null,
     long? OriginalRawRecordStartOffset = null,
     long? OriginalErrorOffset = null
-);
+)
+{
+    public const string BlankHeaderMessage =
+        "The first record is blank. Skip the leading lines to start at the header, or disable the header and repair the blank record.";
+}

@@ -8,50 +8,6 @@ public sealed partial class LocalFileStorage
     private static readonly byte[] OpenState = "AP_NS_O1"u8.ToArray();
     private static readonly byte[] ClosedState = "AP_NS_C1"u8.ToArray();
 
-    public async Task<LocalStagedFile> StageAsync(Stream content, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        cancellationToken.ThrowIfCancellationRequested();
-        var directory = Path.Combine(_rootPath, ProtocolDirectory, "staging");
-        CreateStorageDirectory(directory);
-        var path = Path.Combine(directory, Guid.NewGuid().ToString("N"));
-        var output = new FileStream(
-            path,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 81920,
-            FileOptions.Asynchronous | FileOptions.SequentialScan
-        );
-
-        try
-        {
-            await using (output)
-            {
-                await content.CopyToAsync(output, cancellationToken);
-                await output.FlushAsync(cancellationToken);
-                output.Flush(flushToDisk: true);
-            }
-            return new LocalStagedFile(this, path);
-        }
-        catch (Exception writeException)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception cleanupException)
-            {
-                throw new AggregateException(
-                    "Storage staging failed and cleanup of its partial file also failed.",
-                    writeException,
-                    cleanupException
-                );
-            }
-            throw;
-        }
-    }
-
     public async Task InstallAsync(
         LocalStagedFile stagedFile,
         string storageKey,

@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
 using AnalyticDashboard.Domain.ValueObjects;
@@ -62,6 +63,15 @@ public static class ImportJsonSerializer
                         )
                     }
                 };
+            }
+            else if (typeInfo.Type == typeof(DelimitedTextImportPlan))
+            {
+                var preparation = typeInfo.Properties.Single(property =>
+                    property.Name == nameof(DelimitedTextImportPlan.PreservesLeadingFeff));
+                var member = (PropertyInfo)preparation.AttributeProvider!;
+                preparation.Get = plan => ((DelimitedTextImportPlan)plan).PreservesLeadingFeff;
+                preparation.Set = member.SetValue;
+                preparation.ShouldSerialize = (_, value) => (bool)value!;
             }
         });
 

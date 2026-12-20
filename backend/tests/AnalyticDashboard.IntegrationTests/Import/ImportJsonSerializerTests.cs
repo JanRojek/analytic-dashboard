@@ -57,10 +57,16 @@ public sealed class ImportJsonSerializerTests
         Assert.Equal(plan.Configuration, restored.Configuration);
         Assert.Equal(plan.Columns.ToArray(), restored.Columns.ToArray());
         Assert.Equal(plan.ValidatedRowCount, restored.ValidatedRowCount);
+        Assert.False(restored.PreservesLeadingFeff);
         Assert.Equal(
             plan.ValidatedContentSha256,
             restored.ValidatedContentSha256
         );
+
+        var current = plan.WithValidation(100, validatedContentSha256: plan.ValidatedContentSha256);
+        var stored = ImportJsonSerializer.DeserializePlan(ImportJsonSerializer.SerializePlan(current));
+        Assert.True(Assert.IsType<DelimitedTextImportPlan>(stored).PreservesLeadingFeff);
+        Assert.DoesNotContain(nameof(DelimitedTextImportPlan.PreservesLeadingFeff), JsonSerializer.Serialize(current));
     }
 
     [Fact]

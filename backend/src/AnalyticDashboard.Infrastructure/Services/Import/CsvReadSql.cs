@@ -4,7 +4,7 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 
 internal static class CsvReadSql
 {
-    public static string Build(DelimitedTextImportPlan plan)
+    public static string Build(DelimitedTextImportPlan plan, string terminator)
     {
         var configuration = plan.Configuration;
         var schema = string.Join(", ", plan.Columns.Select(
@@ -27,10 +27,17 @@ internal static class CsvReadSql
                 ignore_errors = false,
                 null_padding = false,
                 allow_quoted_nulls = false,
-                parallel = false
+                parallel = false{{TerminatorArgument(terminator)}}
             )
             """;
     }
+
+    internal static string TerminatorArgument(string terminator) => terminator switch
+    {
+        "\n" => @", new_line = '\n'",
+        "\r" => @", new_line = '\r'",
+        _ => throw new ArgumentOutOfRangeException(nameof(terminator))
+    };
 
     private static string Literal(string value)
     {

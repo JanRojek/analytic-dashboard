@@ -23,17 +23,19 @@ internal static class CsvRepairProcessor
     }
 
     public static async Task<CsvPreparedSource> PrepareAsync(
-        string utf8Path,
+        CsvUtf8Source source,
         string workspacePath,
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
-        bool normalizeMixedTerminators = true)
+        bool normalizeTerminators = true,
+        bool writePreamble = true)
     {
-        utf8Path = await CsvFragmentRepairProcessor.ApplyAsync(
-            utf8Path,
+        source = await CsvFragmentRepairProcessor.ApplyAsync(
+            source,
             workspacePath,
             plan.FragmentCorrections,
-            cancellationToken
+            cancellationToken,
+            writePreamble
         );
 
         var corrections = plan.ManualCorrections.ToDictionary(correction => correction.RecordNumber);
@@ -77,17 +79,16 @@ internal static class CsvRepairProcessor
         }
 
         string? firstTerminator = null;
-        var normalizeTerminators = false;
+        var mixedTerminators = false;
 
         var (diagnostics, summary) = await AnalyzeAsync(
-            utf8Path,
+            source.Path,
             plan,
             corrections,
             cancellationToken,
             onRecord: (record, action) =>
             {
-                if (!normalizeMixedTerminators
-                    || action is RepairAction.SkipBlank or RepairAction.SkipHeader or RepairAction.SkipManual
+                if (action is RepairAction.SkipBlank or RepairAction.SkipHeader or RepairAction.SkipManual
                     || record.Terminator is null)
                 {
                     return;
@@ -95,7 +96,7 @@ internal static class CsvRepairProcessor
 
                 firstTerminator ??= record.Terminator;
 
-                normalizeTerminators |= record.Terminator != firstTerminator;
+                mixedTerminators |= record.Terminator != firstTerminator;
             }
         );
 
@@ -126,22 +127,27 @@ internal static class CsvRepairProcessor
             );
         }
 
-        if (summary is { RepairedRecordCount: 0, SkippedRecordCount: 0 } && !normalizeTerminators)
+        // DuckDB can return a wrong row count with an explicit CRLF.
+        var rewriteTerminators = normalizeTerminators && (mixedTerminators || firstTerminator == "\r\n");
+        var terminator = rewriteTerminators ? "\n" : mixedTerminators ? null : firstTerminator ?? "\n";
+
+        if (summary is { RepairedRecordCount: 0, SkippedRecordCount: 0 } && !rewriteTerminators)
         {
-            return new CsvPreparedSource(utf8Path, diagnostics, summary, expectedRows);
+            return new CsvPreparedSource(source, diagnostics, summary, expectedRows, terminator);
         }
 
         var repairedPath = Path.Combine(workspacePath, "repaired.csv");
 
-        await WriteRepairedAsync(
-            utf8Path,
+        var repaired = await WriteRepairedAsync(
+            source.Path,
             repairedPath,
             plan,
-            normalizeTerminators,
+            rewriteTerminators,
             corrections,
             diagnostics,
             summary,
-            cancellationToken
+            cancellationToken,
+            writePreamble
         );
 
         var repairedDiagnostics = await CsvStructureInspector.InspectAsync(
@@ -160,7 +166,14 @@ internal static class CsvRepairProcessor
             );
         }
 
-        return new CsvPreparedSource(repairedPath, diagnostics, summary, expectedRows, normalizeTerminators);
+        return new CsvPreparedSource(
+            repaired,
+            diagnostics,
+            summary,
+            expectedRows,
+            terminator,
+            rewriteTerminators
+        );
     }
 
     private static async Task<(CsvStructuralDiagnostics Diagnostics, CsvRepairSummary Summary)> AnalyzeAsync(
@@ -366,7 +379,7 @@ internal static class CsvRepairProcessor
         return RepairAction.None;
     }
 
-    private static async Task WriteRepairedAsync(
+    private static async Task<CsvUtf8Source> WriteRepairedAsync(
         string sourcePath,
         string repairedPath,
         DelimitedTextImportPlan plan,
@@ -374,7 +387,8 @@ internal static class CsvRepairProcessor
         IReadOnlyDictionary<long, CsvManualCorrection> corrections,
         CsvStructuralDiagnostics originalDiagnostics,
         CsvRepairSummary originalSummary,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool writePreamble)
     {
         using var source = new StreamReader(
             sourcePath,
@@ -392,9 +406,9 @@ internal static class CsvRepairProcessor
             FileOptions.SequentialScan
         );
 
-        using var writer = new StreamWriter(
+        using var writer = new CsvUtf8Writer(
             destination,
-            new UTF8Encoding(false, true),
+            writePreamble,
             bufferSize: BufferSize,
             leaveOpen: true
         );
@@ -420,6 +434,7 @@ internal static class CsvRepairProcessor
 
         await writer.FlushAsync(cancellationToken);
         CheckOutputSize();
+        return new CsvUtf8Source(repairedPath, writer.HasGeneratedPreamble);
 
         void CopyRecord(CsvRecordInfo record, RepairAction action)
         {
@@ -478,7 +493,7 @@ internal static class CsvRepairProcessor
 
                 if (write)
                 {
-                    writer.Write(buffer, 0, read);
+                    writer.Write(buffer.AsSpan(0, read));
                     CheckOutputSize();
                 }
 

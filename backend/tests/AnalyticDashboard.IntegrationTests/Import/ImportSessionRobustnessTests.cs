@@ -5,6 +5,7 @@ using System.Text;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Infrastructure.Data.Serialization;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using AnalyticDashboard.Infrastructure.Storage;
 
@@ -18,6 +19,131 @@ namespace AnalyticDashboard.IntegrationTests.Import;
 public sealed class ImportSessionRobustnessTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(',', false)]
+    [InlineData('\t', true)]
+    public async Task ValidateAndImport_ShouldKeepFirstValueFeffAfterSkippingPreambleLines(
+        char delimiter,
+        bool repair)
+    {
+        var terminator = repair ? "\r" : "\n";
+        var data = $"\uFEFFalpha{delimiter}bravo\ncharlie{delimiter}delta{terminator}";
+        var source = (repair ? "\uFEFF" : "") + "Report\r\n" + data;
+        var configuration = new DelimitedTextImportConfiguration(
+            delimiter, CsvFileEncoding.Utf8, false, '"', '"', true, skipLeadingLines: 1);
+        var plan = new DelimitedTextImportPlan(configuration, [new("First", "VARCHAR"), new("Second", "VARCHAR")]);
+        if (repair)
+        {
+            plan = plan.WithFragmentCorrections([new(data.IndexOf("bravo", StringComparison.Ordinal), "bravo", "fixed")]);
+        }
+
+        var value = repair ? "fixed" : "bravo";
+        await AssertImportAsync(
+            source,
+            $"\uFEFFalpha{delimiter}{value}\ncharlie{delimiter}delta\n",
+            plan,
+            new CsvRepairSummary(0, 0, 0, 0, 0, 0, FragmentCorrectionCount: repair ? 1 : 0),
+            [["\uFEFFalpha", value], ["charlie", "delta"]],
+            async workspace =>
+            {
+                var raw = await workspace.Preview.ReadRawAsync(
+                    workspace.SourceKey, CsvFileEncoding.Utf8, 0, 1, CancellationToken);
+                Assert.Equal(data, raw.Text);
+                var preview = await workspace.Preview.ReadAsync(
+                    workspace.SourceKey, configuration, null, CancellationToken);
+                Assert.Equal(new[] { "\uFEFFalpha", "bravo" }, preview.Rows[0]);
+                Assert.Equal(new[] { "charlie", "delta" }, preview.Rows[1]);
+            }
+        );
+    }
+
+    [Theory]
+    [InlineData(',', "\n", "\n")]
+    [InlineData('\t', "\r\n", "\r\n")]
+    [InlineData(',', "\r", "\r")]
+    [InlineData('\t', "\n", "\r\n")]
+    public async Task PreviewValidationAndImport_ShouldAgreeOnTerminatorsOutsideQuotedValues(
+        char delimiter,
+        string first,
+        string second)
+    {
+        var record1 = $"001{delimiter}\"start\r\nx\"{delimiter}25";
+        var record2 = $"002{delimiter}\"next\ny\"{delimiter}43";
+        var record3 = $"003{delimiter}tail{delimiter}12";
+        var source = record1 + first + record2 + second + record3;
+        var prepared = first == second && first != "\r\n" ? source : string.Join("\n", record1, record2, record3);
+        var configuration = new DelimitedTextImportConfiguration(
+            delimiter, CsvFileEncoding.Utf8, false, '"', '"', true);
+        var plan = new DelimitedTextImportPlan(configuration, Columns());
+        string?[][] rows = [["001", "start\r\nx", "25"], ["002", "next\ny", "43"], ["003", "tail", "12"]];
+
+        await AssertImportAsync(source, prepared, plan, new CsvRepairSummary(0, 0, 0, 0, 0, 0), rows,
+            async workspace =>
+            {
+                foreach (var settings in new[] { null, configuration })
+                {
+                    var preview = await workspace.Preview.ReadAsync(workspace.SourceKey, settings, null, CancellationToken);
+                    Assert.False(preview.Configuration.HasHeader);
+                    Assert.Equal(delimiter, preview.Configuration.Delimiter);
+                    Assert.Equal(rows.Length, preview.Rows.Count);
+                    for (var index = 0; index < rows.Length; index++)
+                    {
+                        Assert.Equal(rows[index], preview.Rows[index]);
+                    }
+                }
+            }
+        );
+    }
+
+    [Theory]
+    [InlineData(',', "\n")]
+    [InlineData('\t', "\r\n")]
+    public async Task LeadingBlankRecord_ShouldRequireExplicitSkipBeforeReadingHeader(char delimiter, string newline)
+    {
+        var data = $"Id{delimiter}Note{newline}1{delimiter}ok{newline}2{delimiter}plain{newline}";
+        var unskipped = Configuration(delimiter);
+        var configuration = new DelimitedTextImportConfiguration(
+            delimiter, CsvFileEncoding.Utf8, true, '"', '"', true, skipLeadingLines: 1);
+        var plan = new DelimitedTextImportPlan(configuration, [new("Id", "VARCHAR"), new("Note", "VARCHAR")]);
+
+        await AssertImportAsync(
+            newline + data, $"Id{delimiter}Note\n1{delimiter}ok\n2{delimiter}plain\n",
+            plan, new CsvRepairSummary(0, 0, 0, 0, 0, 0), [["1", "ok"], ["2", "plain"]],
+            async workspace =>
+            {
+                foreach (var settings in new[] { null, unskipped })
+                {
+                    var error = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+                        workspace.Preview.ReadAsync(workspace.SourceKey, settings, null, CancellationToken));
+                    Assert.Equal(CsvPreviewFailure.InvalidCsv, error.Failure);
+                    Assert.Equal(CsvStructuralIssue.BlankHeaderMessage, error.Message);
+                }
+
+                var manual = await workspace.Preview.ReadAsync(
+                    workspace.SourceKey, unskipped, ["Id", "Note"], CancellationToken);
+                Assert.True(manual.IsSchemaOnly);
+                Assert.Empty(manual.Rows);
+
+                var unskippedPlan = new DelimitedTextImportPlan(unskipped, plan.Columns);
+                var rejected = await Assert.ThrowsAsync<CsvStructuralValidationException>(() =>
+                    workspace.Validator.ValidateAsync(workspace.SourceKey, unskippedPlan, CancellationToken));
+                Assert.Contains(rejected.Diagnostics.Issues,
+                    issue => issue is { Kind: CsvStructuralIssueKind.BlankRecord, IsHeader: true, RecordNumber: 1 });
+
+                var repaired = await workspace.Validator.ValidateAsync(
+                    workspace.SourceKey, unskippedPlan.WithFragmentCorrections([new(0, newline, "")]), CancellationToken);
+                Assert.Equal(2, repaired.RowCount);
+
+                var preview = await workspace.Preview.ReadAsync(
+                    workspace.SourceKey, configuration, null, CancellationToken);
+                Assert.Equal(new[] { "Id", "Note" }, preview.Columns.Select(column => column.Name));
+                Assert.Equal(2, preview.Rows.Count);
+                Assert.Equal(new[] { "1", "ok" }, preview.Rows[0]);
+                Assert.Equal(new[] { "2", "plain" }, preview.Rows[1]);
+            }
+        );
+    }
 
     [Theory]
     [InlineData("quoted-empty")]
@@ -47,7 +173,7 @@ public sealed class ImportSessionRobustnessTests
                 break;
             case "multiline":
                 source = "Id,Text,Amount\r\n1,\"a\r\n\r\nb\",10\r\n\r\n2,\"He said \"\"Hi\"\"\",20,,\r\n";
-                prepared = "Id,Text,Amount\r\n1,\"a\r\n\r\nb\",10\r\n2,\"He said \"\"Hi\"\"\",20\r\n";
+                prepared = "Id,Text,Amount\n1,\"a\r\n\r\nb\",10\n2,\"He said \"\"Hi\"\"\",20\n";
                 rows = [["1", "a\r\n\r\nb", "10"], ["2", "He said \"Hi\"", "20"]];
                 options = new CsvRepairOptions(
                     TrimExtraEmptyTrailingFields: true,
@@ -77,7 +203,7 @@ public sealed class ImportSessionRobustnessTests
             case "tab":
                 configuration = Configuration(delimiter: '\t');
                 source = "Id\tText\tAmount\r\n1\t\"a\tb\"\t10\r\n2\tŁódź";
-                prepared = source + "\t";
+                prepared = "Id\tText\tAmount\n1\t\"a\tb\"\t10\n2\tŁódź\t";
                 rows = [["1", "a\tb", "10"], ["2", "Łódź", null]];
                 options = new CsvRepairOptions(PadMissingTrailingFields: true);
                 summary = new CsvRepairSummary(1, 1, 0, 0, 0, 0);
@@ -275,12 +401,13 @@ public sealed class ImportSessionRobustnessTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Import_ShouldHonorDigestOfPreviouslyApprovedTerminators(bool changeValue)
+    [InlineData(false, "\r")]
+    [InlineData(true, "\r")]
+    [InlineData(false, "\r\n")]
+    public async Task Import_ShouldHonorDigestOfPreviouslyApprovedTerminators(bool changeValue, string finalTerminator)
     {
         using var workspace = new TestStorage();
-        const string approved = "Id,Text,Amount\r\n1,keep,10\r";
+        var approved = "Id,Text,Amount\r\n1,keep,10" + finalTerminator;
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(approved)));
         var plan = new DelimitedTextImportPlan(
             Configuration(), Columns(), validatedRowCount: 1, validatedContentSha256: digest);
@@ -308,15 +435,53 @@ public sealed class ImportSessionRobustnessTests
         }, CancellationToken);
     }
 
+    [Fact]
+    public async Task Import_ShouldKeepPreviouslyApprovedFragmentOffsets()
+    {
+        using var workspace = new TestStorage();
+        await workspace.SaveSourceAsync("Report\n\uFEFFalpha,bravo\ncharlie,delta\n");
+        var configuration = new DelimitedTextImportConfiguration(
+            ',', CsvFileEncoding.Utf8, false, '"', '"', true, skipLeadingLines: 1);
+        var approved = "alpha,fixed\ncharlie,delta\n";
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(approved)));
+        var legacyPlan = new DelimitedTextImportPlan(
+            configuration,
+            [new("First", "VARCHAR"), new("Second", "VARCHAR")],
+            validatedRowCount: 2,
+            repairSummary: new CsvRepairSummary(0, 0, 0, 0, 0, 0, FragmentCorrectionCount: 1),
+            validatedContentSha256: digest,
+            fragmentCorrections: [new("alpha,".Length, "bravo", "fixed")]
+        );
+
+        var imported = await workspace.Importer.ImportAsync(
+            workspace.SourceKey, workspace.ResultDirectory, legacyPlan, CancellationToken);
+
+        await workspace.Storage.ExecuteWithReadLeaseAsync(imported.StorageKey, async (path, ct) =>
+        {
+            await using var connection = new DuckDBConnection("Data Source=:memory:");
+            await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """SELECT "First" FROM read_parquet($path) WHERE "Second" = 'fixed'""";
+            command.Parameters.Add(new DuckDBParameter("path", path));
+            Assert.Equal("alpha", await command.ExecuteScalarAsync(ct));
+            return true;
+        }, CancellationToken);
+    }
+
     private static async Task AssertImportAsync(
         string source,
         string prepared,
         DelimitedTextImportPlan plan,
         CsvRepairSummary summary,
-        IReadOnlyList<string?[]> rows)
+        IReadOnlyList<string?[]> rows,
+        Func<TestStorage, Task>? checkPreview = null)
     {
-        using var workspace = new TestStorage();
+        using var workspace = new TestStorage(plan.Configuration.Delimiter);
         await workspace.SaveSourceAsync(source);
+        if (checkPreview is not null)
+        {
+            await checkPreview(workspace);
+        }
 
         var validation = await workspace.Validator.ValidateAsync(
             workspace.SourceKey,
@@ -338,10 +503,12 @@ public sealed class ImportSessionRobustnessTests
             validation.RepairSummary,
             validation.ContentSha256
         );
+        var persisted = Assert.IsType<DelimitedTextImportPlan>(
+            ImportJsonSerializer.DeserializePlan(ImportJsonSerializer.SerializePlan(validated)));
         var imported = await workspace.Importer.ImportAsync(
             workspace.SourceKey,
             workspace.ResultDirectory,
-            validated,
+            persisted,
             CancellationToken
         );
 
@@ -403,13 +570,15 @@ public sealed class ImportSessionRobustnessTests
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("aperture-csv-robustness-");
         private readonly string _datasetDirectory = $"datasets/{Guid.NewGuid():N}";
 
-        public TestStorage()
+        public TestStorage(char? delimiter = ',')
         {
+            SourceKey = _datasetDirectory + (delimiter == '\t' ? "/source.tsv" : "/source.csv");
             Storage = new LocalFileStorage(_root.FullName);
+            var options = Options.Create(new ImportJobOptions { DuckDbThreads = 1, DuckDbMemoryLimitMb = 512 });
             Importer = new DuckDbCsvImporter(
                 Storage,
                 NullLogger<DuckDbCsvImporter>.Instance,
-                Options.Create(new ImportJobOptions { DuckDbThreads = 1, DuckDbMemoryLimitMb = 512 }),
+                options,
                 TimeProvider.System
             );
             Validator = new DuckDbCsvImportValidator(
@@ -417,12 +586,14 @@ public sealed class ImportSessionRobustnessTests
                 Importer,
                 NullLogger<DuckDbCsvImportValidator>.Instance
             );
+            Preview = new DuckDbCsvPreviewReader(Storage, options, NullLogger<DuckDbCsvPreviewReader>.Instance);
         }
 
         public LocalFileStorage Storage { get; }
         public DuckDbCsvImporter Importer { get; }
         public DuckDbCsvImportValidator Validator { get; }
-        public string SourceKey => _datasetDirectory + "/source.csv";
+        public DuckDbCsvPreviewReader Preview { get; }
+        public string SourceKey { get; }
         public string ResultDirectory => _datasetDirectory + "/results";
         public string ResultPath => Path.Combine(_root.FullName, ResultDirectory);
 

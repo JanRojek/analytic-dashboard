@@ -159,6 +159,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             var storedPlan = Assert.IsType<DelimitedTextImportPlan>(job.Plan);
             Assert.Equal(delimiter, storedPlan.Configuration.Delimiter);
             Assert.NotNull(storedPlan.ValidatedContentSha256);
+            Assert.True(storedPlan.PreservesLeadingFeff);
             Assert.Equal(validated.Plan.ValidatedContentSha256, storedPlan.ValidatedContentSha256);
             Assert.Equal(validated.Plan.RepairSummary, storedPlan.RepairSummary);
 
@@ -719,12 +720,12 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.NotNull(validated.Diagnostics);
             Assert.True(validated.Diagnostics.IsComplete);
 
-            var expectedPreparedCsv = "Code;City;Amount\r\n"
-                + "001;\"New\r\n\r\nYork\";10\r\n"
-                + "002;Paris;\r\n"
-                + "003;Berlin;30\r\n"
-                + "004;\"\";40\r\n"
-                + "005;;\r\n"
+            var expectedPreparedCsv = "Code;City;Amount\n"
+                + "001;\"New\r\n\r\nYork\";10\n"
+                + "002;Paris;\n"
+                + "003;Berlin;30\n"
+                + "004;\"\";40\n"
+                + "005;;\n"
                 + "006;;";
 
             var expectedHash = Convert.ToHexString(
@@ -1545,7 +1546,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     [Theory]
     [InlineData("\r\n", "\n", "", false, true)]
     [InlineData("\n", "\r\n", "\r", true, true)]
-    [InlineData("\r\n", "\r\n", "\r\n", false, false)]
+    [InlineData("\r\n", "\r\n", "\r\n", false, true)]
     public async Task ValidateAndConfirm_ShouldPreserveValuesWhenNormalizingRecordTerminators(
         string headerTerminator,
         string firstTerminator,

@@ -36,7 +36,14 @@ internal static class CsvPreviewNormalizer
             .Where(character => character is not ('"' or '\'' or '\\'))
             .Select(character => (byte)character), (byte)'\r', (byte)'\n', (byte)'\t']);
 
-    public static async Task<bool> HasMixedTerminatorsAsync(
+    public static async Task<bool> StartsWithBlankRecordAsync(string path, CancellationToken cancellationToken)
+    {
+        using var source = OpenUtf8(path);
+        var first = new char[1];
+        return await source.ReadAsync(first.AsMemory(), cancellationToken) != 0 && first[0] is '\r' or '\n';
+    }
+
+    public static async Task<string?> InspectTerminatorAsync(
         string path,
         DelimitedTextImportConfiguration configuration,
         int? maxRecords,
@@ -68,18 +75,19 @@ internal static class CsvPreviewNormalizer
             cancellationToken
         );
 
-        return mixed;
+        return mixed ? null : first ?? "\n";
     }
 
     public static async Task<(string Path, long Records)?> NormalizeAsync(
         string path,
         string workspace,
         DelimitedTextImportConfiguration configuration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? maxRecords = null)
     {
         using var scanner = OpenUtf8(path);
         using var source = OpenUtf8(path);
-        return await CopyAsync(scanner, source, workspace, configuration, cancellationToken);
+        return await CopyAsync(scanner, source, workspace, configuration, cancellationToken, maxRecords);
     }
 
     public static async Task<(
@@ -87,7 +95,7 @@ internal static class CsvPreviewNormalizer
         long Records,
         DelimitedTextImportConfiguration Configuration,
         long Fields,
-        bool Normalized
+        string Terminator
     )?> InferAsync(
         string path,
         string workspace,
@@ -120,7 +128,7 @@ internal static class CsvPreviewNormalizer
 
         return null;
 
-        async Task<(string Path, long Records, DelimitedTextImportConfiguration Configuration, long Fields, bool Normalized)?>
+        async Task<(string Path, long Records, DelimitedTextImportConfiguration Configuration, long Fields, string Terminator)?>
             PreparePreviewAsync(string sample, bool isPrefix, List<DialectCandidate> candidates)
         {
             if (candidates.Count == 0)
@@ -160,7 +168,16 @@ internal static class CsvPreviewNormalizer
 
             if (useSource)
             {
-                return (path, records, selected.Configuration, selected.Fields, false);
+                if (selected.Terminator == "\r\n")
+                {
+                    var prepared = await NormalizeAsync(
+                        path, workspace, selected.Configuration, cancellationToken, previewRecords);
+                    return prepared is { } normalizedSource
+                        ? (normalizedSource.Path, normalizedSource.Records, selected.Configuration, selected.Fields, "\n")
+                        : null;
+                }
+
+                return (path, records, selected.Configuration, selected.Fields, selected.Terminator ?? "\n");
             }
 
             var completeRecords = sample[..selected.Length];
@@ -169,7 +186,7 @@ internal static class CsvPreviewNormalizer
             var normalized = await CopyAsync(
                 sampleScanner, sampleSource, workspace, selected.Configuration, cancellationToken);
             return normalized is { } result
-                ? (result.Path, result.Records, selected.Configuration, selected.Fields, true)
+                ? (result.Path, result.Records, selected.Configuration, selected.Fields, "\n")
                 : null;
         }
     }
@@ -395,7 +412,7 @@ internal static class CsvPreviewNormalizer
             && (records > 0 || result == CsvBoundaryScanResult.EndOfSample && maxRecords.HasValue)
             ? new(configuration, fields, records, length, usesQuote, usesEscape,
                 consistent, mixed, textualHeader && scalarOnly ? 0 : scalarSplits + otherSplits,
-                alternativeQuote, scalarOnly && !textualHeader, conflictingDelimiter)
+                alternativeQuote, scalarOnly && !textualHeader, conflictingDelimiter, first)
             : null;
     }
 
@@ -551,7 +568,8 @@ internal static class CsvPreviewNormalizer
         long SplitRecords,
         bool HasAlternativeQuote,
         bool AmbiguousScalar,
-        bool HasConflictingDelimiter)
+        bool HasConflictingDelimiter,
+        string? Terminator)
     {
         public (char? Delimiter, char? Quote, char? Escape) Interpretation =>
             (Configuration.Delimiter, UsesQuote ? Configuration.Quote : null, UsesEscape ? Configuration.Escape : null);
@@ -565,10 +583,12 @@ internal static class CsvPreviewNormalizer
         TextReader source,
         string workspace,
         DelimitedTextImportConfiguration configuration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? maxRecords = null)
     {
         var path = Path.Combine(workspace, "preview-normalized.csv");
-        using var writer = new StreamWriter(path, append: false, StrictUtf8, BufferSize);
+        using var file = File.Create(path, BufferSize);
+        using var writer = new CsvUtf8Writer(file, protectLeadingFeff: true, BufferSize);
         var buffer = new char[BufferSize];
         var records = 0L;
         var complete = await CsvStructureInspector.ScanRecordBoundariesAsync(
@@ -588,7 +608,7 @@ internal static class CsvPreviewNormalizer
                         throw SourceMismatch();
                     }
 
-                    writer.Write(buffer, 0, read);
+                    writer.Write(buffer.AsSpan(0, read));
                     remaining -= read;
                 }
 
@@ -610,17 +630,18 @@ internal static class CsvPreviewNormalizer
                     records++;
                 }
 
-                return true;
+                return records != maxRecords;
             },
             cancellationToken
         );
 
-        if (complete != CsvBoundaryScanResult.EndOfSource)
+        var reachedLimit = complete == CsvBoundaryScanResult.Stopped && records == maxRecords;
+        if (!reachedLimit && complete != CsvBoundaryScanResult.EndOfSource)
         {
             return null;
         }
 
-        if (source.Peek() != -1)
+        if (!reachedLimit && source.Peek() != -1)
         {
             throw SourceMismatch();
         }

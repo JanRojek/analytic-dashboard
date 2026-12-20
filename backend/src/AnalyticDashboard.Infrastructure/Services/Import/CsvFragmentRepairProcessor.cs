@@ -10,24 +10,26 @@ internal static class CsvFragmentRepairProcessor
     private const int BufferSize = 64 * 1024;
     private const long MaxOutputBytes = 4L * 1024 * 1024 * 1024;
 
-    public static async Task<string> ApplyAsync(
-        string sourcePath,
+    public static async Task<CsvUtf8Source> ApplyAsync(
+        CsvUtf8Source source,
         string workspacePath,
         IReadOnlyList<CsvFragmentCorrection> corrections,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool writePreamble)
     {
         if (corrections.Count == 0)
         {
-            return sourcePath;
+            return source;
         }
 
         try
         {
             return await ApplyCoreAsync(
-                sourcePath,
+                source.Path,
                 workspacePath,
                 corrections,
-                cancellationToken
+                cancellationToken,
+                writePreamble
             );
         }
         catch (EncoderFallbackException)
@@ -39,11 +41,12 @@ internal static class CsvFragmentRepairProcessor
         }
     }
 
-    private static async Task<string> ApplyCoreAsync(
+    private static async Task<CsvUtf8Source> ApplyCoreAsync(
         string sourcePath,
         string workspacePath,
         IReadOnlyList<CsvFragmentCorrection> corrections,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool writePreamble)
     {
         var strictUtf8 = new UTF8Encoding(false, true);
 
@@ -71,7 +74,7 @@ internal static class CsvFragmentRepairProcessor
             FileOptions.Asynchronous | FileOptions.SequentialScan
         );
 
-        await using var writer = new StreamWriter(destination, strictUtf8);
+        await using var writer = new CsvUtf8Writer(destination, writePreamble);
         var buffer = new char[BufferSize];
         var offset = 0L;
 
@@ -117,7 +120,7 @@ internal static class CsvFragmentRepairProcessor
         await writer.FlushAsync(cancellationToken);
         CheckOutputSize();
 
-        return destinationPath;
+        return new CsvUtf8Source(destinationPath, writer.HasGeneratedPreamble);
 
         void CheckOutputSize()
         {

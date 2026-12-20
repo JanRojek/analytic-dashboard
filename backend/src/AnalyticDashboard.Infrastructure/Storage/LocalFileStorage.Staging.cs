@@ -1,0 +1,133 @@
+namespace AnalyticDashboard.Infrastructure.Storage;
+
+public sealed partial class LocalFileStorage
+{
+    private const string StagedFileExtension = ".stage";
+    private string StagingDirectory => Path.Combine(_rootPath, ProtocolDirectory, "staging");
+
+    public async Task<LocalStagedFile> StageAsync(Stream content, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var fileName = Guid.NewGuid().ToString("N") + StagedFileExtension;
+        var path = Path.Combine(StagingDirectory, fileName);
+        var leasePath = GetStagingLeasePath(fileName);
+        var lease = await AcquireStagingLeaseAsync(leasePath, cancellationToken);
+
+        try
+        {
+            var output = new FileStream(
+                path,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                FileOptions.Asynchronous | FileOptions.SequentialScan
+            );
+
+            try
+            {
+                await using (output)
+                {
+                    await content.CopyToAsync(output, cancellationToken);
+                    await output.FlushAsync(cancellationToken);
+                    output.Flush(flushToDisk: true);
+                }
+            }
+            catch (Exception writeException)
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception cleanupException)
+                {
+                    throw new AggregateException(
+                        "Storage staging failed and cleanup of its partial file also failed.",
+                        writeException,
+                        cleanupException
+                    );
+                }
+                throw;
+            }
+
+            return new LocalStagedFile(this, path, lease);
+        }
+        catch
+        {
+            await lease.DisposeAsync();
+            throw;
+        }
+    }
+
+    internal IEnumerable<string> EnumerateStagedFiles()
+    {
+        var directory = StagingDirectory;
+        RejectReparsePoints(directory);
+        return Directory.Exists(directory) ? Directory.EnumerateFiles(directory) : [];
+    }
+
+    internal bool TryDeleteOrphanedStagedFile(string path)
+    {
+        var fileName = Path.GetFileName(path);
+        // Older files have no lease protocol. Their id alone cannot prove that an install has stopped.
+        if (!fileName.EndsWith(StagedFileExtension, StringComparison.Ordinal)
+            || !Guid.TryParseExact(Path.GetFileNameWithoutExtension(fileName), "N", out _))
+        {
+            return false;
+        }
+
+        path = Path.Combine(StagingDirectory, fileName);
+        var leasePath = GetStagingLeasePath(fileName);
+        RejectReparsePoints(leasePath);
+        RejectReparsePoints(path);
+        try
+        {
+            using var lease = OpenControl(leasePath, FileMode.Open);
+            File.Delete(path);
+            return true;
+        }
+        catch (IOException exception) when (IsSharingViolation(exception)
+            || exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private string GetStagingLeasePath(string fileName) =>
+        Path.Combine(StagingDirectory, "leases", fileName[..1]);
+
+    private async Task<FileStream> AcquireStagingLeaseAsync(string path, CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(path)!;
+        if (!Directory.Exists(directory))
+        {
+            CreateStorageDirectory(directory);
+        }
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RejectReparsePoints(path);
+            try
+            {
+                try
+                {
+                    return OpenSharedControl(path);
+                }
+                catch (FileNotFoundException)
+                {
+                    using var created = OpenControl(path, FileMode.CreateNew);
+                }
+            }
+            catch (IOException exception) when (IsAlreadyExists(exception))
+            {
+            }
+            catch (IOException exception) when (IsSharingViolation(exception))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+            }
+        }
+    }
+}

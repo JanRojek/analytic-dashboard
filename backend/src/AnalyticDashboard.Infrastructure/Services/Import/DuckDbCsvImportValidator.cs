@@ -118,6 +118,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                     prepared.Path,
                     Path.Combine(workspace.FullName, "validation.parquet"),
                     plan,
+                    prepared.Terminator,
                     cancellationToken
                 );
             }

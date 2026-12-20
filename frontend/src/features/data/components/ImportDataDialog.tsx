@@ -3,12 +3,12 @@ import { Alert, Button, Modal, TextInput } from "@mantine/core";
 import { useNavigate } from "react-router-dom";
 
 import { useImportDataset } from "../hooks";
+import { csvUploadSizeLimit, isCsvUploadTooLarge } from "../csvUploadLimit";
 import { useSession } from "../../../session/SessionContext";
 import { createSampleFile, parseCsv } from "../../../mocks/csv";
 import { Icon } from "../../../components/Icon";
 
 const DEMO_CSV_MAX_SIZE = 10 * 1024 * 1024;
-const API_CSV_MAX_SIZE = 256 * 1024 * 1024;
 
 export function ImportDataDialog({
   opened,
@@ -97,8 +97,8 @@ export function ImportDataDialog({
           rowCount: parsed.rows.length,
         });
       } else {
-        if (candidate.size > API_CSV_MAX_SIZE)
-          throw new Error("Choose a CSV file smaller than 256 MiB.");
+        if (isCsvUploadTooLarge(candidate.size))
+          throw new Error(`The CSV file cannot exceed ${csvUploadSizeLimit}.`);
 
         setPreview(null);
       }
@@ -201,7 +201,7 @@ export function ImportDataDialog({
               <small>
                 {mode === "demo"
                   ? "CSV with a header row · up to 10 MB / 20,000 rows"
-                  : "CSV with a header row · up to 256 MiB"}
+                  : `CSV with a header row · up to ${csvUploadSizeLimit}`}
               </small>
             </button>
             <button

@@ -121,74 +121,20 @@ public sealed class DuckDbCsvImporter : IImportExecutor
                 cancellationToken
             );
 
-            var sourcePath = plan is null
-                ? tempSourcePath
-                : await CsvSourceEncoding.PrepareUtf8Async(
+            var prepared = plan is null
+                ? null
+                : await PrepareValidatedSourceAsync(
                     tempSourcePath,
-                    workspace.FullName,
-                    plan.Configuration,
+                    workspace,
+                    plan,
                     cancellationToken
                 );
 
-            if (plan is not null)
-            {
-                CsvPreparedSource prepared;
-
-                try
-                {
-                    prepared = await CsvRepairProcessor.PrepareAsync(
-                        sourcePath,
-                        workspace.FullName,
-                        plan,
-                        cancellationToken
-                    );
-                }
-                catch (CsvStructuralValidationException)
-                {
-                    throw new CsvPreviewException(
-                        CsvPreviewFailure.InvalidCsv,
-                        "The source no longer matches the validated record structure."
-                    );
-                }
-
-                if (!MatchesValidatedStructure(prepared, plan))
-                {
-                    throw new CsvPreviewException(
-                        CsvPreviewFailure.InvalidCsv,
-                        "The source no longer matches the validated row count and repair summary."
-                    );
-                }
-
-                // Older validated plans do not contain a content digest.
-                // Keep their existing schema, row count and repair checks.
-                if (plan.ValidatedContentSha256 is { } digest
-                    && !await MatchesValidatedContentAsync(prepared, digest, cancellationToken))
-                {
-                    // A plan approved before newline normalization may name the old prepared bytes.
-                    if (!prepared.NormalizedTerminators)
-                    {
-                        throw ContentMismatch();
-                    }
-
-                    var legacyWorkspace = workspace.CreateSubdirectory("original-terminators");
-                    prepared = await CsvRepairProcessor.PrepareAsync(
-                        sourcePath, legacyWorkspace.FullName, plan, cancellationToken,
-                        normalizeMixedTerminators: false);
-
-                    if (!MatchesValidatedStructure(prepared, plan)
-                        || !await MatchesValidatedContentAsync(prepared, digest, cancellationToken))
-                    {
-                        throw ContentMismatch();
-                    }
-                }
-
-                sourcePath = prepared.Path;
-            }
-
             var result = await ConvertToParquetAsync(
-                sourcePath,
+                prepared?.Path ?? tempSourcePath,
                 tempParquetPath,
                 plan,
+                prepared?.Terminator,
                 cancellationToken
             );
 
@@ -227,6 +173,62 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         {
             TryDeleteWorkspace(workspace.FullName);
         }
+    }
+
+    private static async Task<CsvPreparedSource> PrepareValidatedSourceAsync(
+        string sourcePath,
+        DirectoryInfo workspace,
+        DelimitedTextImportPlan plan,
+        CancellationToken cancellationToken)
+    {
+        var writePreamble = plan.PreservesLeadingFeff;
+        var source = await CsvSourceEncoding.PrepareUtf8Async(
+            sourcePath, workspace.FullName, plan.Configuration, cancellationToken, writePreamble);
+
+        CsvPreparedSource prepared;
+        try
+        {
+            prepared = await CsvRepairProcessor.PrepareAsync(
+                source, workspace.FullName, plan, cancellationToken, writePreamble: writePreamble);
+        }
+        catch (CsvStructuralValidationException)
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "The source no longer matches the validated record structure."
+            );
+        }
+
+        if (!MatchesValidatedStructure(prepared, plan))
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "The source no longer matches the validated row count and repair summary."
+            );
+        }
+
+        if (plan.ValidatedContentSha256 is { } digest
+            && !await MatchesValidatedContentAsync(prepared, digest, cancellationToken))
+        {
+            if (!prepared.NormalizedTerminators || plan.PreservesLeadingFeff)
+            {
+                throw ContentMismatch();
+            }
+
+            // Verify older approvals against the original terminators, then read the normalized equivalent.
+            var legacyWorkspace = workspace.CreateSubdirectory("original-terminators");
+            var legacy = await CsvRepairProcessor.PrepareAsync(
+                source, legacyWorkspace.FullName, plan, cancellationToken,
+                normalizeTerminators: false, writePreamble: writePreamble);
+
+            if (!MatchesValidatedStructure(legacy, plan)
+                || !await MatchesValidatedContentAsync(legacy, digest, cancellationToken))
+            {
+                throw ContentMismatch();
+            }
+        }
+
+        return prepared;
     }
 
     private static bool MatchesValidatedStructure(CsvPreparedSource prepared, DelimitedTextImportPlan plan) =>
@@ -270,6 +272,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         string sourcePath,
         string parquetPath,
         DelimitedTextImportPlan? plan,
+        string? terminator,
         CancellationToken cancellationToken)
     {
         await using var connection = CreateConnection(parquetPath);
@@ -290,7 +293,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
 
         var csvRead = plan is null
             ? $"read_csv_auto($sourcePath, header = true, max_line_size = {DuckDbCsvRecordLimit.Bytes})"
-            : CsvReadSql.Build(plan);
+            : CsvReadSql.Build(plan, terminator ?? throw new ArgumentNullException(nameof(terminator)));
 
         command.CommandText = $"""
             COPY (

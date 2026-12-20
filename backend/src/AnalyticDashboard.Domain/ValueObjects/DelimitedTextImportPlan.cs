@@ -26,6 +26,9 @@ public sealed class DelimitedTextImportPlan : IImportPlan
 
     public string? ValidatedContentSha256 { get; }
 
+    [JsonIgnore]
+    public bool PreservesLeadingFeff { get; private init; }
+
     public IReadOnlyList<CsvManualCorrection> ManualCorrections { get; }
 
     public IReadOnlyList<CsvFragmentCorrection> FragmentCorrections { get; }
@@ -293,7 +296,10 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             validatedContentSha256,
             ManualCorrections,
             FragmentCorrections
-        );
+        )
+        {
+            PreservesLeadingFeff = true
+        };
     }
 
     private static bool ContainsNull<T>(IEnumerable<T?> items) where T : class

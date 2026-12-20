@@ -408,7 +408,9 @@ public static class ImportSessionEndpoints
                 ImportSessionValidationResult.StructuralFailure failed => Results.Problem(
                     statusCode: StatusCodes.Status422UnprocessableEntity,
                     title: "Import structure validation failed",
-                    detail: "Resolve the reported structural issues before import.",
+                    detail: failed.Diagnostics.Issues.Any(issue => issue.IsHeader && issue.Kind == CsvStructuralIssueKind.BlankRecord)
+                        ? CsvStructuralIssue.BlankHeaderMessage
+                        : "Resolve the reported structural issues before import.",
                     extensions: new Dictionary<string, object?>
                     {
                         ["code"] = "csv_structural_issues",

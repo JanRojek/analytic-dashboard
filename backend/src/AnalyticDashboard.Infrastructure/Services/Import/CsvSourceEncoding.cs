@@ -95,11 +95,12 @@ internal static class CsvSourceEncoding
         }
     }
 
-    public static async Task<string> PrepareUtf8Async(
+    public static async Task<CsvUtf8Source> PrepareUtf8Async(
         string sourcePath,
         string workspacePath,
         DelimitedTextImportConfiguration configuration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool writePreamble = true)
     {
         using var reader = await OpenReaderAsync(
             sourcePath,
@@ -110,7 +111,7 @@ internal static class CsvSourceEncoding
         if (configuration.Encoding == CsvFileEncoding.Utf8
             && configuration.SkipLeadingLines == 0)
         {
-            return sourcePath;
+            return new CsvUtf8Source(sourcePath);
         }
 
         var destinationPath = Path.Combine(workspacePath, "utf8.csv");
@@ -124,7 +125,7 @@ internal static class CsvSourceEncoding
             FileOptions.Asynchronous | FileOptions.SequentialScan
         );
 
-        await using var writer = new StreamWriter(destination, StrictUtf8);
+        await using var writer = new CsvUtf8Writer(destination, writePreamble);
         var chars = new char[64 * 1024];
         var remainingLines = configuration.SkipLeadingLines;
         var skipLf = false;
@@ -184,7 +185,7 @@ internal static class CsvSourceEncoding
 
         await writer.FlushAsync(cancellationToken);
 
-        return destinationPath;
+        return new CsvUtf8Source(destinationPath, writer.HasGeneratedPreamble);
     }
 
     private static Encoding GetEncoding(CsvFileEncoding encoding)

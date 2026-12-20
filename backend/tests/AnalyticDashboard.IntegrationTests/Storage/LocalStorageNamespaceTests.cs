@@ -462,6 +462,58 @@ public sealed class LocalStorageNamespaceTests
         }
     }
 
+    [Theory]
+    [InlineData("copy", "copying")]
+    [InlineData("install", "prepared")]
+    public async Task StagingCleanup_ShouldProtectLiveOperations_AndReclaimFilesAfterProcessDeath(
+        string operation,
+        string phase)
+    {
+        using var deadline = CreateDeadline();
+        var token = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("aperture-staging-restart-");
+        var datasetId = Guid.NewGuid();
+
+        try
+        {
+            string stagedPath;
+            await using (var interrupted = Child.Start(directory.FullName, datasetId, operation))
+            {
+                await interrupted.ExpectAsync(phase, token);
+                var cleaner = new LocalFileStorage(directory.FullName);
+                stagedPath = Assert.Single(cleaner.EnumerateStagedFiles());
+                Assert.False(cleaner.TryDeleteOrphanedStagedFile(stagedPath));
+                Assert.True(File.Exists(stagedPath));
+
+                interrupted.Kill();
+                await interrupted.WaitForExitAsync(token);
+            }
+
+            var restarted = new LocalFileStorage(directory.FullName);
+            Assert.True(restarted.TryDeleteOrphanedStagedFile(stagedPath));
+            Assert.Empty(restarted.EnumerateStagedFiles());
+
+            await using var live = Child.Start(directory.FullName, datasetId, "install", "acquired");
+            await live.ExpectAsync("prepared", token);
+            stagedPath = Assert.Single(restarted.EnumerateStagedFiles());
+            await live.ContinueAsync(token);
+            await live.ExpectAsync("locked", token);
+            Assert.False(restarted.TryDeleteOrphanedStagedFile(stagedPath));
+            await live.ContinueAsync(token);
+            await live.ExpectAsync("installed", token);
+            await live.ExpectSuccessAsync(token);
+
+            Assert.Empty(restarted.EnumerateStagedFiles());
+            await using var artifact = await restarted.OpenReadAsync($"datasets/{datasetId:N}/result.parquet", token);
+            using var reader = new StreamReader(artifact);
+            Assert.Equal("complete artifact", await reader.ReadToEndAsync(token));
+        }
+        finally
+        {
+            Directory.Delete(directory.FullName, recursive: true);
+        }
+    }
+
     private sealed class InstallationAcknowledgementFault : ILogger<LocalFileStorage>
     {
         public IOException Failure { get; } = new("Lost acknowledgement after the actual installation.");

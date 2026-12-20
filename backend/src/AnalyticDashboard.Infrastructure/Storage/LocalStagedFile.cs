@@ -2,12 +2,14 @@ namespace AnalyticDashboard.Infrastructure.Storage;
 
 public sealed class LocalStagedFile : IAsyncDisposable
 {
+    private readonly FileStream _lease;
     private int _disposed;
 
-    internal LocalStagedFile(LocalFileStorage owner, string path)
+    internal LocalStagedFile(LocalFileStorage owner, string path, FileStream lease)
     {
         Owner = owner;
         Path = path;
+        _lease = lease;
     }
 
     internal LocalFileStorage Owner { get; }
@@ -18,12 +20,18 @@ public sealed class LocalStagedFile : IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            File.Delete(Path);
+            try
+            {
+                File.Delete(Path);
+            }
+            finally
+            {
+                await _lease.DisposeAsync();
+            }
         }
-        return ValueTask.CompletedTask;
     }
 }
