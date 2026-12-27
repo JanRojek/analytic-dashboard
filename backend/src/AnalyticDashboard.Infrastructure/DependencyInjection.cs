@@ -54,9 +54,15 @@ public static class DependencyInjection
 
         services.AddScoped<IImportJobRepository, ImportJobRepository>();
 
-        services.AddScoped<IPendingDatasetImportRepository, PendingDatasetImportRepository>();
 
         services.AddScoped<IImportSessionRepository, ImportSessionRepository>();
+        services.AddScoped<IValidatedImportArtifactStore, ValidatedImportArtifactStore>();
+
+        services.AddOptions<ImportArtifactRetentionOptions>()
+            .Bind(configuration.GetSection("ImportArtifactRetention"))
+            .Validate(options => options.OwnerBudgetBytes >= 0 && options.HostBudgetBytes >= 0,
+                "Import artifact retention budgets must be non-negative.")
+            .ValidateOnStart();
 
         services.AddScoped<IImportSessionLifecycleStore, ImportSessionLifecycleStore>();
 
@@ -136,6 +142,21 @@ public static class DependencyInjection
         services.AddScoped<IImportExecutor>(provider => provider.GetRequiredService<DuckDbCsvImporter>());
 
         services.AddScoped<ICsvImportPreviewReader, DuckDbCsvPreviewReader>();
+
+        services.AddScoped<XlsxWorkbookReader>();
+        services.AddScoped<XlsxWorksheetPreviewReader>();
+
+        services.AddScoped<XlsxWorkbookValidator>();
+
+        services.AddScoped<XlsxParquetWriter>();
+
+        services.AddScoped<IImportExecutor, DuckDbXlsxImporter>();
+
+        services.AddScoped<XlsxImportSessionReader>();
+
+        services.AddScoped<IXlsxImportSessionReader>(provider => provider.GetRequiredService<XlsxImportSessionReader>());
+
+        services.AddScoped<IXlsxImportValidator>(provider => provider.GetRequiredService<XlsxImportSessionReader>());
 
         services.AddScoped<ICsvImportValidator, DuckDbCsvImportValidator>();
 

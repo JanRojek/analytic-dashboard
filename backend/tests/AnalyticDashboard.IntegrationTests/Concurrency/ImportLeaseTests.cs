@@ -4,6 +4,7 @@ using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Repositories;
@@ -839,7 +840,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
             ImportSourceFormat.Csv,
             "source.csv"
         );
-        var job = new ImportJob(
+        var job = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "source.csv",
@@ -887,6 +888,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         return await scope.ServiceProvider.GetRequiredService<DuckDbCsvImporter>().ImportAsync(
             seed.Job.SourceStorageKey,
             $"datasets/{seed.Dataset.Id:N}/versions/{seed.Version.Id:N}/attempts",
+            Assert.IsType<DelimitedTextImportPlan>(seed.Job.Plan),
             cancellationToken
         );
     }
@@ -932,6 +934,8 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         services.AddScoped<IImportExecutor>(provider =>
             provider.GetRequiredService<DuckDbCsvImporter>()
         );
+        services.AddSingleton(Options.Create(new ImportArtifactRetentionOptions()));
+        services.AddScoped<IValidatedImportArtifactStore, ValidatedImportArtifactStore>();
         services.AddScoped<ImportJobProcessor>();
         return services.BuildServiceProvider(validateScopes: true);
     }
@@ -946,7 +950,7 @@ public sealed class ImportLeaseTests : IClassFixture<ApiFixture>
         Assert.NotNull(transaction);
     }
 
-    private sealed class PulseTimeProvider : TimeProvider
+    internal sealed class PulseTimeProvider : TimeProvider
     {
         private readonly List<PulseTimer> _timers = [];
 

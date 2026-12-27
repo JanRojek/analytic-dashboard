@@ -10,7 +10,8 @@ public sealed record CsvStructuralIssue(
     long? RawRecordStartOffset = null,
     long? ErrorOffset = null,
     long? OriginalRawRecordStartOffset = null,
-    long? OriginalErrorOffset = null
+    long? OriginalErrorOffset = null,
+    bool IsPreparedRecord = false
 )
 {
     public const string BlankHeaderMessage =

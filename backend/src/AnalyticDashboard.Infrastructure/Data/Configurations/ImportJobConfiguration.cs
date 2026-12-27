@@ -10,9 +10,16 @@ public sealed class ImportJobConfiguration
 {
     public void Configure(EntityTypeBuilder<ImportJob> builder)
     {
-        builder.ToTable("import_jobs");
+        builder.ToTable("import_jobs", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_import_jobs_RequiresValidatedArtifact",
+                "NOT \"RequiresValidatedArtifact\" OR (\"SourceFormat\" IN ('Csv', 'Tsv') AND \"Plan\" IS NOT NULL)"
+            );
+        });
 
         builder.HasKey(job => job.Id);
+        builder.Property(job => job.RequiresValidatedArtifact).HasDefaultValue(false);
 
         builder.Property(job => job.SourceFormat)
             .HasConversion<string>()

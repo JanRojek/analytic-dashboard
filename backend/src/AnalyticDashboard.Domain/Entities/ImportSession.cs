@@ -28,6 +28,8 @@ public sealed class ImportSession
 
     public IImportPlan? Plan { get; private set; }
 
+    public bool RequiresValidatedArtifact { get; private set; }
+
     public DateTime CreatedAtUtc { get; private set; }
 
     public DateTime ExpiresAtUtc { get; private set; }
@@ -116,6 +118,7 @@ public sealed class ImportSession
         AdvanceRevision();
         Configuration = configuration;
         Plan = null;
+        RequiresValidatedArtifact = false;
     }
 
     public void SetPreview(IImportPlan plan, DateTime nowUtc)
@@ -127,31 +130,61 @@ public sealed class ImportSession
             throw new ArgumentException("A preview cannot contain validation evidence.", nameof(plan));
         }
 
+        ImportColumnSchema.Validate(plan.Columns);
         SetConfiguration(plan.Configuration, nowUtc);
         Plan = plan;
     }
 
     public void SetValidatedPlan(IImportPlan plan, DateTime nowUtc)
     {
+        SetValidatedPlan(plan, nowUtc, requiresArtifact: false);
+    }
+
+    internal void SetValidatedPlanWithArtifact(DelimitedTextImportPlan plan, DateTime nowUtc)
+    {
+        SetValidatedPlan(plan, nowUtc, requiresArtifact: true);
+    }
+
+    private void SetValidatedPlan(IImportPlan plan, DateTime nowUtc, bool requiresArtifact)
+    {
         ArgumentNullException.ThrowIfNull(plan);
         EnsureActive(nowUtc, ImportSessionStatus.Ready);
 
         if (Plan is null || !plan.Configuration.SupportsSourceFormat(SourceFormat)
             || !plan.Configuration.Equals(Configuration) || plan.ValidatedRowCount is null
-            || !Plan.HasSameColumnNamesAs(plan))
+            || !Plan.HasSameColumnNamesAs(plan)
+            || !ImportColumnSchema.HasSupportedTypes(plan.Columns))
         {
             throw new InvalidOperationException("Validation must match the current preview schema.");
         }
 
         AdvanceRevision();
         Plan = plan;
+        RequiresValidatedArtifact = requiresArtifact;
     }
 
     public void MarkConfirmed(Guid importJobId, DateTime nowUtc)
     {
+        if (RequiresValidatedArtifact)
+        {
+            throw new InvalidOperationException("The validated artifact must be assigned during confirmation.");
+        }
+
+        Confirm(importJobId, nowUtc);
+    }
+
+    internal void ConfirmWithArtifact(Guid importJobId, DateTime nowUtc)
+    {
+        Confirm(importJobId, nowUtc);
+        RequiresValidatedArtifact = false;
+    }
+
+    private void Confirm(Guid importJobId, DateTime nowUtc)
+    {
         EnsureActive(nowUtc, ImportSessionStatus.Ready);
 
-        if (importJobId == Guid.Empty || Plan?.ValidatedRowCount is null)
+        if (importJobId == Guid.Empty || Plan?.ValidatedRowCount is null
+            || !ImportColumnSchema.HasSupportedTypes(Plan.Columns))
         {
             throw new InvalidOperationException("A validated import plan and job id are required.");
         }

@@ -43,7 +43,6 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
         string route, string sourceFormat, ImportSourceFormat expectedFormat, char delimiter)
     {
         var ownerId = Guid.NewGuid();
-        var resourceOwnerId = ownerId;
         var source = Encoding.UTF8.GetBytes($"Name{delimiter}Amount\r\nAlice{delimiter}10\r\n");
         const string url = "/datasets/import-sessions";
         var fileName = $"sales.{route}";
@@ -315,6 +314,9 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     [InlineData("tsv", "sales.CSV")]
     [InlineData("tsv", "sales.xlsx")]
     [InlineData("tsv", "sales")]
+    [InlineData("xlsx", "sales.csv")]
+    [InlineData("xlsx", "sales.xls")]
+    [InlineData("xlsx", "sales")]
     public async Task Upload_ShouldRejectFileExtensionNotMatchingSourceFormat(
         string route, string fileName)
     {
@@ -360,14 +362,15 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
     [Theory]
     [InlineData("csv", "CreateCsvImportSession")]
     [InlineData("tsv", "CreateTsvImportSession")]
+    [InlineData("xlsx", "CreateXlsxImportSession")]
     public async Task Upload_ShouldShareLimitsAndRejectUnauthorizedOrEmptyRequests(string route, string endpointName)
     {
         var dataSource = _fixture.Services.GetRequiredService<EndpointDataSource>();
         var endpoint = Assert.Single(dataSource.Endpoints,
             item => item.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == endpointName);
-        Assert.Equal(ImportSessionLimits.MaxDelimitedTextRequestBytes,
+        Assert.Equal(route == "xlsx" ? ImportSessionLimits.MaxXlsxRequestBytes : ImportSessionLimits.MaxDelimitedTextRequestBytes,
             endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
-        Assert.Equal(ImportSessionLimits.MaxDelimitedTextFileBytes,
+        Assert.Equal(route == "xlsx" ? ImportSessionLimits.MaxXlsxFileBytes : ImportSessionLimits.MaxDelimitedTextFileBytes,
             endpoint.Metadata.GetMetadata<RequestFormLimitsAttribute>()?.MultipartBodyLengthLimit);
 
         var ownerId = Guid.NewGuid();
@@ -397,8 +400,12 @@ public sealed class ImportSessionLifecycleTests : IClassFixture<ApiFixture>
             if (expected == HttpStatusCode.BadRequest)
             {
                 var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
-                Assert.Equal("File size must be between 1 byte and 1 GiB.",
-                    problem.GetProperty("errors").GetProperty("File")[0].GetString());
+                Assert.Equal(
+                    route == "xlsx"
+                        ? "File size must be between 1 byte and 128 MiB."
+                        : "File size must be between 1 byte and 1 GiB.",
+                    problem.GetProperty("errors").GetProperty("File")[0].GetString()
+                );
             }
         }
 

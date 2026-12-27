@@ -59,7 +59,8 @@ public sealed class GetImportSessionRawPreviewHandler
         {
             return new GetImportSessionRawPreviewResult.Failed(
                 exception.Failure,
-                exception.Message
+                exception.Message,
+                exception.Alternatives
             );
         }
 

@@ -15,12 +15,14 @@ using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using AnalyticDashboard.Infrastructure.Storage;
 
+using AnalyticDashboard.Infrastructure.Services.DuckDb;
 using DuckDB.NET.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AnalyticDashboard.IntegrationTests.Import;
 
+[Collection<ImportPreviewAndValidationCollection>]
 public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -35,6 +37,586 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     public ImportSessionConfirmationTests(ApiFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    [Theory]
+    [InlineData(ImportSourceFormat.Csv, ',')]
+    [InlineData(ImportSourceFormat.Tsv, '\t')]
+    public async Task SessionImport_ShouldDistinguishQuotedEmptyTextFromNull(ImportSourceFormat format, char delimiter)
+    {
+        var owner = Guid.NewGuid();
+        var text = $"Id{delimiter}Note\n1{delimiter}\"\"\n2{delimiter}\n";
+        var config = new DelimitedTextImportConfiguration(delimiter, CsvFileEncoding.Utf8, true, '"', '"', false);
+        var session = await CreateSessionAsync(owner, config, Encoding.UTF8.GetBytes(text), format);
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var previewResponse = await PostAsync(owner, url + "/preview",
+                new ImportSessionPreviewRequest(session.Revision,
+                    new CsvPreviewConfigurationRequest(delimiter, CsvFileEncoding.Utf8, true, '"', '"', false)));
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal("", preview.Rows[0][1]);
+            Assert.Null(preview.Rows[1][1]);
+
+            using var validation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, ["BIGINT", "VARCHAR"]));
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(preview.Revision + 1, "Empty values"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>()
+                .ProcessNextAsync(CancellationToken));
+            var rows = await GetJsonAsync<JsonElement>(owner, $"/datasets/{session.DatasetId}/rows");
+            var items = rows.GetProperty("items");
+            Assert.Equal("", items[0].GetProperty("Note").GetString());
+            Assert.Equal(JsonValueKind.Null, items[1].GetProperty("Note").ValueKind);
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Theory]
+    [InlineData(ImportSourceFormat.Csv, ',')]
+    [InlineData(ImportSourceFormat.Tsv, '\t')]
+    public async Task Import_ShouldRejectWideIntegerTypesAndPreserveExactValues(
+        ImportSourceFormat format, char delimiter)
+    {
+        const string firstId = "170141183460469231731687303715884105727";
+        const string secondId = "340282366920938463463374607431768211455";
+        var text = $"Signed{delimiter}Unsigned{delimiter}Identifier\n"
+            + $"-9223372036854775808{delimiter}0{delimiter}{firstId}\n"
+            + $"9223372036854775807{delimiter}18446744073709551615{delimiter}{secondId}\n";
+        var owner = Guid.NewGuid();
+        var configuration = new DelimitedTextImportConfiguration(
+            delimiter, CsvFileEncoding.Utf8, true, '"', '"', false);
+        var session = await CreateSessionAsync(owner, configuration, Encoding.UTF8.GetBytes(text), format);
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var response = await PostAsync(owner, url + "/preview",
+                new ImportSessionPreviewRequest(session.Revision, null));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal("VARCHAR", preview.Columns[2].SuggestedType);
+            Assert.True(preview.Columns[2].NumericPrecisionRisk);
+            Assert.Equal("VARCHAR", preview.Columns[2].ImportType);
+            Assert.Equal(firstId, preview.Rows[0][2]);
+            Assert.Equal(secondId, preview.Rows[1][2]);
+
+            foreach (var type in new[] { "HUGEINT", "UHUGEINT", "DECIMAL(39,0)" })
+            {
+                using var invalid = await PostAsync(owner, url + "/validate",
+                    new ImportSessionValidationRequest(preview.Revision, ["BIGINT", "UBIGINT", type]));
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+                var problem = await invalid.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+                var message = problem.GetProperty("errors").GetProperty("ColumnTypes")[0].GetString()!;
+                Assert.Equal(type != "DECIMAL(39,0)", message.Contains("HUGEINT", StringComparison.Ordinal));
+            }
+
+            using var validation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, ["BIGINT", "UBIGINT", "VARCHAR"]));
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(validated.Revision, "Exact values"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            var processor = scope.ServiceProvider.GetRequiredService<ImportJobProcessor>();
+            Assert.True(await processor.ProcessNextAsync(CancellationToken));
+
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var version = await db.DatasetVersions.AsNoTracking().SingleAsync(
+                v => v.Id == session.DatasetVersionId, CancellationToken);
+            Assert.Equal(DatasetVersionStatus.Ready, version.Status);
+            var storage = scope.ServiceProvider.GetRequiredService<LocalFileStorage>();
+            await storage.ExecuteWithReadLeaseAsync(version.StorageKey!, async (path, ct) =>
+            {
+                await using var connection = new DuckDBConnection("DataSource=:memory:");
+                await connection.OpenAsync(ct);
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    SELECT Signed::VARCHAR, Unsigned::VARCHAR, Identifier
+                    FROM read_parquet($path) ORDER BY Signed
+                    """;
+                command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
+                await using var reader = await command.ExecuteReaderAsync(ct);
+
+                Assert.True(await reader.ReadAsync(ct));
+                Assert.Equal("-9223372036854775808", reader.GetString(0));
+                Assert.Equal("0", reader.GetString(1));
+                Assert.Equal(firstId, reader.GetString(2));
+                Assert.True(await reader.ReadAsync(ct));
+                Assert.Equal("9223372036854775807", reader.GetString(0));
+                Assert.Equal("18446744073709551615", reader.GetString(1));
+                Assert.Equal(secondId, reader.GetString(2));
+                Assert.False(await reader.ReadAsync(ct));
+                return true;
+            }, CancellationToken);
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Fact]
+    public async Task RetiredTypes_ShouldBlockConfirmationAndFailOnlyTheAffectedPendingJob()
+    {
+        var owner = Guid.NewGuid();
+        var configuration = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
+        var bytes = Encoding.UTF8.GetBytes("Code,City,Amount\n9007199254740993,Paris,1\n");
+        var session = await CreateSessionAsync(owner, configuration, bytes);
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var validation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(session.Revision, ["BIGINT", "VARCHAR", "BIGINT"]));
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE import_sessions
+                SET "Plan" = jsonb_set("Plan", ARRAY['Columns','0','Type'], '"HUGEINT"')
+                WHERE "Id" = {session.Id}
+                """, CancellationToken);
+
+            var request = new ConfirmImportSessionRequest(validated.Revision, "Stored plan");
+            using var rejected = await PostAsync(owner, url + "/confirm", request);
+            Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+            Assert.False(await db.ImportJobs.AnyAsync(j => j.DatasetVersionId == session.DatasetVersionId,
+                CancellationToken));
+
+            using var revalidation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(validated.Revision, ["VARCHAR", "VARCHAR", "BIGINT"]));
+            Assert.Equal(HttpStatusCode.OK, revalidation.StatusCode);
+
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                request with { ExpectedRevision = validated.Revision + 1 });
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            var accepted = await confirmation.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(accepted);
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE import_jobs
+                SET "Plan" = jsonb_set("Plan", ARRAY['Columns','0','Type'], '"UHUGEINT"')
+                WHERE "Id" = {accepted.ImportJobId}
+                """, CancellationToken);
+
+            var processor = scope.ServiceProvider.GetRequiredService<ImportJobProcessor>();
+            Assert.True(await processor.ProcessNextAsync(CancellationToken));
+            var job = await db.ImportJobs.AsNoTracking().SingleAsync(j => j.Id == accepted.ImportJobId,
+                CancellationToken);
+            Assert.Equal(ImportJobStatus.Failed, job.Status);
+            Assert.Equal(1, job.AttemptNumber);
+            Assert.Equal("UHUGEINT", Assert.IsType<DelimitedTextImportPlan>(job.Plan).Columns[0].Type);
+            var version = await db.DatasetVersions.AsNoTracking().SingleAsync(v => v.Id == session.DatasetVersionId,
+                CancellationToken);
+            Assert.Null(version.StorageKey);
+            Assert.False(await processor.ProcessNextAsync(CancellationToken));
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Fact]
+    public async Task ValueDiagnostics_ShouldDistinguishPreparedRecordsFromOriginalPositions()
+    {
+        var owner = Guid.NewGuid();
+        var config = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
+        var session = await CreateSessionAsync(owner, config,
+            Encoding.UTF8.GetBytes("Code,City,Amount\n1,Paris,1\n\n2,Berlin,2.5\n"));
+        var url = SessionUrl(session);
+        try
+        {
+            using var response = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(session.Revision, ["INTEGER", "VARCHAR", "BIGINT"],
+                    new CsvRepairOptions(SkipBlankRecords: true)));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            var issue = problem.GetProperty("valueDiagnostics").GetProperty("issues")[0];
+            Assert.Equal(3, issue.GetProperty("recordNumber").GetInt32());
+            Assert.True(issue.GetProperty("isPreparedRecord").GetBoolean());
+            Assert.Equal("2.5", issue.GetProperty("sourceValue").GetString());
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Fact]
+    public async Task NumericValidation_ShouldBoundReportedIssuesAndAcceptExactScientificNotation()
+    {
+        var owner = Guid.NewGuid();
+        var text = "Id,Amount,Note\n" + string.Concat(Enumerable.Repeat("12.0,1.2e1,0.1\n", 101))
+            + string.Concat(Enumerable.Repeat("2.5,1.2e1,0.1\n", 101));
+        var session = await CreateSessionAsync(owner,
+            new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false),
+            Encoding.UTF8.GetBytes(text));
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var preview = await PostAsync(owner, url + "/preview",
+                new ImportSessionPreviewRequest(session.Revision,
+                    new CsvPreviewConfigurationRequest(',', CsvFileEncoding.Utf8, true, '"', '"', false)));
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            var data = await preview.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(data);
+            using var failed = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(data.Revision, ["INTEGER", "BIGINT", "DOUBLE"]));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, failed.StatusCode);
+            var problem = await failed.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            var diagnostics = problem.GetProperty("valueDiagnostics");
+            Assert.Equal(101, diagnostics.GetProperty("issueCount").GetInt32());
+            Assert.Equal(100, diagnostics.GetProperty("issues").GetArrayLength());
+            Assert.True(diagnostics.GetProperty("hasMoreIssues").GetBoolean());
+
+            using var success = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(data.Revision, ["DOUBLE", "BIGINT", "DOUBLE"]));
+            Assert.Equal(HttpStatusCode.OK, success.StatusCode);
+            var plan = await success.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(plan);
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(plan.Revision, "Exact values"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>().ProcessNextAsync(CancellationToken));
+            var rows = await GetJsonAsync<JsonElement>(owner, $"/datasets/{session.DatasetId}/rows");
+            var first = rows.GetProperty("items")[0];
+            Assert.Equal("12", first.GetProperty("Amount").GetString());
+            Assert.Equal("0.1", first.GetProperty("Note").GetString());
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Theory]
+    [InlineData("csv", ',')]
+    [InlineData("tsv", '\t')]
+    public async Task NumericValidation_ShouldCheckBeyondPreviewAndPublishOnlyExactValues(string format, char separator)
+    {
+        var owner = Guid.NewGuid();
+        var text = $"Id{separator}Amount{separator}Rate\r\n"
+            + string.Concat(Enumerable.Repeat($"12.0{separator}0.1{separator}0.5\n", 105))
+            + $"1.2e1{separator}9007199254740993{separator}16777217\r"
+            + $"2.5{separator}1e-350{separator}1e309\n";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/datasets/import-sessions/{format}");
+        request.Headers.Add(TestAuthHandler.UserIdHeader, owner.ToString());
+        request.Headers.Add("X-Aperture-Request", "fetch");
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes(text)), "file", $"values.{format}");
+        request.Content = form;
+        using var upload = await _fixture.Client.SendAsync(request, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var created = await upload.Content.ReadFromJsonAsync<ImportSessionResponse>(JsonOptions, CancellationToken);
+        Assert.NotNull(created);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = await db.ImportSessions.AsNoTracking().SingleAsync(s => s.Id == created.Id, CancellationToken);
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var previewResponse = await PostAsync(owner, url + "/preview",
+                new ImportSessionPreviewRequest(created.Revision,
+                    new CsvPreviewConfigurationRequest(separator, CsvFileEncoding.Utf8, true, '"', '"', false)));
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(100, preview.Rows.Count);
+
+            using var failed = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, ["INTEGER", "DOUBLE", "FLOAT"]));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, failed.StatusCode);
+            var problem = await failed.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            var diagnostics = problem.GetProperty("valueDiagnostics");
+            Assert.Equal(5, diagnostics.GetProperty("issueCount").GetInt32());
+            var first = diagnostics.GetProperty("issues")[0];
+            Assert.Equal(107, first.GetProperty("recordNumber").GetInt32());
+            Assert.Equal(2, first.GetProperty("column").GetInt32());
+            Assert.Equal("Amount", first.GetProperty("columnName").GetString());
+            Assert.Equal("9007199254740993", first.GetProperty("sourceValue").GetString());
+            Assert.Equal("NumericPrecisionLoss", first.GetProperty("kind").GetString());
+
+            using var invalidConfirm = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(preview.Revision, "Invalid values"));
+            Assert.Equal(HttpStatusCode.Conflict, invalidConfirm.StatusCode);
+
+            using var validation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, ["VARCHAR", "VARCHAR", "VARCHAR"]));
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(validated.Revision, "Exact values"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>()
+                .ProcessNextAsync(CancellationToken));
+            var rows = await GetJsonAsync<JsonElement>(owner, $"/datasets/{session.DatasetId}/rows?page=2&pageSize=100");
+            var items = rows.GetProperty("items");
+            Assert.Equal("9007199254740993", items[5].GetProperty("Amount").GetString());
+            Assert.Equal("1e-350", items[6].GetProperty("Amount").GetString());
+            Assert.Equal("2.5", items[6].GetProperty("Id").GetString());
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Theory]
+    [InlineData("csv", ',')]
+    [InlineData("tsv", '\t')]
+    public async Task DecimalImport_ShouldPreserveValuesBeyondPreviewAndThroughAnalytics(string format, char separator)
+    {
+        var owner = Guid.NewGuid();
+        const string large = "99999999999999999999999999999999999999";
+        var text = $"GroupName{separator}Amount{separator}Small{separator}Price\n"
+            + string.Concat(Enumerable.Repeat($"A{separator}9007199254740993{separator}1e-38{separator}9007199254740993.4500\n", 100))
+            + $"B{separator}-{large}{separator}{separator}1.2e-2\n"
+            + $"C{separator}{large}{separator}{separator}\n";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/datasets/import-sessions/{format}");
+        request.Headers.Add(TestAuthHandler.UserIdHeader, owner.ToString());
+        request.Headers.Add("X-Aperture-Request", "fetch");
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes(text)), "file", $"values.{format}");
+        request.Content = form;
+        using var upload = await _fixture.Client.SendAsync(request, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var created = await upload.Content.ReadFromJsonAsync<ImportSessionResponse>(JsonOptions, CancellationToken);
+        Assert.NotNull(created);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = await db.ImportSessions.AsNoTracking().SingleAsync(s => s.Id == created.Id, CancellationToken);
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var previewResponse = await PostAsync(owner, url + "/preview",
+                new ImportSessionPreviewRequest(created.Revision,
+                    new CsvPreviewConfigurationRequest(separator, CsvFileEncoding.Utf8, true, '"', '"', false)));
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(100, preview.Rows.Count);
+
+            Assert.Equal("DECIMAL(18,2)", preview.Columns[3].SuggestedType);
+            foreach (var type in new[] { "DECIMAL", "DECIMAL(10)", "DECIMAL(0,0)", "DECIMAL(2,3)",
+                         "DECIMAL(38,-1)", "DECIMAL(39,0)", "DECIMAL(10,2); DROP TABLE x", "DECIMAL(18,2)\0" })
+            {
+                using var invalid = await PostAsync(owner, url + "/validate",
+                    new ImportSessionValidationRequest(preview.Revision, ["VARCHAR", type, "DECIMAL(38,38)", "DECIMAL(19,3)"]));
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            }
+
+            using var failed = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, ["VARCHAR", "DECIMAL(38,0)", "DECIMAL(38,38)", "DECIMAL(18,2)"]));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, failed.StatusCode);
+            var problem = await failed.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal(102, problem.GetProperty("valueDiagnostics").GetProperty("issues")[0].GetProperty("recordNumber").GetInt32());
+
+            using var validation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, ["VARCHAR", " decimal ( 38 , 0 ) ", "DECIMAL(38,38)", "DECIMAL(19,3)"]));
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+            Assert.Equal("DECIMAL(38,0)", validated.Plan.Columns[1].Type);
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(validated.Revision, "Exact decimals"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>().ProcessNextAsync(CancellationToken));
+
+            var dataset = $"/datasets/{session.DatasetId}";
+            var rows = await GetJsonAsync<DatasetRowsResponse>(owner, dataset + "/rows?page=2&pageSize=100");
+            Assert.Equal("-" + large, rows.Items[0]["Amount"]);
+            Assert.Equal(large, rows.Items[1]["Amount"]);
+            Assert.Equal("0.012", rows.Items[0]["Price"]);
+            Assert.Null(rows.Items[1]["Price"]);
+            var profile = await GetJsonAsync<DatasetProfileResponse>(owner, dataset + "/profile");
+            Assert.Equal(".00000000000000000000000000000000000001", profile.PreviewRows[0]["Small"]);
+            var amount = profile.Columns.Single(c => c.Name == "Amount");
+            Assert.Equal("-" + large, amount.Min);
+            Assert.Equal(large, amount.Max);
+            Assert.True(amount.AvgIsApproximate);
+
+            foreach (var aggregation in new[] { "Sum", "Min", "Max", "Average" })
+            {
+                using var query = await PostAsync(owner, dataset + "/query", new QueryDatasetRequest("GroupName", "Amount", aggregation));
+                Assert.Equal(HttpStatusCode.OK, query.StatusCode);
+                var result = await query.Content.ReadFromJsonAsync<QueryDatasetResponse>(JsonOptions, CancellationToken);
+                Assert.NotNull(result);
+                var first = result.Items.Single(item => item.Label == "A");
+                Assert.False(first.IsApproximate);
+                Assert.Equal(aggregation switch
+                {
+                    "Sum" => "900719925474099300",
+                    _ => "9007199254740993"
+                }, first.ExactValue);
+            }
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Theory]
+    [InlineData("csv", ',')]
+    [InlineData("tsv", '\t')]
+    public async Task TemporalImport_ShouldPreservePrecisionAndRequireExplicitDateOrder(string format, char separator)
+    {
+        var owner = Guid.NewGuid();
+        var text = string.Join(separator, "Day", "Clock", "Local", "Instant", "Nanoseconds", "Count") + "\n"
+            + string.Join(separator, "1/2/2024", "23:59:59.12345600", "1969-12-31T23:59:59.999999",
+                "2024-01-02T00:15:00.123456+05:30", "1969-12-31T23:59:59.999999999", "1") + "\n"
+            + string.Join(separator, "02/03/2024", "00:00:00", "1970-01-01T00:00:00",
+                "2024-01-01T18:45:00.123456Z", "1970-01-01T00:00:00.000000001", "2") + "\n";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/datasets/import-sessions/{format}");
+        request.Headers.Add(TestAuthHandler.UserIdHeader, owner.ToString());
+        request.Headers.Add("X-Aperture-Request", "fetch");
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes(text)), "file", $"values.{format}");
+        request.Content = form;
+        using var upload = await _fixture.Client.SendAsync(request, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var created = await upload.Content.ReadFromJsonAsync<ImportSessionResponse>(JsonOptions, CancellationToken);
+        Assert.NotNull(created);
+
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = await db.ImportSessions.AsNoTracking().SingleAsync(s => s.Id == created.Id, CancellationToken);
+        var url = SessionUrl(session);
+
+        try
+        {
+            using var previewResponse = await PostAsync(owner, url + "/preview",
+                new ImportSessionPreviewRequest(created.Revision,
+                    new CsvPreviewConfigurationRequest(separator, CsvFileEncoding.Utf8, true, '"', '"', false)));
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal("VARCHAR", preview.Columns[0].SuggestedType);
+            string[] types = ["DATE", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMESTAMP_NS", "BIGINT"];
+            using var ambiguous = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, types));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, ambiguous.StatusCode);
+            var errors = await ambiguous.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("AmbiguousDate", errors.GetProperty("valueDiagnostics").GetProperty("issues")[0]
+                .GetProperty("kind").GetString());
+
+            using var validation = await PostAsync(owner, url + "/validate",
+                new ImportSessionValidationRequest(preview.Revision, types,
+                    DateFormats: ["dd/MM/yyyy", null, null, null, null, null]));
+            Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(
+                JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+            Assert.Equal("dd/MM/yyyy", validated.Plan.Columns[0].DateFormat);
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(validated.Revision, "Temporal values"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>().ProcessNextAsync(CancellationToken));
+
+            var dataset = $"/datasets/{session.DatasetId}";
+            var rows = await GetJsonAsync<DatasetRowsResponse>(owner, dataset + "/rows");
+            var first = rows.Items[0];
+            Assert.Equal("2024-02-01", first["Day"]);
+            Assert.Equal("23:59:59.123456", first["Clock"]);
+            Assert.Equal("1969-12-31T23:59:59.999999", first["Local"]);
+            Assert.Equal("2024-01-01T18:45:00.123456Z", first["Instant"]);
+            Assert.Equal(first["Instant"], rows.Items[1]["Instant"]);
+            Assert.Equal("1969-12-31T23:59:59.999999999", first["Nanoseconds"]);
+            Assert.Equal("1970-01-01T00:00:00.000000001", rows.Items[1]["Nanoseconds"]);
+            var profile = await GetJsonAsync<DatasetProfileResponse>(owner, dataset + "/profile");
+            Assert.Equal(first["Nanoseconds"], profile.PreviewRows[0]["Nanoseconds"]);
+            var nanos = profile.Columns.Single(c => c.Name == "Nanoseconds");
+            Assert.Equal(first["Nanoseconds"], nanos.Min);
+            Assert.Equal(rows.Items[1]["Nanoseconds"], nanos.Max);
+            using var query = await PostAsync(owner, dataset + "/query", new QueryDatasetRequest("Instant", "Count", "Sum"));
+            Assert.Equal(HttpStatusCode.OK, query.StatusCode);
+            var results = await query.Content.ReadFromJsonAsync<QueryDatasetResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(results);
+            var group = Assert.Single(results.Items);
+            Assert.Equal(first["Instant"], group.Label);
+            Assert.Equal("3", group.ExactValue);
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Fact]
+    public async Task TemporalImport_ShouldRejectLossAfterPreviewAndAllowExplicitCorrection()
+    {
+        var owner = Guid.NewGuid();
+        var config = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
+        var text = "Code,City,Amount\n" + string.Concat(Enumerable.Repeat("1,Paris,12:00:00\n", 101))
+            + "2,Rome,24:00:00\n";
+        var session = await CreateSessionAsync(owner, config, Encoding.UTF8.GetBytes(text));
+        var url = SessionUrl(session);
+        try
+        {
+            var validation = new ImportSessionValidationRequest(session.Revision, ["BIGINT", "VARCHAR", "TIME"]);
+            using var invalid = await PostAsync(owner, url + "/validate", validation);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+            var problem = await invalid.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            var issue = problem.GetProperty("valueDiagnostics").GetProperty("issues")[0];
+            Assert.Equal(103, issue.GetProperty("recordNumber").GetInt32());
+            Assert.Equal("InvalidTime", issue.GetProperty("kind").GetString());
+            using var repaired = await PostAsync(owner, url + "/validate", validation with
+            {
+                FragmentCorrections = [new(text.IndexOf("24:00:00", StringComparison.Ordinal), "24:00:00", "23:59:59")]
+            });
+            Assert.Equal(HttpStatusCode.OK, repaired.StatusCode);
+            var valid = await repaired.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(valid);
+            using var confirmation = await PostAsync(owner, url + "/confirm", new ConfirmImportSessionRequest(valid.Revision, "Repaired time"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>().ProcessNextAsync(CancellationToken));
+            var rows = await GetJsonAsync<DatasetRowsResponse>(owner, $"/datasets/{session.DatasetId}/rows?page=2&pageSize=100");
+            Assert.Equal("23:59:59", rows.Items[1]["Amount"]);
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
     }
 
     [Theory]
@@ -134,7 +716,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             using var confirmation = await PostAsync(
                 ownerId, url + "/confirm", new ConfirmImportSessionRequest(validated.Revision, "Imported TSV"));
             Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
-            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(JsonOptions, CancellationToken);
+            var result = await confirmation.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(JsonOptions, CancellationToken);
             Assert.NotNull(result);
             Assert.Equal(session.DatasetId, result.DatasetId);
             Assert.Equal(session.DatasetVersionId, result.DatasetVersionId);
@@ -184,7 +766,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                     command.CommandText = delimiter is null
                         ? "SELECT Note FROM read_parquet($path) ORDER BY Note"
                         : "SELECT Code, Note FROM read_parquet($path) ORDER BY Code";
-                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
                     await using var reader = await command.ExecuteReaderAsync(ct);
 
                     foreach (var expectedRow in new[] { firstRow, secondRow })
@@ -360,7 +942,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 PostAsync(resourceOwnerId, url + "/confirm", confirmation)
             );
 
-            ImportCsvDatasetResponse result;
+            ConfirmImportSessionResponse result;
 
             using (var first = requests[0])
             using (var second = requests[1])
@@ -368,12 +950,12 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
                 Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
 
-                result = (await first.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+                result = (await first.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
                     JsonOptions,
                     CancellationToken
                 ))!;
 
-                var repeated = await second.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+                var repeated = await second.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
                     JsonOptions,
                     CancellationToken
                 );
@@ -454,7 +1036,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
                     await using var command = connection.CreateCommand();
                     command.CommandText = "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
-                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
 
                     await using var reader = await command.ExecuteReaderAsync(ct);
                     Assert.True(await reader.ReadAsync(ct));
@@ -756,7 +1338,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
 
-            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+            var result = await confirmation.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
                 JsonOptions,
                 CancellationToken
             );
@@ -808,7 +1390,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
                     await using var command = connection.CreateCommand();
                     command.CommandText = "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
-                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
 
                     await using var reader = await command.ExecuteReaderAsync(ct);
 
@@ -907,7 +1489,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
 
-            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+            var result = await confirmation.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
                 JsonOptions,
                 CancellationToken
             );
@@ -1128,7 +1710,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 new ConfirmImportSessionRequest(validated.Revision, "Manual CSV")
             );
             Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
-            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+            var result = await confirmation.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
                 JsonOptions,
                 CancellationToken
             );
@@ -1180,7 +1762,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                     await connection.OpenAsync(ct);
                     await using var command = connection.CreateCommand();
                     command.CommandText = "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
-                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
                     await using var reader = await command.ExecuteReaderAsync(ct);
 
                     Assert.True(await reader.ReadAsync(ct));
@@ -1208,6 +1790,104 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                 },
                 CancellationToken
             );
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Preview_ShouldInvalidateValidatedRepairsAfterChangingEncodingOrDialect(bool changeEncoding)
+    {
+        var owner = Guid.NewGuid();
+        const string text = "Code,City,Amount\n1,España,10\n2,Paris,20\n";
+        var config = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Windows1252, true, '"', '"', false);
+        var bytes = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetBytes(text);
+        var session = await CreateSessionAsync(owner, config, bytes);
+        var url = SessionUrl(session);
+        try
+        {
+            using var validation = await PostAsync(owner, url + "/validate", new ImportSessionValidationRequest(
+                session.Revision, null, FragmentCorrections: [new(text.IndexOf("Paris", StringComparison.Ordinal), "Paris", "Nice")]));
+            validation.EnsureSuccessStatusCode();
+            var validated = await validation.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+            Assert.Equal(1, validated.Plan.RepairSummary!.FragmentCorrectionCount);
+
+            var settings = new CsvPreviewConfigurationRequest(',', changeEncoding
+                ? CsvFileEncoding.Windows1250 : CsvFileEncoding.Windows1252, true, null, null, false);
+            if (changeEncoding)
+            {
+                settings = settings with { Quote = '"', Escape = '"' };
+            }
+
+            using var response = await PostAsync(owner, url + "/preview", new ImportSessionPreviewRequest(validated.Revision, settings));
+            response.EnsureSuccessStatusCode();
+            var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(changeEncoding ? "Espańa" : "España", preview.Rows[0][1]);
+            Assert.Equal("Paris", preview.Rows[1][1]);
+
+            foreach (var revision in new[] { validated.Revision, preview.Revision })
+            {
+                using var confirmation = await PostAsync(owner, url + "/confirm", new ConfirmImportSessionRequest(revision, "Stale plan"));
+                Assert.Equal(HttpStatusCode.Conflict, confirmation.StatusCode);
+            }
+
+            using var second = await PostAsync(owner, url + "/validate", new ImportSessionValidationRequest(preview.Revision, null));
+            second.EnsureSuccessStatusCode();
+            var updated = await second.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(updated);
+            Assert.Empty(updated.Plan.FragmentCorrections);
+            Assert.NotEqual(validated.Plan.ValidatedContentSha256, updated.Plan.ValidatedContentSha256);
+        }
+        finally
+        {
+            await CleanupSessionAsync(session);
+        }
+    }
+
+    [Fact]
+    public async Task Validate_ShouldClearSavedRecordCorrectionsWhenFragmentIsRestored()
+    {
+        var owner = Guid.NewGuid();
+        var config = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
+        const string text = "Code,City,Amount\n1,Paris,10\n2,Rome,20,\n";
+        var session = await CreateSessionAsync(owner, config, Encoding.UTF8.GetBytes(text));
+        var url = SessionUrl(session);
+        var fragment = new CsvFragmentCorrectionRequest(text.IndexOf("Paris", StringComparison.Ordinal), "Paris", "Nice");
+
+        try
+        {
+            var initial = new ImportSessionValidationRequest(session.Revision, null,
+                new CsvRepairOptions(TrimExtraEmptyTrailingFields: true),
+                ManualCorrections: [new(3, false, "2,London,42")], FragmentCorrections: [fragment]);
+            using var first = await PostAsync(owner, url + "/validate", initial);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            var saved = await first.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(saved);
+            Assert.Single(saved.Plan.ManualCorrections);
+
+            // The edit was reverted locally, so the server still sees the same fragment.
+            using var second = await PostAsync(owner, url + "/validate",
+                initial with { ExpectedRevision = saved.Revision, ManualCorrections = [] });
+            Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+            var validated = await second.Content.ReadFromJsonAsync<ImportSessionValidationResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(validated);
+            Assert.Empty(validated.Plan.ManualCorrections);
+            Assert.Equal(0, validated.Plan.RepairSummary!.ManuallyReplacedRecordCount);
+            using var confirmation = await PostAsync(owner, url + "/confirm",
+                new ConfirmImportSessionRequest(validated.Revision, "Restored fragment"));
+            Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
+            await using var scope = _fixture.Services.CreateAsyncScope();
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>().ProcessNextAsync(CancellationToken));
+            var rows = await GetJsonAsync<DatasetRowsResponse>(owner, $"/datasets/{session.DatasetId}/rows");
+            Assert.Equal("Nice", rows.Items[0]["City"]);
+            Assert.Equal("Rome", rows.Items[1]["City"]);
+            Assert.Equal("20", rows.Items[1]["Amount"]);
         }
         finally
         {
@@ -1378,7 +2058,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
 
-            var result = await confirmation.Content.ReadFromJsonAsync<ImportCsvDatasetResponse>(
+            var result = await confirmation.Content.ReadFromJsonAsync<ConfirmImportSessionResponse>(
                 JsonOptions,
                 CancellationToken
             );
@@ -1438,7 +2118,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                     await connection.OpenAsync(ct);
                     await using var command = connection.CreateCommand();
                     command.CommandText = "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
-                    command.Parameters.Add(new DuckDBParameter("path", path));
+                    command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
 
                     await using var reader = await command.ExecuteReaderAsync(ct);
 
@@ -1651,7 +2331,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
             Assert.Equal(HttpStatusCode.Accepted, confirmation.StatusCode);
 
             var result = await confirmation.Content
-                .ReadFromJsonAsync<ImportCsvDatasetResponse>(
+                .ReadFromJsonAsync<ConfirmImportSessionResponse>(
                     JsonOptions,
                     CancellationToken
                 );
@@ -1700,7 +2380,7 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
                         "SELECT Code, City, Amount FROM read_parquet($path) ORDER BY Code";
 
                     command.Parameters.Add(
-                        new DuckDBParameter("path", path)
+                        new DuckDBParameter("path", DuckDbPath.ForFile(path))
                     );
 
                     await using var reader =
@@ -1758,7 +2438,8 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
     private async Task<ImportSession> CreateSessionAsync(
         Guid resourceOwnerId,
         DelimitedTextImportConfiguration configuration,
-        byte[] sourceBytes)
+        byte[] sourceBytes,
+        ImportSourceFormat format = ImportSourceFormat.Csv)
     {
         await using var scope = _fixture.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1767,15 +2448,15 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
         var session = new ImportSession(
             resourceOwnerId,
-            ImportSourceFormat.Csv,
-            "source.csv",
+            format,
+            "source" + format.GetFileExtension(),
             sourceBytes.LongLength,
             now,
             TimeSpan.FromHours(24)
         );
 
         session.MarkReady(now);
-        session.SetPreview(new DelimitedTextImportPlan(configuration, new CsvImportColumn[]
+        session.SetPreview(new DelimitedTextImportPlan(configuration, new ImportColumnDefinition[]
         {
             new("Code", "BIGINT"),
             new("City", "VARCHAR"),

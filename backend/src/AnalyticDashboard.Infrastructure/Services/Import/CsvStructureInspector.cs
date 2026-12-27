@@ -113,7 +113,8 @@ internal static class CsvStructureInspector
         var pendingCr = false;
         var usesQuote = false;
         var usesEscape = false;
-        var alternativeSyntax = false;
+        var alternativeQuote = false;
+        char? alternativeEscape = null;
         char? possibleEscape = null;
         var delimiterEvidence = checkDelimiter ? new CsvDialectEvidence() : null;
 
@@ -186,7 +187,7 @@ internal static class CsvStructureInspector
                         && character == comparableHeader[(int)contentLength];
                 }
 
-                if (expectedFields.HasValue && contentLength < MaxRawRecordChars)
+                if ((expectedFields.HasValue || checkEscape) && contentLength < MaxRawRecordChars)
                 {
                     rawRecord.Append(character);
                 }
@@ -196,7 +197,7 @@ internal static class CsvStructureInspector
                 if (checkQuote && state == FieldState.Start && character is ('"' or '\'')
                     && character != configuration.Quote)
                 {
-                    alternativeSyntax = true;
+                    alternativeQuote = true;
                 }
 
                 delimiterEvidence?.Observe(
@@ -227,8 +228,11 @@ internal static class CsvStructureInspector
                 {
                     if (checkEscape)
                     {
-                        alternativeSyntax |= possibleEscape is { } escapeCandidate
-                            && (character == escapeCandidate || character == configuration.Quote);
+                        if (possibleEscape is { } escapeCandidate
+                            && (character == escapeCandidate || character == configuration.Quote))
+                        {
+                            alternativeEscape = escapeCandidate;
+                        }
                         possibleEscape = character is ('\\' or '"' or '\'')
                             && character != configuration.Quote && character != configuration.Escape
                             ? character : null;
@@ -402,8 +406,10 @@ internal static class CsvStructureInspector
                 issue,
                 usesQuote,
                 usesEscape,
-                alternativeSyntax,
-                delimiterEvidence?.CompleteRecord(contentLength) ?? false
+                alternativeQuote,
+                alternativeEscape,
+                delimiterEvidence?.CompleteRecord(contentLength) ?? false,
+                alternativeEscape.HasValue && rawRecord.Length == contentLength ? rawRecord.ToString() : null
             );
             onRecord?.Invoke(record);
             var continueScan = scanRecord?.Invoke(record) ?? true;
@@ -419,7 +425,8 @@ internal static class CsvStructureInspector
             hasContent = false;
             usesQuote = false;
             usesEscape = false;
-            alternativeSyntax = false;
+            alternativeQuote = false;
+            alternativeEscape = null;
             possibleEscape = null;
             state = FieldState.Start;
             return continueScan;

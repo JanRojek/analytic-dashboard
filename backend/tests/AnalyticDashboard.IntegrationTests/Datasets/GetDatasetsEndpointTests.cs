@@ -898,12 +898,12 @@ public sealed class GetDatasetsEndpointTests : IClassFixture<ApiFixture>
             (datasets[3], ready)
         );
 
-        var pendingJob = new ImportJob(ImportSourceFormat.Csv, pending.Id, "pending.csv", "pending.csv");
-        var runningJob = new ImportJob(ImportSourceFormat.Csv, importing.Id, "importing.csv", "importing.csv");
-        var failedJob = new ImportJob(ImportSourceFormat.Csv, failed.Id, "failed.csv", "failed.csv");
-        var originalJob = new ImportJob(ImportSourceFormat.Csv, ready.Id, "ready.csv", "ready.csv");
-        var newerJob = new ImportJob(ImportSourceFormat.Csv, failedUpdate.Id, "update.csv", "update.csv");
-        var foreignJob = new ImportJob(ImportSourceFormat.Csv, foreign.Id, "foreign.csv", "foreign.csv");
+        var pendingJob = CsvTestData.CreateJob(ImportSourceFormat.Csv, pending.Id, "pending.csv", "pending.csv");
+        var runningJob = CsvTestData.CreateJob(ImportSourceFormat.Csv, importing.Id, "importing.csv", "importing.csv");
+        var failedJob = CsvTestData.CreateJob(ImportSourceFormat.Csv, failed.Id, "failed.csv", "failed.csv");
+        var originalJob = CsvTestData.CreateJob(ImportSourceFormat.Csv, ready.Id, "ready.csv", "ready.csv");
+        var newerJob = CsvTestData.CreateJob(ImportSourceFormat.Csv, failedUpdate.Id, "update.csv", "update.csv");
+        var foreignJob = CsvTestData.CreateJob(ImportSourceFormat.Csv, foreign.Id, "foreign.csv", "foreign.csv");
         failedJob.MarkFailed("Invalid CSV.");
         newerJob.MarkFailed("Invalid CSV.");
 

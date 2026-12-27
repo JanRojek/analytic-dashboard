@@ -3,6 +3,7 @@ using System.Data.Common;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Repositories;
 using AnalyticDashboard.Infrastructure.Services.Import;
@@ -611,11 +612,12 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
                 ImportSourceFormat.Csv,
                 "source.csv"
             );
-            var job = new ImportJob(
+            var job = CsvTestData.CreateJob(
                 ImportSourceFormat.Csv,
                 version.Id,
                 "source.csv",
-                $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv"
+                $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv",
+                CsvTestData.CountryPlan(1)
             );
             context.AddRange(dataset, version, job);
             context.Entry(job).Property(item => item.CreatedAtUtc).CurrentValue =
@@ -654,6 +656,7 @@ public sealed class ImportOwnerLimitTests : IClassFixture<ApiFixture>
         return await scope.ServiceProvider.GetRequiredService<DuckDbCsvImporter>().ImportAsync(
             seed.Jobs[index].SourceStorageKey,
             $"datasets/{seed.Datasets[index].Id:N}/versions/{seed.Versions[index].Id:N}/attempts",
+            Assert.IsType<DelimitedTextImportPlan>(seed.Jobs[index].Plan),
             cancellationToken
         );
     }

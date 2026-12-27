@@ -36,6 +36,7 @@ import type { DatasetAction } from "../datasetLibraryActions";
 import { ImportDataDialog } from "../components/ImportDataDialog";
 import { qualityLabels, statusLabels } from "../datasetLibraryOptions";
 import { useDatasets } from "../hooks";
+import { useSession } from "../../../session/SessionContext";
 
 const sortLabels = {
   Newest: "Newest first",
@@ -49,6 +50,7 @@ const sortLabels = {
 } satisfies Record<DatasetSort, string>;
 
 export function DataPage() {
+  const { cacheScope } = useSession();
   const [importOpen, setImportOpen] = useState(false);
   const [selection, setSelection] = useState<{
     action: DatasetAction;
@@ -391,7 +393,7 @@ export function DataPage() {
               <ResourceState
                 Icon={Database}
                 title="No datasets yet"
-                description="Import a CSV file to get started."
+                description="Import a CSV or TSV file to get started."
                 action={
                   <Button onClick={() => setImportOpen(true)}>
                     Import data
@@ -419,6 +421,7 @@ export function DataPage() {
       </Tabs>
 
       <ImportDataDialog
+        key={cacheScope}
         opened={importOpen}
         onClose={() => setImportOpen(false)}
       />

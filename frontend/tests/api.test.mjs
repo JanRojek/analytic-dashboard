@@ -278,7 +278,7 @@ test("validation problems preserve useful backend messages", async () => {
   );
 });
 
-test("CSV import preserves multipart boundaries and accepted job identifiers", async () => {
+test("delimited import uses session revisions and requires explicit confirmation", async () => {
   const file = new File(["region,revenue\nEurope,42"], "sales.csv", {
     type: "text/csv",
   });
@@ -287,19 +287,233 @@ test("CSV import preserves multipart boundaries and accepted job identifiers", a
     datasetVersionId: "version-id",
     importJobId: "job-id",
   };
+  const base = "/api/datasets/import-sessions";
+  const requests = [];
   await withFetch(
     async (url, options) => {
-      assert.equal(url, "/api/datasets/import/csv");
-      assert.equal(options.method, "POST");
+      requests.push(url);
       assert.equal(options.credentials, "include");
-      assert.ok(options.body instanceof FormData);
-      assert.equal(options.body.get("file").name, file.name);
-      assert.equal(options.headers["Content-Type"], undefined);
       assert.equal(options.headers["X-Aperture-Request"], "fetch");
-      return jsonResponse(accepted, 202);
+      if (url === base + "/csv" || url === base + "/tsv") {
+        assert.ok(options.body instanceof FormData);
+        assert.equal(
+          options.body.get("file").name,
+          url.endsWith("csv") ? file.name : "input.TSV",
+        );
+        assert.equal(options.headers["Content-Type"], undefined);
+        return jsonResponse({ id: "session", revision: 1 }, 201);
+      }
+      if (url === base + "/session/preview") {
+        assert.deepEqual(JSON.parse(options.body), {
+          expectedRevision: 1,
+          configuration: null,
+        });
+        return jsonResponse({ revision: 2 });
+      }
+      if (url === base + "/session/validate") {
+        assert.deepEqual(JSON.parse(options.body), {
+          expectedRevision: 2,
+          columnTypes: ["VARCHAR", "BIGINT"],
+        });
+        return jsonResponse({ revision: 3 });
+      }
+      if (url === base + "/session/confirm") {
+        assert.deepEqual(JSON.parse(options.body), {
+          expectedRevision: 3,
+          datasetName: "Sales",
+        });
+        return jsonResponse(accepted, 202);
+      }
+      assert.equal(url, base + "/session");
+      assert.equal(options.method, "DELETE");
+      return new Response(null, { status: 204 });
     },
     async () => {
-      assert.deepEqual(await apiAdapter.importCsv(file), accepted);
+      const imports = apiAdapter.importSessions;
+      const session = await imports.upload(file);
+      const preview = await imports.preview(session.id, session.revision, null);
+      const validated = await imports.validate(session.id, preview.revision, [
+        "VARCHAR",
+        "BIGINT",
+      ]);
+      assert.equal(requests.length, 3);
+      assert.deepEqual(
+        await imports.confirm(session.id, validated.revision, "Sales"),
+        accepted,
+      );
+      const tsv = await imports.upload(new File(["x\ty"], "input.TSV"));
+      await imports.cancel(tsv.id);
+      assert.equal(requests.length, 6);
+    },
+  );
+});
+
+test("import validation exposes the damaged record and distinguishes expired sessions and stale revisions", async () => {
+  for (const [status, code] of [
+    [422, "csv_structural_issues"],
+    [404, undefined],
+    [409, "import_session_conflict"],
+  ]) {
+    await withFetch(
+      async () =>
+        jsonResponse(
+          {
+            code,
+            detail: "Check the file.",
+            diagnostics:
+              status === 422
+                ? { issues: [{ recordNumber: 3, kind: "MissingFields" }] }
+                : undefined,
+          },
+          status,
+        ),
+      async () => {
+        await assert.rejects(
+          apiAdapter.importSessions.validate("id", 1, ["VARCHAR"]),
+          (error) =>
+            error instanceof ApiError &&
+            error.status === status &&
+            error.code === code &&
+            (status !== 422 || error.message.includes("Record 3")),
+        );
+      },
+    );
+  }
+});
+
+test("raw fragment selection preserves CRLF and UTF-16 offsets after leading lines", async () => {
+  const { sourceSelection } = await import("../src/data/importSessions.ts");
+  const raw = {
+    offset: 45,
+    text: "😀\r\nA\r\nB",
+    revision: 3,
+    isTruncated: false,
+  };
+  await withFetch(
+    async (url, options) => {
+      assert.equal(
+        url,
+        "/api/datasets/import-sessions/id/raw-preview?encoding=Utf8&skipLeadingLines=2&offset=45",
+      );
+      assert.ok(options.signal);
+      return jsonResponse(raw);
+    },
+    async () => {
+      const result = await apiAdapter.importSessions.rawPreview(
+        "id",
+        { encoding: "Utf8", skipLeadingLines: 2 },
+        45,
+        new AbortController().signal,
+      );
+      assert.deepEqual(sourceSelection(result, 3, 5), {
+        offset: 49,
+        originalText: "A\r\n",
+      });
+    },
+  );
+});
+
+test("manual schema and repairs preserve all numeric diagnostics and the current revision", async () => {
+  const issues = [
+    {
+      recordNumber: 104,
+      column: 1,
+      columnName: "Id",
+      targetType: "DOUBLE",
+      sourceValue: "9007199254740993",
+      kind: "NumericPrecisionLoss",
+    },
+    {
+      recordNumber: 105,
+      column: 1,
+      columnName: "Id",
+      targetType: "DOUBLE",
+      sourceValue: "1e309",
+      kind: "NumericOutOfRange",
+    },
+  ];
+  const repairs = {
+    repairOptions: { skipBlankRecords: true },
+    manualCorrections: [{ recordNumber: 2, skip: false, replacement: "17" }],
+    fragmentCorrections: [
+      { offset: 10, originalText: '""', replacement: "12" },
+    ],
+  };
+  await withFetch(
+    async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (url.endsWith("/preview")) {
+        assert.deepEqual(body.columnNames, ["Id"]);
+        return jsonResponse({ revision: 2, isSchemaOnly: true });
+      }
+      assert.deepEqual(body, {
+        expectedRevision: 2,
+        columnTypes: ["DOUBLE"],
+        ...repairs,
+      });
+      return jsonResponse(
+        {
+          code: "value_validation_failed",
+          valueDiagnostics: { issueCount: 2, issues },
+        },
+        422,
+      );
+    },
+    async () => {
+      const imports = apiAdapter.importSessions;
+      const preview = await imports.preview("id", 1, { delimiter: null }, [
+        "Id",
+      ]);
+      assert.equal(preview.isSchemaOnly, true);
+      await assert.rejects(
+        imports.validate("id", preview.revision, ["DOUBLE"], {
+          ...repairs,
+          fragmentCorrections: [
+            { ...repairs.fragmentCorrections[0], id: "local-key" },
+          ],
+        }),
+        (error) => {
+          assert.deepEqual(error.valueDiagnostics.issues, issues);
+          return error.status === 422;
+        },
+      );
+    },
+  );
+});
+
+test("import preview preserves encoding alternatives and retries inference with the selected encoding", async () => {
+  const alternatives = [
+    { encoding: "Windows1250", text: "Espańa" },
+    { encoding: "Windows1252", text: "España" },
+  ];
+  await withFetch(
+    async (url, options) => {
+      assert.ok(url.endsWith("/preview"));
+      const body = JSON.parse(options.body);
+      if (!body.encoding)
+        return jsonResponse({ code: "AmbiguousEncoding", alternatives }, 422);
+      assert.deepEqual(body, {
+        expectedRevision: 1,
+        configuration: null,
+        encoding: "Windows1252",
+      });
+      return jsonResponse({ revision: 2, rows: [["España"]] });
+    },
+    async () => {
+      const imports = apiAdapter.importSessions;
+      await assert.rejects(imports.preview("id", 1, null), (error) => {
+        assert.equal(error.code, "AmbiguousEncoding");
+        assert.deepEqual(error.alternatives, alternatives);
+        return true;
+      });
+      const preview = await imports.preview(
+        "id",
+        1,
+        null,
+        undefined,
+        "Windows1252",
+      );
+      assert.deepEqual(preview.rows, [["España"]]);
     },
   );
 });

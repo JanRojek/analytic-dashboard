@@ -16,6 +16,8 @@ public sealed class ImportJob
 
     public IImportPlan? Plan { get; private set; }
 
+    public bool RequiresValidatedArtifact { get; private set; }
+
     public ImportJobStatus Status { get; private set; }
 
     public long AttemptNumber { get; private set; }
@@ -30,17 +32,12 @@ public sealed class ImportJob
 
     public DateTime? CompletedAtUtc { get; private set; }
 
-    public ImportJob(
+    private ImportJob(
         ImportSourceFormat sourceFormat,
         Guid datasetVersionId,
         string sourceFileName,
         string sourceStorageKey)
     {
-        if (!Enum.IsDefined(sourceFormat))
-        {
-            throw new ArgumentOutOfRangeException(nameof(sourceFormat));
-        }
-
         if (datasetVersionId == Guid.Empty)
         {
             throw new ArgumentException(
@@ -80,7 +77,12 @@ public sealed class ImportJob
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        if (plan.ValidatedRowCount is null)
+        if (!Enum.IsDefined(sourceFormat))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sourceFormat));
+        }
+
+        if (plan.ValidatedRowCount is null || !ImportColumnSchema.HasSupportedTypes(plan.Columns))
         {
             throw new ArgumentException("The import plan must be validated.", nameof(plan));
         }
@@ -94,6 +96,11 @@ public sealed class ImportJob
         {
             Plan = plan
         };
+    }
+
+    internal void RequireValidatedArtifact()
+    {
+        RequiresValidatedArtifact = true;
     }
 
     public void MarkCompleted()

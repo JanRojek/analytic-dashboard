@@ -31,7 +31,9 @@ public sealed class QueryDatasetHandler
                         .Select(item =>
                             new QueryDatasetResult.Item(
                                 item.Label,
-                                item.Value
+                                item.Value,
+                                item.ExactValue,
+                                item.IsApproximate
                             )
                         )
                         .ToList()

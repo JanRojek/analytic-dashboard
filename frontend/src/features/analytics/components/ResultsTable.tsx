@@ -1,4 +1,5 @@
-﻿import type { QueryConfig, QueryItem } from "../../../data/types";
+import { displayValue } from "../../../data/exactNumbers";
+import type { QueryConfig, QueryItem } from "../../../data/types";
 import { formatName, queryCaption } from "../chartConfig";
 
 export function ResultsTable({
@@ -27,9 +28,11 @@ export function ResultsTable({
             <tr key={index}>
               <td>{item.label ?? <span className="muted">(empty)</span>}</td>
               <td>
-                {item.value.toLocaleString("en", {
-                  maximumFractionDigits: 2,
-                })}
+                {displayValue(item, (value) =>
+                  value.toLocaleString("en", {
+                    maximumFractionDigits: 2,
+                  }),
+                )}
               </td>
             </tr>
           ))}

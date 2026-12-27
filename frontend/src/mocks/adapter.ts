@@ -3,7 +3,6 @@ import { normalizeDatasetName } from "../data/datasetName.ts";
 import type {
   DashboardDataset,
   DataAdapter,
-  Dataset,
   DatasetListItem,
   LastUpdatedRange,
   Widget,
@@ -12,7 +11,7 @@ import {
   normalizeDatasetListParams,
   normalizeDashboardListParams,
 } from "../data/pagination.ts";
-import { parseCsv } from "./csv.ts";
+import { createDemoImportSessions } from "./importSessions.ts";
 import { profileRows, queryRows } from "./analytics.ts";
 import {
   mutateDemoState,
@@ -258,36 +257,7 @@ export const demoAdapter: DataAdapter = {
       totalPages,
     };
   },
-  async importCsv(file) {
-    if (!/\.csv$/i.test(file.name))
-      throw new Error("Choose a .csv file to import.");
-    if (file.size > 10 * 1024 * 1024)
-      throw new Error("The local demo supports files up to 10 MB.");
-    const { columns, rows } = parseCsv(await file.text());
-    return mutateDemoState((state) => {
-      const dataset: Dataset = {
-        id: id(),
-        name: normalizedName(file.name.replace(/\.csv$/i, ""), 200),
-        createdAtUtc: now(),
-        currentVersion: {
-          id: id(),
-          versionNumber: 1,
-          originalFileName: file.name,
-          rowCount: rows.length,
-          columnCount: columns.length,
-        },
-      };
-      state.datasets.unshift({
-        dataset,
-        sourceFormat: "CSV",
-        columns,
-        rows,
-        lastUpdatedAtUtc: dataset.createdAtUtc,
-        sourceFileSizeBytes: file.size,
-      });
-      return { datasetId: dataset.id };
-    });
-  },
+  importSessions: createDemoImportSessions(),
   async deleteDataset(d) {
     mutateDemoState((state) => {
       requireDataset(state, d);

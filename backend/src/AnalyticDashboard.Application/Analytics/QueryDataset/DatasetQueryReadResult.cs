@@ -12,6 +12,8 @@ public abstract record DatasetQueryReadResult
 
     public sealed record Row(
         string? Label,
-        double Value
+        double Value,
+        string? ExactValue = null,
+        bool IsApproximate = false
     );
 }

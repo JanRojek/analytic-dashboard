@@ -291,7 +291,8 @@ internal static class CsvRepairProcessor
             return issue with
             {
                 OriginalRawRecordStartOffset = MapToOriginalOffset(issue.RawRecordStartOffset),
-                OriginalErrorOffset = MapToOriginalOffset(issue.ErrorOffset)
+                OriginalErrorOffset = MapToOriginalOffset(issue.ErrorOffset),
+                IsPreparedRecord = plan.FragmentCorrections.Count > 0
             };
         }
 

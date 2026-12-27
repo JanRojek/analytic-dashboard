@@ -9,6 +9,9 @@ public abstract record GetImportSessionRawPreviewResult
 
     public sealed record Conflict : GetImportSessionRawPreviewResult;
 
-    public sealed record Failed(CsvPreviewFailure Failure, string Message)
+    public sealed record Failed(
+        CsvPreviewFailure Failure,
+        string Message,
+        IReadOnlyList<CsvPreviewAlternative>? Alternatives = null)
         : GetImportSessionRawPreviewResult;
 }

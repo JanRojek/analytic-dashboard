@@ -12,5 +12,6 @@ public sealed record CsvStructuralIssueResponse(
     long? RawRecordStartOffset = null,
     long? ErrorOffset = null,
     long? OriginalRawRecordStartOffset = null,
-    long? OriginalErrorOffset = null
+    long? OriginalErrorOffset = null,
+    bool IsPreparedRecord = false
 );

@@ -22,6 +22,12 @@ public abstract record ImportSessionValidationResult
 
     public sealed record InvalidFragmentCorrections : ImportSessionValidationResult;
 
+    public sealed record ValueFailure(
+        long Revision,
+        DelimitedValueDiagnostics Diagnostics,
+        CsvStructuralDiagnostics? Structure
+    ) : ImportSessionValidationResult;
+
     public sealed record StructuralFailure(
         long Revision,
         CsvStructuralDiagnostics Diagnostics

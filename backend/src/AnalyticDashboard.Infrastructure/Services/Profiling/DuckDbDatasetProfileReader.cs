@@ -29,17 +29,15 @@ public sealed class DuckDbDatasetProfileReader
             storageKey,
             async (connection, parquetPath, ct) =>
             {
-                var columns = await ReadColumnProfilesAsync(
-                    connection,
-                    parquetPath,
-                    ct
-                );
+                var schema = await DuckDbSchema.ReadAsync(connection, parquetPath, ct);
+                var columns = await ReadColumnProfilesAsync(connection, parquetPath, schema, ct);
 
                 var preview = await DuckDbRowReader.ReadAsync(
                     connection,
                     parquetPath,
                     offset: 0,
                     limit: 10,
+                    schema,
                     ct
                 );
 
@@ -60,13 +58,9 @@ public sealed class DuckDbDatasetProfileReader
     private static async Task<IReadOnlyList<ColumnProfile>> ReadColumnProfilesAsync(
         DuckDBConnection connection,
         string parquetPath,
+        IReadOnlyList<DuckDbColumn> schema,
         CancellationToken cancellationToken)
     {
-        var schema = await ReadSchemaAsync(
-            connection,
-            parquetPath,
-            cancellationToken
-        );
 
         var profiles = new List<ColumnProfile>(
             schema.Count
@@ -87,71 +81,32 @@ public sealed class DuckDbDatasetProfileReader
         return profiles;
     }
 
-    private static async Task<IReadOnlyList<SchemaColumn>> ReadSchemaAsync(
-        DuckDBConnection connection,
-        string parquetPath,
-        CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            DESCRIBE
-            SELECT *
-            FROM read_parquet($parquetPath);
-            """;
-
-        command.Parameters.Add(
-            new DuckDBParameter(
-                "parquetPath",
-                parquetPath
-            )
-        );
-
-        await using var reader =
-            await command.ExecuteReaderAsync(
-                cancellationToken
-            );
-
-        var columns = new List<SchemaColumn>();
-
-        while (await reader.ReadAsync(
-                   cancellationToken))
-        {
-            columns.Add(
-                new SchemaColumn(
-                    reader.GetString(0),
-                    reader.GetString(1)
-                )
-            );
-        }
-
-        return columns;
-    }
-
     private static async Task<ColumnProfile>
         ReadColumnProfileAsync(
             DuckDBConnection connection,
             string parquetPath,
-            SchemaColumn column,
+            DuckDbColumn column,
             CancellationToken cancellationToken)
     {
-        var quotedColumn = QuoteIdentifier(
-            column.Name
-        );
+        var quotedColumn = column.QuotedName;
 
-        if (IsNumericType(column.DuckDbType))
+        if (column.IsNumeric() || column.IsTemporal)
         {
             await using var command =
                 connection.CreateCommand();
 
+            var averageExpression = column.IsTemporal ? "NULL" : column.IsExact
+                ? $"CAST({column.SumExpression} AS VARCHAR)"
+                : $"AVG({quotedColumn})";
             command.CommandText = $"""
                 SELECT
                     COUNT(*) FILTER (
                         WHERE {quotedColumn} IS NULL
                     ),
-                    MIN({quotedColumn}),
-                    MAX({quotedColumn}),
-                    AVG({quotedColumn})
+                    {column.AsText($"MIN({quotedColumn})")},
+                    {column.AsText($"MAX({quotedColumn})")},
+                    {averageExpression},
+                    COUNT({quotedColumn})
                 FROM read_parquet($parquetPath);
                 """;
 
@@ -171,24 +126,36 @@ public sealed class DuckDbDatasetProfileReader
                 cancellationToken
             );
 
+            double? average = null;
+            string? exactAverage = null;
+            var approximate = false;
+            if (!reader.IsDBNull(3))
+            {
+                if (column.IsExact)
+                {
+                    var sum = ExactSum.Read(reader.GetString(3), reader.GetInt64(4));
+                    (average, exactAverage, approximate) = sum.Average(column.Scale);
+                }
+                else
+                {
+                    average = reader.GetDouble(3);
+                }
+            }
+
+            var nonFinite = average is { } value && !double.IsFinite(value);
             return new ColumnProfile(
                 column.Name,
-                "number",
+                column.IsTemporal ? "date" : "number",
                 Convert.ToInt32(
                     reader.GetValue(0),
                     CultureInfo.InvariantCulture
                 ),
-                ToInvariantString(reader.GetValue(1)),
-                ToInvariantString(reader.GetValue(2)),
-                reader.IsDBNull(3)
-                    ? null
-                    : Math.Round(
-                        Convert.ToDouble(
-                            reader.GetValue(3),
-                            CultureInfo.InvariantCulture
-                        ),
-                        2
-                    )
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                nonFinite ? null : average,
+                approximate,
+                exactAverage,
+                nonFinite ? "NonFiniteAggregate" : null
             );
         }
 
@@ -198,18 +165,6 @@ public sealed class DuckDbDatasetProfileReader
             quotedColumn,
             cancellationToken
         );
-
-        if (IsDateType(column.DuckDbType))
-        {
-            return new ColumnProfile(
-                column.Name,
-                "date",
-                nullCount,
-                null,
-                null,
-                null
-            );
-        }
 
         return new ColumnProfile(
             column.Name,
@@ -252,61 +207,4 @@ public sealed class DuckDbDatasetProfileReader
             CultureInfo.InvariantCulture
         );
     }
-
-    private static string QuoteIdentifier(
-        string identifier)
-    {
-        return $"\"{identifier.Replace("\"", "\"\"")}\"";
-    }
-
-    private static bool IsNumericType(
-        string duckDbType)
-    {
-        var type = duckDbType.ToUpperInvariant();
-
-        return type.StartsWith("DECIMAL")
-               || type is
-                   "TINYINT"
-                   or "SMALLINT"
-                   or "INTEGER"
-                   or "BIGINT"
-                   or "HUGEINT"
-                   or "UTINYINT"
-                   or "USMALLINT"
-                   or "UINTEGER"
-                   or "UBIGINT"
-                   or "UHUGEINT"
-                   or "FLOAT"
-                   or "DOUBLE";
-    }
-
-    private static bool IsDateType(
-        string duckDbType)
-    {
-        var type = duckDbType.ToUpperInvariant();
-
-        return type == "DATE"
-               || type.StartsWith("TIMESTAMP");
-    }
-
-    private static string? ToInvariantString(
-        object value)
-    {
-        if (value is DBNull)
-        {
-            return null;
-        }
-
-        return value is IFormattable formattable
-            ? formattable.ToString(
-                null,
-                CultureInfo.InvariantCulture
-            )
-            : value.ToString();
-    }
-
-    private sealed record SchemaColumn(
-        string Name,
-        string DuckDbType
-    );
 }

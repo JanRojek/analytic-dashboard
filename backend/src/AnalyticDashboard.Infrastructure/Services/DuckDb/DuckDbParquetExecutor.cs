@@ -24,7 +24,7 @@ public sealed class DuckDbParquetExecutor
                 await using var connection = new DuckDBConnection("DataSource=:memory:");
                 await connection.OpenAsync(ct);
 
-                return await operation(connection, parquetPath, ct);
+                return await operation(connection, DuckDbPath.ForFile(parquetPath), ct);
             },
             cancellationToken
         );

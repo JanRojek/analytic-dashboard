@@ -1,4 +1,4 @@
-﻿.chart-cartesian svg {
+.chart-cartesian svg {
   display: block;
   width: 100%;
   height: auto;
@@ -46,6 +46,17 @@
   line-height: 1.2;
   letter-spacing: -0.065em;
   color: #294737;
+}
+
+.chart-kpi > strong.long-value,
+.chart-group-kpis dl dd.long-value {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-kpi > span {
@@ -207,6 +218,7 @@
 .results-table td:last-child {
   text-align: right;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .chart-group-kpis {
@@ -236,11 +248,16 @@
 }
 
 .chart-group-kpis dt {
+  flex-shrink: 0;
+  max-width: 35%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: #61735e;
   font-size: 12px;
 }
 
 .chart-group-kpis dd {
+  min-width: 0;
   margin: 0;
   font-size: 25px;
   line-height: 1.2;

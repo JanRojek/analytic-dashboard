@@ -12,10 +12,28 @@ public static class DuckDbRowReader
         int limit,
         CancellationToken cancellationToken)
     {
-        await using var command = connection.CreateCommand();
+        parquetPath = DuckDbPath.ForFile(parquetPath);
+        var columns = await DuckDbSchema.ReadAsync(connection, parquetPath, cancellationToken);
+        return await ReadAsync(connection, parquetPath, offset, limit, columns, cancellationToken);
+    }
 
-        command.CommandText = """
-            SELECT *
+    internal static async Task<IReadOnlyList<IReadOnlyDictionary<string, string?>>> ReadAsync(
+        DuckDBConnection connection,
+        string parquetPath,
+        int offset,
+        int limit,
+        IReadOnlyList<DuckDbColumn> columns,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        var projection = columns.Any(column => column.IsDecimal || column.IsTemporal)
+            ? string.Join(", ", columns.Select(column => column.IsDecimal || column.IsTemporal
+                ? $"{column.AsText(column.QuotedName)} AS {column.QuotedName}"
+                : column.QuotedName))
+            : "*";
+
+        command.CommandText = $"""
+            SELECT {projection}
             FROM read_parquet($parquetPath)
             LIMIT $limit
             OFFSET $offset;

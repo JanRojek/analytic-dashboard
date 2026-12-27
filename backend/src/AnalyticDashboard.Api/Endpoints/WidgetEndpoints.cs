@@ -124,7 +124,9 @@ public static class WidgetEndpoints
                         success.Title,
                         success.Items.Select(item => new WidgetDataItemResponse(
                             item.Label,
-                            item.Value
+                            item.Value,
+                            item.ExactValue,
+                            item.IsApproximate
                         )).ToList()
                     )),
 

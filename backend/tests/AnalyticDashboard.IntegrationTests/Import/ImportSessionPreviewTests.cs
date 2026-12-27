@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AnalyticDashboard.IntegrationTests.Import;
 
+[Collection<ImportPreviewAndValidationCollection>]
 public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -29,6 +30,40 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
     public ImportSessionPreviewTests(ApiFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    [Theory]
+    [InlineData(512, HttpStatusCode.OK)]
+    [InlineData(513, HttpStatusCode.UnprocessableEntity)]
+    public async Task Preview_ShouldEnforceColumnLimit(int width, HttpStatusCode expected)
+    {
+        var owner = Guid.NewGuid();
+        var header = string.Join(',', Enumerable.Range(1, width).Select(i => $"Column{i}"));
+        var values = string.Join(',', Enumerable.Repeat("1", width));
+
+        try
+        {
+            var session = await UploadAsync(owner, Encoding.UTF8.GetBytes($"{header}\n{values}\n"));
+            using var response = await PreviewAsync(owner, PreviewUrl(session),
+                new ImportSessionPreviewRequest(session.Revision,
+                    new CsvPreviewConfigurationRequest(',', CsvFileEncoding.Utf8, true, '"', '"', false)));
+            Assert.Equal(expected, response.StatusCode);
+            if (expected == HttpStatusCode.OK)
+            {
+                var preview = await response.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(
+                    JsonOptions, CancellationToken);
+                Assert.Equal(width, preview!.Columns.Count);
+            }
+            else
+            {
+                var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+                Assert.Equal("TooManyColumns", problem.GetProperty("code").GetString());
+            }
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
+        }
     }
 
     [Fact]
@@ -802,7 +837,16 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
                 ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, null));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
 
-            var settings = new CsvPreviewConfigurationRequest(';', CsvFileEncoding.Utf8, true, '"', '\\', false);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("AmbiguousDialect", problem.GetProperty("code").GetString());
+            var alternatives = problem.GetProperty("alternatives");
+            Assert.Equal(@"one\\two", alternatives[0].GetProperty("rows")[0][1].GetString());
+            Assert.Equal(@"one\two", alternatives[1].GetProperty("rows")[0][1].GetString());
+
+            var settings = alternatives[1].GetProperty("configuration")
+                .Deserialize<CsvPreviewConfigurationRequest>(JsonOptions);
+            Assert.NotNull(settings);
+            Assert.True(settings.HasHeader);
             using var manual = await PreviewAsync(
                 ownerId, PreviewUrl(session), new ImportSessionPreviewRequest(session.Revision, settings));
             Assert.Equal(HttpStatusCode.OK, manual.StatusCode);
@@ -1031,6 +1075,85 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
         finally
         {
             await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Preview_ShouldOfferDifferentDecodingsWithoutPersistingAGuess(bool late)
+    {
+        var owner = Guid.NewGuid();
+        var prefix = "id,name\n" + (late ? string.Concat(Enumerable.Repeat("1,abc\n", 11000)) : "");
+        var bytes = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetBytes(
+            prefix + "2,España\n3,Jalapeño\n");
+        try
+        {
+            var session = await UploadAsync(owner, bytes);
+            using var ambiguous = await PreviewAsync(owner, PreviewUrl(session), new(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, ambiguous.StatusCode);
+            var problem = await ambiguous.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("AmbiguousEncoding", problem.GetProperty("code").GetString());
+            var choices = problem.GetProperty("alternatives");
+            Assert.Equal("Windows1250", choices[0].GetProperty("encoding").GetString());
+            Assert.Contains("Espańa", choices[0].GetProperty("text").GetString());
+            Assert.Equal("Windows1252", choices[1].GetProperty("encoding").GetString());
+            Assert.Contains("Jalapeño", choices[1].GetProperty("text").GetString());
+
+            using var invalid = await PreviewAsync(owner, PreviewUrl(session),
+                new(session.Revision, null, Encoding: CsvFileEncoding.Utf8));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+            var error = await invalid.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Contains($"byte {prefix.Length + 7}", error.GetProperty("detail").GetString());
+
+            using var selected = await PreviewAsync(owner, PreviewUrl(session),
+                new(session.Revision, null, Encoding: CsvFileEncoding.Windows1252));
+            selected.EnsureSuccessStatusCode();
+            var preview = await selected.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.False(preview.EncodingWasInferred);
+            Assert.Equal(CsvFileEncoding.Windows1252, preview.Configuration.Encoding);
+            Assert.Equal(',', preview.Configuration.Delimiter);
+            Assert.Equal(session.Revision + 1, preview.Revision);
+            if (!late)
+            {
+                Assert.Equal("España", preview.Rows[0][1]);
+                Assert.Equal("Jalapeño", preview.Rows[1][1]);
+            }
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
+        }
+    }
+
+    [Fact]
+    public async Task Preview_ShouldShowBothInterpretationsOfAmbiguousNumbers()
+    {
+        var owner = Guid.NewGuid();
+        try
+        {
+            var session = await UploadAsync(owner, "1,2\n3,4\n5,6\n"u8.ToArray());
+            using var response = await PreviewAsync(owner, PreviewUrl(session), new(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("AmbiguousDialect", problem.GetProperty("code").GetString());
+            var alternatives = problem.GetProperty("alternatives");
+            Assert.Equal(2, alternatives.GetArrayLength());
+            Assert.Equal("2", alternatives[0].GetProperty("rows")[0][1].GetString());
+            Assert.Equal("1,2", alternatives[1].GetProperty("rows")[0][0].GetString());
+            Assert.False(alternatives[1].GetProperty("configuration").GetProperty("hasHeader").GetBoolean());
+            var configuration = alternatives[1].GetProperty("configuration")
+                .Deserialize<CsvPreviewConfigurationRequest>(JsonOptions);
+            using var selected = await PreviewAsync(owner, PreviewUrl(session), new(session.Revision, configuration));
+            selected.EnsureSuccessStatusCode();
+            var preview = await selected.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal("5,6", preview.Rows[2][0]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
         }
     }
 

@@ -4,19 +4,11 @@ namespace AnalyticDashboard.Domain.ValueObjects;
 
 public sealed class DelimitedTextImportPlan : IImportPlan
 {
-    private static readonly HashSet<string> SupportedTypes = new(StringComparer.Ordinal)
-    {
-        "VARCHAR", "BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "BIGINT",
-        "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
-        "FLOAT", "DOUBLE", "DATE", "TIME", "TIMESTAMP", "TIMESTAMP_S",
-        "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP WITH TIME ZONE", "TIMESTAMPTZ"
-    };
-
     public DelimitedTextImportConfiguration Configuration { get; }
 
     IImportConfiguration IImportPlan.Configuration => Configuration;
 
-    public IReadOnlyList<CsvImportColumn> Columns { get; }
+    public IReadOnlyList<ImportColumnDefinition> Columns { get; }
 
     public int? ValidatedRowCount { get; }
 
@@ -41,16 +33,10 @@ public sealed class DelimitedTextImportPlan : IImportPlan
 
     public const int MaxTotalReplacementChars = 4 * 1024 * 1024;
 
-    public bool HasSameColumnNamesAs(IImportPlan other)
-    {
-        return other is DelimitedTextImportPlan plan && Columns.Select(column => column.Name)
-            .SequenceEqual(plan.Columns.Select(column => column.Name));
-    }
-
     [JsonConstructor]
     public DelimitedTextImportPlan(
         DelimitedTextImportConfiguration configuration,
-        IReadOnlyList<CsvImportColumn> columns,
+        IReadOnlyList<ImportColumnDefinition> columns,
         int? validatedRowCount = null,
         CsvRepairOptions? repairOptions = null,
         CsvRepairSummary? repairSummary = null,
@@ -59,22 +45,18 @@ public sealed class DelimitedTextImportPlan : IImportPlan
         IReadOnlyList<CsvFragmentCorrection>? fragmentCorrections = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentNullException.ThrowIfNull(columns);
 
-        if (columns.Count is < 1 or > 512
-            || (configuration.Delimiter is null && columns.Count != 1)
-            || ContainsNull(columns)
-            || columns.Any(column => string.IsNullOrWhiteSpace(column.Name)
-                || column.Name.Contains('\0')
-                || !IsSupportedType(column.Type))
-            || columns.Select(column => column.Name)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Count() != columns.Count)
+        ImportColumnSchema.ValidateStored(columns);
+
+        if (configuration.Delimiter is null && columns.Count != 1)
         {
-            throw new ArgumentException("Invalid CSV column schema.", nameof(columns));
+            throw new ArgumentException(
+                "Single-column mode requires exactly one column.",
+                nameof(columns)
+            );
         }
 
-        if (configuration.ImportAllColumnsAsText
-            && columns.Any(column => column.Type != "VARCHAR"))
+        if (configuration.ImportAllColumnsAsText && columns.Any(column => column.Type != "VARCHAR"))
         {
             throw new ArgumentException("Text mode requires VARCHAR columns.", nameof(columns));
         }
@@ -199,33 +181,15 @@ public sealed class DelimitedTextImportPlan : IImportPlan
         );
     }
 
-    public static bool IsSupportedType(string? type)
+    public bool HasSameColumnNamesAs(IImportPlan other)
     {
-        return type is not null && SupportedTypes.Contains(type);
+        return other is DelimitedTextImportPlan plan && Columns.Select(column => column.Name)
+            .SequenceEqual(plan.Columns.Select(column => column.Name));
     }
 
-    public DelimitedTextImportPlan WithTypes(IReadOnlyList<string>? types)
+    public DelimitedTextImportPlan WithTypes(IReadOnlyList<string>? types, IReadOnlyList<string?>? dateFormats = null)
     {
-        if (types is null)
-        {
-            return new DelimitedTextImportPlan(
-                Configuration,
-                Columns,
-                repairOptions: RepairOptions,
-                manualCorrections: ManualCorrections,
-                fragmentCorrections: FragmentCorrections
-            );
-        }
-
-        if (types.Count != Columns.Count)
-        {
-            throw new ArgumentException("A type is required for every column.", nameof(types));
-        }
-
-        var columns = Columns.Select((column, index) => new CsvImportColumn(
-            column.Name,
-            types[index]
-        )).ToArray();
+        var columns = ImportColumnSchema.ApplyTypes(Columns, types, dateFormats);
 
         return new DelimitedTextImportPlan(
             Configuration,

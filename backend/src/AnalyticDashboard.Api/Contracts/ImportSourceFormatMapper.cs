@@ -13,6 +13,7 @@ public static class ImportSourceFormatMapper
         {
             ImportSourceFormat.Csv => "CSV",
             ImportSourceFormat.Tsv => "TSV",
+            ImportSourceFormat.Xlsx => "XLSX",
             _ => throw new ArgumentOutOfRangeException(nameof(sourceFormat))
         };
     }

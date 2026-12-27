@@ -130,6 +130,70 @@ public sealed class ImportJsonSerializerTests
         );
     }
 
+    [Fact]
+    public void Serializer_ShouldRoundTripXlsxPlan()
+    {
+        var configuration = new XlsxImportConfiguration(
+            "Sales",
+            new XlsxCellRange(4, 6, 2, 3),
+            true
+        );
+
+        var plan = new XlsxImportPlan(
+            configuration,
+            [new("Id", "BIGINT"),
+                new("Name", "VARCHAR")],
+            2,
+            new string('A', 64)
+        );
+
+        var restored = Assert.IsType<XlsxImportPlan>(
+            ImportJsonSerializer.DeserializePlan(
+                ImportJsonSerializer.SerializePlan(plan)
+            )
+        );
+
+        Assert.Equal(plan.Configuration, restored.Configuration);
+        Assert.Equal(plan.Columns.ToArray(), restored.Columns.ToArray());
+        Assert.Equal(plan.ValidatedRowCount, restored.ValidatedRowCount);
+        Assert.Equal(plan.ValidatedSourceSha256, restored.ValidatedSourceSha256);
+
+        Assert.Equal(
+            configuration,
+            Assert.IsType<XlsxImportConfiguration>(
+                ImportJsonSerializer.DeserializeConfiguration(
+                    ImportJsonSerializer.SerializeConfiguration(configuration)
+                )
+            )
+        );
+    }
+
+    [Fact]
+    public void Serializer_ShouldPreserveXlsxCorrectionsAndAcceptPlansWithoutThem()
+    {
+        var plan = new XlsxImportPlan(
+            new XlsxImportConfiguration("Sales", new XlsxCellRange(4, 6, 2, 3), true),
+            [new("Id", "BIGINT"), new("Name", "VARCHAR")]
+        );
+
+        // Older plans did not contain a manual correction list.
+        var oldJson = ImportJsonSerializer.SerializePlan(plan);
+        var node = System.Text.Json.Nodes.JsonNode.Parse(oldJson)!.AsObject();
+        Assert.True(node.Remove(nameof(XlsxImportPlan.ManualCorrections)));
+        var oldPlan = Assert.IsType<XlsxImportPlan>(ImportJsonSerializer.DeserializePlan(node.ToJsonString()));
+        Assert.Empty(oldPlan.ManualCorrections);
+
+        var validated = plan.WithManualCorrections([new(5, 2, null), new(6, 3, "")])
+            .WithValidation(2, new string('A', 64));
+        var restored = Assert.IsType<XlsxImportPlan>(
+            ImportJsonSerializer.DeserializePlan(ImportJsonSerializer.SerializePlan(validated)));
+
+        Assert.Equal(validated.ManualCorrections.ToArray(), restored.ManualCorrections.ToArray());
+        Assert.Null(restored.ManualCorrections[0].Replacement);
+        Assert.Equal("", restored.ManualCorrections[1].Replacement);
+        Assert.Equal(validated.ValidatedSourceSha256, restored.ValidatedSourceSha256);
+    }
+
     private static DelimitedTextImportConfiguration CreateConfiguration()
     {
         return new DelimitedTextImportConfiguration(

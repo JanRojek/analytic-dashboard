@@ -59,7 +59,9 @@ public sealed class GetWidgetDataHandler
                         .Select(item =>
                             new GetWidgetDataResult.Item(
                                 item.Label,
-                                item.Value
+                                item.Value,
+                                item.ExactValue,
+                                item.IsApproximate
                             )
                         )
                         .ToList()

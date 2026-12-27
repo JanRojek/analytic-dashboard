@@ -32,6 +32,10 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
                 "CK_import_sessions_ConfirmedJob",
                 "(\"Status\" = 'Confirmed') = (\"ConfirmedImportJobId\" IS NOT NULL)"
             );
+            table.HasCheckConstraint(
+                "CK_import_sessions_RequiresValidatedArtifact",
+                "NOT \"RequiresValidatedArtifact\" OR (\"Status\" = 'Ready' AND \"SourceFormat\" IN ('Csv', 'Tsv') AND \"Plan\" IS NOT NULL)"
+            );
         });
 
         builder.HasKey(session => session.Id);
@@ -67,6 +71,8 @@ public sealed class ImportSessionConfiguration : IEntityTypeConfiguration<Import
 
         builder.Property(session => session.Revision)
             .IsConcurrencyToken();
+
+        builder.Property(session => session.RequiresValidatedArtifact).HasDefaultValue(false);
 
         builder.Property(session => session.Configuration)
             .HasConversion(

@@ -39,11 +39,6 @@ public sealed partial class CsvImportPerformanceTests
         {
             throw new ArgumentException("Use standard or capacity for APERTURE_CSV_IMPORT_PROFILE.");
         }
-        var pipeline = Environment.GetEnvironmentVariable("APERTURE_CSV_IMPORT_PIPELINE") ?? "direct";
-        if (pipeline is not ("direct" or "ctas"))
-        {
-            throw new ArgumentException("Use direct or ctas for APERTURE_CSV_IMPORT_PIPELINE.");
-        }
         deadline.CancelAfter(TimeSpan.FromMinutes(profile == "capacity" ? 10 : 5));
         var storage = new LocalFileStorage();
         var rootKey = $"tests/import-performance/{Guid.NewGuid():N}";
@@ -77,7 +72,8 @@ public sealed partial class CsvImportPerformanceTests
                 Options.Create(options),
                 TimeProvider.System
             );
-            await warmupImporter.ImportAsync(warmupKey, rootKey + "/warmup", token);
+            await warmupImporter.ImportAsync(warmupKey, rootKey + "/warmup",
+                CsvTestData.Plan(1, new("Category", "VARCHAR"), new("Value", "BIGINT")), token);
             await storage.DeleteAsync(warmupKey, token);
             await storage.DeleteDirectoryAsync(rootKey + "/warmup", token);
 
@@ -134,8 +130,7 @@ public sealed partial class CsvImportPerformanceTests
                             expectedRows,
                             shape.Columns,
                             concurrency,
-                            shape.AllowBudgetFailure || pipeline == "ctas",
-                            pipeline == "ctas",
+                            shape.AllowBudgetFailure,
                             options,
                             token
                         );
@@ -158,7 +153,7 @@ public sealed partial class CsvImportPerformanceTests
             {
                 Runtime = Environment.Version.ToString(),
                 Profile = profile,
-                Pipeline = pipeline,
+                Pipeline = "validated",
                 NativeDuckDbVersion = nativeVersion,
                 LogicalProcessors = Environment.ProcessorCount,
                 Options = options,
@@ -218,10 +213,15 @@ public sealed partial class CsvImportPerformanceTests
         int expectedColumns,
         int concurrency,
         bool allowBudgetFailure,
-        bool previousPipeline,
         ImportJobOptions options,
         CancellationToken cancellationToken)
     {
+        var plan = expectedColumns == 4
+            ? CsvTestData.Plan(expectedRows, new("Id", "BIGINT"), new("Category", "VARCHAR"),
+                new("Payload", "VARCHAR"), new("Value", "DOUBLE"))
+            : CsvTestData.Plan(expectedRows, new("Id", "BIGINT"), new("Category", "VARCHAR"),
+                new("Value", "DOUBLE"), new("OccurredAt", "TIMESTAMP"), new("Code", "VARCHAR"));
+
         var existingWorkspaces = Directory.GetDirectories(
             Path.GetTempPath(),
             "analytic-dashboard-import-*"
@@ -290,34 +290,18 @@ public sealed partial class CsvImportPerformanceTests
             {
                 try
                 {
-                    ImportArtifact result;
-                    if (previousPipeline)
-                    {
-                        var importer = new CtasCsvImporterReference(
-                            new LocalFileStorage(),
-                            NullLogger<CtasCsvImporterReference>.Instance,
-                            Options.Create(options)
-                        );
-                        result = await importer.ImportAsync(
-                            sourceKey,
-                            $"{runKey}/{index}",
-                            cancellationToken
-                        );
-                    }
-                    else
-                    {
-                        var importer = new DuckDbCsvImporter(
-                            new LocalFileStorage(),
-                            NullLogger<DuckDbCsvImporter>.Instance,
-                            Options.Create(options),
-                            TimeProvider.System
-                        );
-                        result = await importer.ImportAsync(
-                            sourceKey,
-                            $"{runKey}/{index}",
-                            cancellationToken
-                        );
-                    }
+                    var importer = new DuckDbCsvImporter(
+                        new LocalFileStorage(),
+                        NullLogger<DuckDbCsvImporter>.Instance,
+                        Options.Create(options),
+                        TimeProvider.System
+                    );
+                    var result = await importer.ImportAsync(
+                        sourceKey,
+                        $"{runKey}/{index}",
+                        plan,
+                        cancellationToken
+                    );
                     return (Result: (ImportArtifact?)result, Error: (DuckDBErrorType?)null);
                 }
                 catch (DuckDBException exception) when (

@@ -15,6 +15,8 @@ public sealed class StorageCleanupWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<StorageCleanupWorker> _logger;
     private IEnumerator<string>? _stagingFiles;
+    private IEnumerator<Guid>? _workspaces;
+    private Guid? _lastArtifactId;
 
     public StorageCleanupWorker(
         IServiceScopeFactory scopeFactory,
@@ -80,6 +82,8 @@ public sealed class StorageCleanupWorker : BackgroundService
                 {
                     _stagingFiles?.Dispose();
                     _stagingFiles = null;
+                    _workspaces?.Dispose();
+                    _workspaces = null;
                     _logger.LogError(exception, "Staging cleanup batch failed.");
                 }
             }
@@ -93,6 +97,8 @@ public sealed class StorageCleanupWorker : BackgroundService
         {
             _stagingFiles?.Dispose();
             _stagingFiles = null;
+            _workspaces?.Dispose();
+            _workspaces = null;
         }
     }
 
@@ -100,6 +106,7 @@ public sealed class StorageCleanupWorker : BackgroundService
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var storage = scope.ServiceProvider.GetRequiredService<LocalFileStorage>();
+        await ProcessWorkspacesAsync(storage, cancellationToken);
         _stagingFiles ??= storage.EnumerateStagedFiles().GetEnumerator();
 
         for (var i = 0; i < BatchSize; i++)
@@ -119,6 +126,30 @@ public sealed class StorageCleanupWorker : BackgroundService
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 _logger.LogWarning(exception, "Could not remove a staged file during cleanup.");
+            }
+        }
+    }
+
+    private async Task ProcessWorkspacesAsync(LocalFileStorage storage, CancellationToken cancellationToken)
+    {
+        _workspaces ??= storage.EnumerateWorkspaces().GetEnumerator();
+        for (var i = 0; i < BatchSize; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_workspaces.MoveNext())
+            {
+                _workspaces.Dispose();
+                _workspaces = null;
+                break;
+            }
+
+            try
+            {
+                await storage.TryDeleteOrphanedWorkspaceAsync(_workspaces.Current, cancellationToken);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(exception, "Could not remove import workspace {WorkspaceId}.", _workspaces.Current);
             }
         }
     }
@@ -149,7 +180,7 @@ public sealed class StorageCleanupWorker : BackgroundService
 
         for (var i = 0; i < BatchSize; i++)
         {
-            var processed = await processor.ProcessNextAsync(
+            var processed = await processor.ProcessStorageJobAsync(
                 cancellationToken
             );
 
@@ -158,5 +189,8 @@ public sealed class StorageCleanupWorker : BackgroundService
                 break;
             }
         }
+
+        var batch = await processor.ProcessArtifactBatchAsync(_lastArtifactId, BatchSize, cancellationToken);
+        _lastArtifactId = batch.Cursor;
     }
 }

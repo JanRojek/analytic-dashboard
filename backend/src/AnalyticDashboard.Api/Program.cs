@@ -32,7 +32,6 @@ using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
 using AnalyticDashboard.Application.Datasets.GetDatasets;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
-using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Widgets.GetWidgetData;
 using AnalyticDashboard.Application.Widgets.GetWidgets;
@@ -49,6 +48,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<StorageLeaseExceptionHandler>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -160,9 +160,11 @@ builder.Services.AddScoped<GetDatasetByIdHandler>();
 builder.Services.AddScoped<GetDatasetUsageHandler>();
 builder.Services.AddScoped<RenameDatasetHandler>();
 builder.Services.AddScoped<DeleteDatasetHandler>();
-builder.Services.AddScoped<ImportCsvDatasetHandler>();
 builder.Services.AddScoped<ImportSessionService>();
 builder.Services.AddScoped<ImportSessionPreviewHandler>();
+builder.Services.AddScoped<XlsxImportSessionDiscoveryHandler>();
+builder.Services.AddScoped<XlsxImportSessionPreviewHandler>();
+builder.Services.AddScoped<XlsxImportSessionValidationHandler>();
 builder.Services.AddScoped<GetImportSessionRawPreviewHandler>();
 builder.Services.AddScoped<ImportSessionValidationHandler>();
 builder.Services.AddScoped<GetDatasetProfileHandler>();

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { compareNumbers, displayValue, sumValues } from "../data/exactNumbers";
 import type { Aggregation, QueryItem, WidgetType } from "../data/types";
 
 const palette = [
@@ -17,6 +18,10 @@ const number = (value: number) =>
   }).format(value);
 const fullNumber = (value: number) =>
   new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(value);
+const compare = (a: QueryItem, b: QueryItem) =>
+  a.exactValue != null && b.exactValue != null
+    ? compareNumbers(a.exactValue, b.exactValue)
+    : a.value - b.value;
 const label = (item: QueryItem) => item.label ?? "(empty)";
 
 export function Chart({
@@ -87,7 +92,16 @@ export function Chart({
             {groups.map((item, index) => (
               <div key={index}>
                 <dt>{label(item)}</dt>
-                <dd title={fullNumber(item.value)}>{number(item.value)}</dd>
+                <dd
+                  className={
+                    item.exactValue && item.exactValue.length > 10
+                      ? "long-value"
+                      : undefined
+                  }
+                  title={displayValue(item, fullNumber)}
+                >
+                  {displayValue(item, number)}
+                </dd>
               </div>
             ))}
           </dl>
@@ -99,19 +113,18 @@ export function Chart({
         </div>
       );
     }
-    const sum = valid.reduce((total, item) => total + item.value, 0);
     const highest = valid.reduce((best, item) =>
-      item.value > best.value ? item : best,
+      compare(item, best) > 0 ? item : best,
     );
     const lowest = valid.reduce((best, item) =>
-      item.value < best.value ? item : best,
+      compare(item, best) < 0 ? item : best,
     );
     const value =
       aggregation === "Min"
-        ? lowest.value
+        ? lowest
         : aggregation === "Max"
-          ? highest.value
-          : sum;
+          ? highest
+          : sumValues(valid);
     const detail =
       aggregation === "Min"
         ? `Lowest value · ${label(lowest)}`
@@ -121,9 +134,18 @@ export function Chart({
     return (
       <div
         className={`chart-kpi ${compact ? "compact" : ""}`}
-        aria-label={`${title}: ${fullNumber(value)}. ${detail}`}
+        aria-label={`${title}: ${displayValue(value, fullNumber)}. ${detail}`}
       >
-        <strong title={fullNumber(value)}>{number(value)}</strong>
+        <strong
+          className={
+            value.exactValue && value.exactValue.length > 10
+              ? "long-value"
+              : undefined
+          }
+          title={displayValue(value, fullNumber)}
+        >
+          {displayValue(value, number)}
+        </strong>
         <span>
           <i />
           {detail}
@@ -144,28 +166,31 @@ export function Chart({
       </div>
     );
   }
-  if (type === "PieChart") {
+  const additive = aggregation === "Sum" || aggregation === "Count";
+  if (type === "PieChart" && additive) {
     if (valid.some((item) => item.value < 0))
       return (
         <div className="chart-no-data">
           A donut cannot represent negative values. Choose a bar or line chart.
         </div>
       );
-    const total = valid.reduce((sum, item) => sum + item.value, 0);
+    const combined = sumValues(valid);
+    const total = combined.value;
     if (!total)
       return (
         <div className="chart-no-data">
           All values are zero. Choose a bar chart to compare groups.
         </div>
       );
-    const sorted = [...valid].sort((a, b) => b.value - a.value);
+    const totalLabel = displayValue(combined, number);
+    const sorted = [...valid].sort((a, b) => compare(b, a));
     const slices =
       sorted.length > 7
         ? [
             ...sorted.slice(0, 6),
             {
+              ...sumValues(sorted.slice(6)),
               label: "Other groups",
-              value: sorted.slice(6).reduce((sum, item) => sum + item.value, 0),
             },
           ]
         : sorted;
@@ -175,7 +200,9 @@ export function Chart({
           <title id={id}>
             {title}.{" "}
             {slices
-              .map((item) => `${label(item)}: ${fullNumber(item.value)}`)
+              .map(
+                (item) => `${label(item)}: ${displayValue(item, fullNumber)}`,
+              )
               .join("; ")}
           </title>
           <circle
@@ -208,14 +235,15 @@ export function Chart({
                 transform="rotate(-90 120 120)"
               >
                 <title>
-                  {label(item)}: {fullNumber(item.value)} (
+                  {label(item)}: {displayValue(item, fullNumber)} (
                   {((item.value / total) * 100).toFixed(1)}%)
                 </title>
               </circle>
             );
           })}
           <text x="120" y="116" textAnchor="middle" className="donut-total">
-            {number(total)}
+            <title>{displayValue(combined, fullNumber)}</title>
+            {totalLabel.length > 8 ? "≈ " + total.toExponential(2) : totalLabel}
           </text>
           <text x="120" y="138" textAnchor="middle" className="donut-caption">
             combined values
@@ -235,6 +263,8 @@ export function Chart({
       </div>
     );
   }
+  // A donut represents parts of a total. Compare non-additive measures
+  // directly instead of inventing a total or an unweighted Other group.
   const shown = valid.slice(0, 24);
   const width = Math.max(compact ? 120 : 260, plotSize?.width ?? 640);
   const height = compact
@@ -242,7 +272,7 @@ export function Chart({
     : fillHeight
       ? Math.max(100, plotSize?.height ?? 260)
       : Math.max(225, Math.min(290, width * 0.6));
-  const left = compact ? 6 : 46,
+  const left = compact ? 6 : 64,
     right = 14,
     top = 20,
     bottom = compact ? 5 : 40;
@@ -267,7 +297,7 @@ export function Chart({
         <title id={id}>
           {title}.{" "}
           {shown
-            .map((item) => `${label(item)}: ${fullNumber(item.value)}`)
+            .map((item) => `${label(item)}: ${displayValue(item, fullNumber)}`)
             .join("; ")}
         </title>
         {!compact &&
@@ -289,7 +319,10 @@ export function Chart({
                   textAnchor="end"
                   className="chart-tick"
                 >
-                  {number(value)}
+                  {Math.abs(value) >= 1e15 ||
+                  (value !== 0 && Math.abs(value) < 0.01)
+                    ? value.toExponential(1)
+                    : number(value)}
                 </text>
               </g>
             );
@@ -329,7 +362,7 @@ export function Chart({
                 strokeWidth="2"
               >
                 <title>
-                  {label(item)}: {fullNumber(item.value)}
+                  {label(item)}: {displayValue(item, fullNumber)}
                 </title>
               </circle>
             ))}
@@ -346,7 +379,7 @@ export function Chart({
               rx="3"
             >
               <title>
-                {label(item)}: {fullNumber(item.value)}
+                {label(item)}: {displayValue(item, fullNumber)}
               </title>
             </rect>
           ))
@@ -374,6 +407,11 @@ export function Chart({
               ),
           )}
       </svg>
+      {!compact && type === "PieChart" && !additive && (
+        <p className="chart-footnote">
+          {aggregation} by group. Donut charts require a sum or count.
+        </p>
+      )}
       {!compact && valid.length > 24 && (
         <p className="chart-footnote">
           Showing the first 24 of {valid.length} groups. Open the results table

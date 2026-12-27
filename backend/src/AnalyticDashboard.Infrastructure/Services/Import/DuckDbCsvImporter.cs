@@ -1,11 +1,14 @@
-using System.Globalization;
 using System.Text;
+using System.Security.Cryptography;
+
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Infrastructure.Storage;
 
+using AnalyticDashboard.Infrastructure.Services.DuckDb;
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
 using Microsoft.Extensions.Logging;
@@ -13,10 +16,8 @@ using Microsoft.Extensions.Options;
 
 namespace AnalyticDashboard.Infrastructure.Services.Import;
 
-public sealed class DuckDbCsvImporter : IImportExecutor
+public sealed class DuckDbCsvImporter : IImportExecutor, IValidatedArtifactExecutor
 {
-    private static readonly TimeSpan QualityAssessmentTimeout = TimeSpan.FromSeconds(30);
-
     private readonly IFileStorage _fileStorage;
     private readonly ILogger<DuckDbCsvImporter> _logger;
     private readonly ImportJobOptions _options;
@@ -42,10 +43,10 @@ public sealed class DuckDbCsvImporter : IImportExecutor
     async Task<ImportArtifact> IImportExecutor.ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
-        IImportPlan? plan,
+        IImportPlan plan,
         CancellationToken cancellationToken)
     {
-        if (plan is not null && plan is not DelimitedTextImportPlan)
+        if (plan is not DelimitedTextImportPlan csvPlan)
         {
             throw new ArgumentException(
                 "The importer requires a delimited text import plan.",
@@ -58,8 +59,20 @@ public sealed class DuckDbCsvImporter : IImportExecutor
             return await ImportAsync(
                 sourceStorageKey,
                 resultStorageDirectory,
-                (DelimitedTextImportPlan?)plan,
+                csvPlan,
                 cancellationToken
+            );
+        }
+        catch (DelimitedValueValidationException exception)
+        {
+            throw new PermanentImportException(exception.Message, exception, "csv_invalid_numeric_value");
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new PermanentImportException(
+                "The Parquet result does not match the import schema.",
+                exception,
+                "csv_invalid_schema"
             );
         }
         catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.RecordTooLarge)
@@ -94,22 +107,26 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         }
     }
 
-    public Task<ImportArtifact> ImportAsync(
-        string sourceStorageKey,
-        string resultStorageDirectory,
-        CancellationToken cancellationToken)
-    {
-        return ImportAsync(sourceStorageKey, resultStorageDirectory, null, cancellationToken);
-    }
-
     public async Task<ImportArtifact> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
-        DelimitedTextImportPlan? plan,
+        DelimitedTextImportPlan plan,
         CancellationToken cancellationToken)
     {
+        if (plan?.ValidatedRowCount is null || !ImportColumnSchema.HasSupportedTypes(plan.Columns))
+        {
+            throw new PermanentImportException(
+                "A validated import plan with supported column types is required.",
+                new InvalidDataException("Invalid delimited text import plan."),
+                "csv_invalid_plan"
+            );
+        }
+
         var resultStorageKey = $"{resultStorageDirectory}/{Guid.NewGuid():N}.parquet";
-        var workspace = Directory.CreateTempSubdirectory("analytic-dashboard-import-");
+        using var lease = _fileStorage is LocalFileStorage local
+            ? await local.CreateWorkspaceAsync(cancellationToken)
+            : null;
+        var workspace = lease?.Directory ?? Directory.CreateTempSubdirectory("analytic-dashboard-import-");
         var tempSourcePath = Path.Combine(workspace.FullName, "source.csv");
         var tempParquetPath = Path.Combine(workspace.FullName, "data.parquet");
 
@@ -121,35 +138,28 @@ public sealed class DuckDbCsvImporter : IImportExecutor
                 cancellationToken
             );
 
-            var prepared = plan is null
-                ? null
-                : await PrepareValidatedSourceAsync(
-                    tempSourcePath,
-                    workspace,
-                    plan,
-                    cancellationToken
-                );
-
-            var result = await ConvertToParquetAsync(
-                prepared?.Path ?? tempSourcePath,
-                tempParquetPath,
+            var prepared = await PrepareValidatedSourceAsync(
+                tempSourcePath,
+                workspace,
                 plan,
-                prepared?.Terminator,
                 cancellationToken
             );
 
-            if (plan is not null && (result.RowCount != plan.ValidatedRowCount
-                || result.ColumnCount != plan.Columns.Count))
-            {
-                throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv,
-                    "The imported result does not match the validated schema and row count."
-                );
-            }
+            var result = await ConvertToParquetAsync(
+                prepared.Path,
+                tempParquetPath,
+                plan,
+                prepared.Terminator,
+                prepared.ExpectedRowCount,
+                cancellationToken
+            );
 
-            var qualityIssueCount = await TryAssessQualityAsync(
+            var qualityIssueCount = await DuckDbParquetQualityAssessor.TryAssessAsync(
                 tempParquetPath,
                 result.RowCount,
+                _options,
+                _timeProvider,
+                _logger,
                 cancellationToken
             );
 
@@ -171,8 +181,86 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         }
         finally
         {
-            TryDeleteWorkspace(workspace.FullName);
+            if (lease is null)
+            {
+                TryDeleteWorkspace(workspace.FullName);
+            }
         }
+    }
+
+    async Task<ImportArtifact> IValidatedArtifactExecutor.VerifyValidatedArtifactAsync(
+        ValidatedImportArtifact artifact,
+        IImportPlan importPlan,
+        CancellationToken cancellationToken)
+    {
+        if (importPlan is not DelimitedTextImportPlan plan)
+        {
+            throw new InvalidDataException("A delimited text plan is required for this artifact.");
+        }
+
+        if (_fileStorage is not LocalFileStorage storage)
+        {
+            throw new InvalidOperationException("Validated artifacts require local storage leases.");
+        }
+
+        using var lease = await storage.CreateWorkspaceAsync(cancellationToken);
+        var workspace = lease.Directory;
+        try
+        {
+            return await storage.ExecuteWithReadLeaseAsync(artifact.SourceStorageKey, artifact.StorageKey,
+                async (sourcePath, parquetPath, token) =>
+                {
+                    await PrepareValidatedSourceAsync(sourcePath, workspace, plan, token);
+                    await using var file = File.OpenRead(parquetPath);
+                    if (file.Length != artifact.SizeBytes)
+                    {
+                        throw new InvalidDataException("Unexpected validated Parquet file size.");
+                    }
+
+                    var digest = Convert.ToHexString(await SHA256.HashDataAsync(file, token));
+                    if (digest != artifact.ParquetSha256)
+                    {
+                        throw new InvalidDataException("Validated Parquet digest mismatch.");
+                    }
+
+                    var metadata = await VerifySchemaAsync(parquetPath, workspace, plan, token);
+                    var quality = await DuckDbParquetQualityAssessor.TryAssessAsync(
+                        parquetPath, metadata.RowCount, _options, _timeProvider, _logger, token, workspace.FullName);
+                    return new ImportArtifact(artifact.StorageKey, metadata.RowCount, metadata.ColumnCount,
+                        quality, file.Length, digest);
+                }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is CsvPreviewException or DecoderFallbackException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new PermanentImportException("The source does not match the validated import plan.",
+                exception, "csv_source_integrity");
+        }
+        catch (Exception exception) when (exception is InvalidDataException or FileNotFoundException or DirectoryNotFoundException
+            or StorageNamespaceClosedException or OverflowException
+            || exception is DuckDBException { ErrorType: DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion })
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new PermanentImportException("The validated import artifact or source failed integrity checks.",
+                exception, "csv_artifact_integrity");
+        }
+    }
+
+    private async Task<ImportMetadata> VerifySchemaAsync(
+        string parquetPath,
+        DirectoryInfo workspace,
+        DelimitedTextImportPlan plan,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = DuckDbImportConnectionFactory.Create(
+            Path.Combine(workspace.FullName, "data.parquet"), _options);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.Parameters.Add(new DuckDBParameter("parquetPath", DuckDbPath.ForFile(parquetPath)));
+        using var registration = cancellationToken.Register(
+            static state => ((DuckDBCommand)state!).Cancel(), command);
+        return await ParquetSchemaValidator.ValidateAsync(
+            command, plan.Columns, plan.ValidatedRowCount!.Value, cancellationToken);
     }
 
     private static async Task<CsvPreparedSource> PrepareValidatedSourceAsync(
@@ -271,11 +359,13 @@ public sealed class DuckDbCsvImporter : IImportExecutor
     internal async Task<ImportMetadata> ConvertToParquetAsync(
         string sourcePath,
         string parquetPath,
-        DelimitedTextImportPlan? plan,
+        DelimitedTextImportPlan plan,
         string? terminator,
-        CancellationToken cancellationToken)
+        long expectedRowCount,
+        CancellationToken cancellationToken,
+        bool preparedRecords = false)
     {
-        await using var connection = CreateConnection(parquetPath);
+        await using var connection = DuckDbImportConnectionFactory.Create(parquetPath, _options);
 
         await connection.OpenAsync(
             cancellationToken
@@ -291,13 +381,16 @@ public sealed class DuckDbCsvImporter : IImportExecutor
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var csvRead = plan is null
-            ? $"read_csv_auto($sourcePath, header = true, max_line_size = {DuckDbCsvRecordLimit.Bytes})"
-            : CsvReadSql.Build(plan, terminator ?? throw new ArgumentNullException(nameof(terminator)));
+        var csvRead = CsvReadSql.Build(plan, terminator ?? throw new ArgumentNullException(nameof(terminator)));
+
+        command.Parameters.Add(new DuckDBParameter("sourcePath", DuckDbPath.ForFile(sourcePath)));
+
+        var projection = await DelimitedValueValidator.CheckAsync(
+            command, csvRead, plan, cancellationToken, preparedRecords);
 
         command.CommandText = $"""
             COPY (
-                SELECT *
+                SELECT {projection}
                 FROM {csvRead}
             )
             TO $parquetPath
@@ -309,18 +402,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor
             );
             """;
 
-        command.Parameters.Add(
-            new DuckDBParameter(
-                "sourcePath",
-                sourcePath
-            )
-        );
-        command.Parameters.Add(
-            new DuckDBParameter(
-                "parquetPath",
-                parquetPath
-            )
-        );
+        command.Parameters.Add(new DuckDBParameter("parquetPath", DuckDbPath.ForFile(parquetPath)));
 
         try
         {
@@ -332,167 +414,10 @@ public sealed class DuckDbCsvImporter : IImportExecutor
         }
 
         command.Parameters.Clear();
-        command.Parameters.Add(
-            new DuckDBParameter(
-                "parquetPath",
-                parquetPath
-            )
-        );
+        command.Parameters.Add(new DuckDBParameter("parquetPath", DuckDbPath.ForFile(parquetPath)));
 
-        cancellationToken.ThrowIfCancellationRequested();
-
-        command.CommandText = """
-            SELECT num_rows
-            FROM parquet_file_metadata($parquetPath);
-            """;
-
-        var rowCountValue =
-            await command.ExecuteScalarAsync(
-                cancellationToken
-            );
-
-        var rowCount = Convert.ToInt32(
-            rowCountValue,
-            CultureInfo.InvariantCulture
-        );
-
-        command.CommandText = """
-            SELECT *
-            FROM read_parquet($parquetPath)
-            LIMIT 0;
-            """;
-
-        int columnCount;
-
-        await using (var reader = await command.ExecuteReaderAsync(
-            cancellationToken
-        ))
-        {
-            columnCount = reader.FieldCount;
-
-            if (plan is not null && (columnCount != plan.Columns.Count
-                || !Enumerable.Range(0, columnCount).Select(reader.GetName)
-                    .SequenceEqual(plan.Columns.Select(column => column.Name))))
-            {
-                throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv,
-                    "The materialized column names do not match the import plan."
-                );
-            }
-        }
-
-        return new ImportMetadata(
-            rowCount,
-            columnCount
-        );
-    }
-
-    private async Task<int?> TryAssessQualityAsync(
-        string parquetPath,
-        int rowCount,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (rowCount == 0)
-        {
-            return 0;
-        }
-
-        using var timeout = new CancellationTokenSource(QualityAssessmentTimeout, _timeProvider);
-        using var assessment = CancellationTokenSource.CreateLinkedTokenSource(
-            timeout.Token,
-            cancellationToken
-        );
-
-        try
-        {
-            var count = await AssessQualityAsync(parquetPath, rowCount, assessment.Token);
-            assessment.Token.ThrowIfCancellationRequested();
-
-            return count;
-        }
-        catch (Exception exception) when (exception is DuckDBException or IOException
-            || exception is OperationCanceledException && timeout.IsCancellationRequested)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _logger.LogWarning(
-                "Dataset quality assessment did not finish. TimedOut {TimedOut}. ErrorType {ErrorType}.",
-                timeout.IsCancellationRequested,
-                exception.GetType().Name
-            );
-
-            return null;
-        }
-    }
-
-    private async Task<int> AssessQualityAsync(
-        string parquetPath,
-        int rowCount,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await using var connection = CreateConnection(parquetPath);
-        await connection.OpenAsync(cancellationToken);
-
-        await using var command = connection.CreateCommand();
-        using var registration = cancellationToken.Register(
-            static state => ((DuckDBCommand)state!).Cancel(),
-            command
-        );
-        cancellationToken.ThrowIfCancellationRequested();
-
-        command.Parameters.Add(new DuckDBParameter("parquetPath", parquetPath));
-
-        // DuckDB writes null counts per column chunk. Missing statistics require reading the data.
-        command.CommandText = """
-            SELECT CASE WHEN count(*) > 0 AND count(stats_null_count) = count(*)
-                THEN count(DISTINCT column_id) FILTER (WHERE stats_null_count > 0)
-                END
-            FROM parquet_metadata($parquetPath);
-            """;
-
-        var count = await command.ExecuteScalarAsync(cancellationToken);
-        if (count is long issueCount)
-        {
-            return checked((int)issueCount);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        command.CommandText = """
-            SELECT count(COLUMNS(*))
-            FROM read_parquet($parquetPath);
-            """;
-
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
-
-        var missingColumns = 0;
-        for (var index = 0; index < reader.FieldCount; index++)
-        {
-            if (reader.GetInt64(index) < rowCount)
-            {
-                missingColumns++;
-            }
-        }
-
-        return missingColumns;
-    }
-
-    private DuckDBConnection CreateConnection(string parquetPath)
-    {
-        var connectionString = new DuckDBConnectionStringBuilder
-        {
-            DataSource = DuckDBConnectionStringBuilder.InMemoryDataSource,
-            ["threads"] = _options.DuckDbThreads,
-            ["memory_limit"] = $"{_options.DuckDbMemoryLimitMb}MiB",
-            ["max_temp_directory_size"] = $"{_options.DuckDbMaxTempDirectorySizeMb}MiB",
-            ["temp_directory"] = Path.Combine(Path.GetDirectoryName(parquetPath)!, "spill"),
-            ["preserve_insertion_order"] = true
-        };
-
-        return new DuckDBConnection(connectionString.ConnectionString);
+        return await ParquetSchemaValidator.ValidateAsync(
+            command, plan.Columns, expectedRowCount, cancellationToken);
     }
 
     private async Task SaveParquetAsync(

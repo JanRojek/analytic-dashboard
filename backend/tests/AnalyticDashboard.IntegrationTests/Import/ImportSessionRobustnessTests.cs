@@ -9,13 +9,15 @@ using AnalyticDashboard.Infrastructure.Data.Serialization;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using AnalyticDashboard.Infrastructure.Storage;
 
+using AnalyticDashboard.Infrastructure.Services.DuckDb;
 using DuckDB.NET.Data;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace AnalyticDashboard.IntegrationTests.Import;
 
-[Collection("CSV validation robustness")]
+[Collection<ImportPreviewAndValidationCollection>]
 public sealed class ImportSessionRobustnessTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
@@ -429,7 +431,7 @@ public sealed class ImportSessionRobustnessTests
             await connection.OpenAsync(ct);
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT Text FROM read_parquet($path)";
-            command.Parameters.Add(new DuckDBParameter("path", path));
+            command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
             Assert.Equal("keep", await command.ExecuteScalarAsync(ct));
             return true;
         }, CancellationToken);
@@ -462,10 +464,108 @@ public sealed class ImportSessionRobustnessTests
             await connection.OpenAsync(ct);
             await using var command = connection.CreateCommand();
             command.CommandText = """SELECT "First" FROM read_parquet($path) WHERE "Second" = 'fixed'""";
-            command.Parameters.Add(new DuckDBParameter("path", path));
+            command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
             Assert.Equal("alpha", await command.ExecuteScalarAsync(ct));
             return true;
         }, CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Preview_ShouldHandleSplitUtf8AndInvalidSuffix(int remaining)
+    {
+        var prefix = "Id,Text\n1," + new string('a', 65536 - 10 - remaining);
+        using var valid = new TestStorage();
+        await valid.SaveSourceAsync(prefix + "😀\n2,é\n");
+        var preview = await valid.Preview.ReadAsync(valid.SourceKey, null, null, CancellationToken);
+        Assert.Equal(CsvFileEncoding.Utf8, preview.Configuration.Encoding);
+        Assert.Equal("é", preview.Rows[1][1]);
+
+        using var invalid = new TestStorage();
+        var bytes = Encoding.UTF8.GetBytes(prefix).Concat(new byte[] { 0xF0, 0x9F, 0x98 }).ToArray();
+        await invalid.Storage.SaveAsync(invalid.SourceKey, new MemoryStream(bytes), CancellationToken);
+        var failure = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            invalid.Preview.ReadAsync(invalid.SourceKey, null, null, CancellationToken, CsvFileEncoding.Utf8));
+        Assert.Contains($"byte {prefix.Length + 1}", failure.Message);
+    }
+
+    [Fact]
+    public async Task Preview_ShouldHonorBomAndRejectInvalidDataBeyondSample()
+    {
+        using var workspace = new TestStorage();
+        var source = "\uFEFFId,Text\n" + string.Concat(Enumerable.Repeat("1,abc\n", 12000));
+        var bytes = Encoding.UTF8.GetBytes(source).Append((byte)0xF1).ToArray();
+        await workspace.Storage.SaveAsync(workspace.SourceKey, new MemoryStream(bytes), CancellationToken);
+        var failure = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken));
+        Assert.Equal(CsvPreviewFailure.InvalidCsv, failure.Failure);
+        Assert.Contains($"byte {bytes.Length}", failure.Message);
+        var plan = new DelimitedTextImportPlan(Configuration(), [new("Id", "VARCHAR"), new("Text", "VARCHAR")]);
+        var validation = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Validator.ValidateAsync(workspace.SourceKey, plan, CancellationToken));
+        Assert.Contains($"byte {bytes.Length}", validation.Message);
+        var mismatch = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadRawAsync(workspace.SourceKey, CsvFileEncoding.Windows1252, 0, 0, CancellationToken));
+        Assert.Equal(CsvPreviewFailure.UnsupportedEncoding, mismatch.Failure);
+    }
+
+    [Theory]
+    [InlineData(',', CsvFileEncoding.Utf8)]
+    [InlineData('\t', CsvFileEncoding.Utf16Le)]
+    [InlineData(',', CsvFileEncoding.Utf16Be)]
+    public async Task PreviewAndImport_ShouldKeepUnicodeAndUseUtf16FragmentOffsets(
+        char delimiter, CsvFileEncoding encoding)
+    {
+        var source = $"Id{delimiter}Text{delimiter}Amount\n1{delimiter}\"España😀foo\"{delimiter}7\n"
+            + $"2{delimiter}\"bar\"{delimiter}8\n";
+        var prepared = source.Replace("foo", "Jalapeño", StringComparison.Ordinal);
+        var plan = new DelimitedTextImportPlan(
+            new(delimiter, encoding, true, '"', '"', false),
+            Columns(),
+            fragmentCorrections: [new(source.IndexOf("foo", StringComparison.Ordinal), "foo", "Jalapeño")]);
+        await AssertImportAsync(source, prepared, plan, new CsvRepairSummary(0, 0, 0, 0, 0, 0, FragmentCorrectionCount: 1),
+            [["1", "España😀Jalapeño", "7"], ["2", "bar", "8"]],
+            async workspace =>
+            {
+                var preview = await workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken);
+                Assert.Equal(encoding, preview.Configuration.Encoding);
+                Assert.Equal("España😀foo", preview.Rows[0][1]);
+                var offset = source.IndexOf("foo", StringComparison.Ordinal);
+                var raw = await workspace.Preview.ReadRawAsync(workspace.SourceKey, encoding, offset, 0, CancellationToken);
+                Assert.Equal(source[offset..], raw.Text);
+                await Assert.ThrowsAsync<CsvPreviewException>(() =>
+                    workspace.Preview.ReadRawAsync(workspace.SourceKey, encoding, offset - 1, 0, CancellationToken));
+            });
+    }
+
+    [Theory]
+    [InlineData(',', "1,\"foo\"\n2,\"bar\"\n")]
+    [InlineData('\t', "1\t\"foo\"\n2\t\"bar\"\n")]
+    public async Task Preview_ShouldPreferCompleteStandardQuotedFields(char delimiter, string records)
+    {
+        using var workspace = new TestStorage(delimiter);
+        await workspace.SaveSourceAsync($"id{delimiter}name\n" + records);
+        var preview = await workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken);
+        Assert.Equal(delimiter, preview.Configuration.Delimiter);
+        Assert.Equal('"', preview.Configuration.Quote);
+        Assert.Equal("foo", preview.Rows[0][1]);
+        Assert.Equal("bar", preview.Rows[1][1]);
+    }
+
+    [Fact]
+    public async Task Preview_ShouldVerifyLateStandardQuotesAndDoubledQuotes()
+    {
+        using var workspace = new TestStorage();
+        var source = "Id,Text\n" + string.Concat(Enumerable.Repeat("1,regular\n", 4000))
+            + "2,\"one,two\"\n3,\"a\"\"b\"\n";
+        await workspace.SaveSourceAsync(source);
+        var preview = await workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken);
+        Assert.Equal('"', preview.Configuration.Quote);
+        Assert.Equal('"', preview.Configuration.Escape);
+        Assert.Equal("regular", preview.Rows[0][1]);
     }
 
     private static async Task AssertImportAsync(
@@ -477,7 +577,7 @@ public sealed class ImportSessionRobustnessTests
         Func<TestStorage, Task>? checkPreview = null)
     {
         using var workspace = new TestStorage(plan.Configuration.Delimiter);
-        await workspace.SaveSourceAsync(source);
+        await workspace.SaveSourceAsync(source, plan.Configuration.Encoding);
         if (checkPreview is not null)
         {
             await checkPreview(workspace);
@@ -523,7 +623,7 @@ public sealed class ImportSessionRobustnessTests
                 await connection.OpenAsync(ct);
                 await using var command = connection.CreateCommand();
                 command.CommandText = "SELECT * FROM read_parquet($path)";
-                command.Parameters.Add(new DuckDBParameter("path", path));
+                command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(path)));
                 await using var reader = await command.ExecuteReaderAsync(ct);
 
                 Assert.Equal(plan.Columns.Select(column => column.Name),
@@ -552,7 +652,7 @@ public sealed class ImportSessionRobustnessTests
             CancellationToken
         );
 
-        await workspace.AssertSourceAsync(source);
+        await workspace.AssertSourceAsync(source, plan.Configuration.Encoding);
     }
 
     private static DelimitedTextImportConfiguration Configuration(char? delimiter = ',', bool hasHeader = true)
@@ -560,13 +660,14 @@ public sealed class ImportSessionRobustnessTests
         return new DelimitedTextImportConfiguration(delimiter, CsvFileEncoding.Utf8, hasHeader, '"', '"', false);
     }
 
-    private static CsvImportColumn[] Columns()
+    private static ImportColumnDefinition[] Columns()
     {
         return [new("Id", "VARCHAR"), new("Text", "VARCHAR"), new("Amount", "VARCHAR")];
     }
 
     private sealed class TestStorage : IDisposable
     {
+        private readonly ServiceProvider _services = new ServiceCollection().BuildServiceProvider();
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("aperture-csv-robustness-");
         private readonly string _datasetDirectory = $"datasets/{Guid.NewGuid():N}";
 
@@ -584,7 +685,8 @@ public sealed class ImportSessionRobustnessTests
             Validator = new DuckDbCsvImportValidator(
                 Storage,
                 Importer,
-                NullLogger<DuckDbCsvImportValidator>.Instance
+                NullLogger<DuckDbCsvImportValidator>.Instance,
+                _services.GetRequiredService<IServiceScopeFactory>()
             );
             Preview = new DuckDbCsvPreviewReader(Storage, options, NullLogger<DuckDbCsvPreviewReader>.Instance);
         }
@@ -597,22 +699,30 @@ public sealed class ImportSessionRobustnessTests
         public string ResultDirectory => _datasetDirectory + "/results";
         public string ResultPath => Path.Combine(_root.FullName, ResultDirectory);
 
-        public async Task SaveSourceAsync(string source)
+        private static Encoding SourceEncoding(CsvFileEncoding encoding) => encoding switch
         {
-            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(source));
+            CsvFileEncoding.Utf16Le => Encoding.Unicode,
+            CsvFileEncoding.Utf16Be => Encoding.BigEndianUnicode,
+            _ => Encoding.UTF8
+        };
+
+        public async Task SaveSourceAsync(string source, CsvFileEncoding encoding = CsvFileEncoding.Utf8)
+        {
+            await using var stream = new MemoryStream(SourceEncoding(encoding).GetBytes(source));
             await Storage.SaveAsync(SourceKey, stream, CancellationToken);
         }
 
-        public async Task AssertSourceAsync(string source)
+        public async Task AssertSourceAsync(string source, CsvFileEncoding encoding = CsvFileEncoding.Utf8)
         {
             await using var stream = await Storage.OpenReadAsync(SourceKey, CancellationToken);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer, CancellationToken);
-            Assert.Equal(Encoding.UTF8.GetBytes(source), buffer.ToArray());
+            Assert.Equal(SourceEncoding(encoding).GetBytes(source), buffer.ToArray());
         }
 
         public void Dispose()
         {
+            _services.Dispose();
             _root.Delete(recursive: true);
         }
     }

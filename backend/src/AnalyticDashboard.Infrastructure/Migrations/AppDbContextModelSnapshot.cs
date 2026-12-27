@@ -201,6 +201,11 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                     b.Property<string>("Plan")
                         .HasColumnType("jsonb");
 
+                    b.Property<bool>("RequiresValidatedArtifact")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("SourceFileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -234,7 +239,10 @@ namespace AnalyticDashboard.Infrastructure.Migrations
 
                     b.HasIndex("Status", "CreatedAtUtc", "Id");
 
-                    b.ToTable("import_jobs", (string)null);
+                    b.ToTable("import_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_import_jobs_RequiresValidatedArtifact", "NOT \"RequiresValidatedArtifact\" OR (\"SourceFormat\" IN ('Csv', 'Tsv') AND \"Plan\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ImportSession", b =>
@@ -273,6 +281,11 @@ namespace AnalyticDashboard.Infrastructure.Migrations
 
                     b.Property<string>("Plan")
                         .HasColumnType("jsonb");
+
+                    b.Property<bool>("RequiresValidatedArtifact")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
@@ -316,7 +329,114 @@ namespace AnalyticDashboard.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_import_sessions_OwnerId_NotEmpty", "\"OwnerId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
 
+                            t.HasCheckConstraint("CK_import_sessions_RequiresValidatedArtifact", "NOT \"RequiresValidatedArtifact\" OR (\"Status\" = 'Ready' AND \"SourceFormat\" IN ('Csv', 'Tsv') AND \"Plan\" IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_import_sessions_Revision_NonNegative", "\"Revision\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ValidatedImportArtifact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConverterVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DatasetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DatasetVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ParquetSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PlanFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("PlanFingerprintVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PreparedContentSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("ReservationExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SourceFormat")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SourceStorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("State")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<long>("ValidatedRevision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId")
+                        .IsUnique();
+
+                    b.HasIndex("SessionId")
+                        .IsUnique()
+                        .HasFilter("\"State\" IN ('Ready', 'Assigned', 'Published')");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerId", "State");
+
+                    b.HasIndex("SessionId", "ValidatedRevision");
+
+                    b.HasIndex("State", "ReservationExpiresAtUtc");
+
+                    b.ToTable("validated_import_artifacts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_validated_artifacts_Evidence", "(\"State\" IN ('Reserved', 'Retired') AND \"JobId\" IS NULL AND\r\n    \"PlanFingerprint\" IS NULL AND \"PreparedContentSha256\" IS NULL AND \"ParquetSha256\" IS NULL)\r\nOR\r\n(\"State\" <> 'Reserved' AND \"PlanFingerprint\" IS NOT NULL AND\r\n    \"PreparedContentSha256\" IS NOT NULL AND \"ParquetSha256\" IS NOT NULL AND\r\n    \"PlanFingerprint\" ~ '^[0-9A-F]{64}$' AND\r\n    \"PreparedContentSha256\" ~ '^[0-9A-F]{64}$' AND\r\n    \"ParquetSha256\" ~ '^[0-9A-F]{64}$')");
+
+                            t.HasCheckConstraint("CK_validated_artifacts_Identity", "\"Id\" <> '00000000-0000-0000-0000-000000000000' AND\r\n\"OwnerId\" <> '00000000-0000-0000-0000-000000000000' AND\r\n\"SessionId\" <> '00000000-0000-0000-0000-000000000000' AND\r\n\"DatasetId\" <> '00000000-0000-0000-0000-000000000000' AND\r\n\"DatasetVersionId\" <> '00000000-0000-0000-0000-000000000000' AND\r\n\"ValidatedRevision\" > 0 AND \"SourceFormat\" IN ('Csv', 'Tsv')");
+
+                            t.HasCheckConstraint("CK_validated_artifacts_Keys", "\"StorageKey\" = 'datasets/' || replace(\"DatasetId\"::text, '-', '') ||\r\n    '/versions/' || replace(\"DatasetVersionId\"::text, '-', '') ||\r\n    '/validated/' || replace(\"Id\"::text, '-', '') || '.parquet' AND\r\n\"SourceStorageKey\" = 'datasets/' || replace(\"DatasetId\"::text, '-', '') ||\r\n    '/imports/' || replace(\"DatasetVersionId\"::text, '-', '') ||\r\n    '/source.' || lower(\"SourceFormat\")");
+
+                            t.HasCheckConstraint("CK_validated_artifacts_Reservation", "\"SizeBytes\" > 0 AND \"CreatedAtUtc\" < \"ReservationExpiresAtUtc\" AND\r\n\"PlanFingerprintVersion\" > 0 AND length(\"ConverterVersion\") > 0");
+
+                            t.HasCheckConstraint("CK_validated_artifacts_State", "\"State\" IN ('Reserved', 'Ready', 'Assigned', 'Published', 'Retired') AND\r\n(\"State\" NOT IN ('Assigned', 'Published') OR \"JobId\" IS NOT NULL) AND\r\n(\"State\" NOT IN ('Reserved', 'Ready') OR \"JobId\" IS NULL)");
                         });
                 });
 
@@ -593,6 +713,14 @@ namespace AnalyticDashboard.Infrastructure.Migrations
                         .HasForeignKey("DatasetVersionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AnalyticDashboard.Domain.Entities.ValidatedImportArtifact", b =>
+                {
+                    b.HasOne("AnalyticDashboard.Domain.Entities.ImportJob", null)
+                        .WithOne()
+                        .HasForeignKey("AnalyticDashboard.Domain.Entities.ValidatedImportArtifact", "JobId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("AnalyticDashboard.Domain.Entities.Widget", b =>

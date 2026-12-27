@@ -474,6 +474,7 @@ public sealed class LocalStorageNamespaceTests
         var directory = Directory.CreateTempSubdirectory("aperture-staging-restart-");
         var datasetId = Guid.NewGuid();
 
+        Exception? testFailure = null;
         try
         {
             string stagedPath;
@@ -493,24 +494,38 @@ public sealed class LocalStorageNamespaceTests
             Assert.True(restarted.TryDeleteOrphanedStagedFile(stagedPath));
             Assert.Empty(restarted.EnumerateStagedFiles());
 
-            await using var live = Child.Start(directory.FullName, datasetId, "install", "acquired");
-            await live.ExpectAsync("prepared", token);
-            stagedPath = Assert.Single(restarted.EnumerateStagedFiles());
-            await live.ContinueAsync(token);
-            await live.ExpectAsync("locked", token);
-            Assert.False(restarted.TryDeleteOrphanedStagedFile(stagedPath));
-            await live.ContinueAsync(token);
-            await live.ExpectAsync("installed", token);
-            await live.ExpectSuccessAsync(token);
+            await using (var live = Child.Start(directory.FullName, datasetId, "install", "acquired"))
+            {
+                await live.ExpectAsync("prepared", token);
+                stagedPath = Assert.Single(restarted.EnumerateStagedFiles());
+                await live.ContinueAsync(token);
+                await live.ExpectAsync("locked", token);
+                Assert.False(restarted.TryDeleteOrphanedStagedFile(stagedPath));
+                await live.ContinueAsync(token);
+                await live.ExpectAsync("installed", token);
+                await live.ExpectSuccessAsync(token);
+            }
 
             Assert.Empty(restarted.EnumerateStagedFiles());
             await using var artifact = await restarted.OpenReadAsync($"datasets/{datasetId:N}/result.parquet", token);
             using var reader = new StreamReader(artifact);
             Assert.Equal("complete artifact", await reader.ReadToEndAsync(token));
         }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+            throw;
+        }
         finally
         {
-            Directory.Delete(directory.FullName, recursive: true);
+            try
+            {
+                Directory.Delete(directory.FullName, recursive: true);
+            }
+            catch (IOException cleanupFailure) when (testFailure is not null)
+            {
+                throw new AggregateException(testFailure, cleanupFailure);
+            }
         }
     }
 
@@ -542,7 +557,7 @@ public sealed class LocalStorageNamespaceTests
         return deadline;
     }
 
-    private sealed class Child : IAsyncDisposable
+    internal sealed class Child : IAsyncDisposable
     {
         private readonly Process _process;
 
@@ -553,7 +568,7 @@ public sealed class LocalStorageNamespaceTests
 
         public int Id => _process.Id;
 
-        public static Child Start(string root, Guid datasetId, string operation, string gate = "none")
+        public static Child Start(string root, Guid datasetId, string operation, string gate = "none", string argument = "result.parquet")
         {
             var process = new Process();
             try
@@ -569,7 +584,7 @@ public sealed class LocalStorageNamespaceTests
                 process.StartInfo.ArgumentList.Add(root);
                 process.StartInfo.ArgumentList.Add(datasetId.ToString("N"));
                 process.StartInfo.ArgumentList.Add(gate);
-                process.StartInfo.ArgumentList.Add("result.parquet");
+                process.StartInfo.ArgumentList.Add(argument);
                 Assert.True(process.Start());
                 return new Child(process);
             }
@@ -580,22 +595,41 @@ public sealed class LocalStorageNamespaceTests
             }
         }
 
+        public async Task SendAsync(string line, CancellationToken cancellationToken)
+        {
+            await _process.StandardInput.WriteLineAsync(line.AsMemory(), cancellationToken);
+            await _process.StandardInput.FlushAsync(cancellationToken);
+        }
+
         public async Task ExpectAsync(string expected, CancellationToken cancellationToken)
         {
-            Assert.Equal(expected, await _process.StandardOutput.ReadLineAsync(cancellationToken));
+            var actual = await _process.StandardOutput.ReadLineAsync(cancellationToken);
+            if (actual is null)
+            {
+                throw new InvalidOperationException(await _process.StandardError.ReadToEndAsync(cancellationToken));
+            }
+            Assert.Equal(expected, actual);
         }
 
         public async Task ContinueAsync(CancellationToken cancellationToken)
         {
-            await _process.StandardInput.WriteLineAsync("continue".AsMemory(), cancellationToken);
-            await _process.StandardInput.FlushAsync(cancellationToken);
+            await SendAsync("continue", cancellationToken);
         }
 
         public async Task ExpectSuccessAsync(CancellationToken cancellationToken)
         {
+            var error = await _process.StandardError.ReadToEndAsync(cancellationToken);
             await _process.WaitForExitAsync(cancellationToken);
-            Assert.Equal("", await _process.StandardError.ReadToEndAsync(cancellationToken));
+            Assert.Equal("", error);
             Assert.Equal(0, _process.ExitCode);
+        }
+
+        public async Task ExpectFailureAsync(string message, CancellationToken cancellationToken)
+        {
+            var error = await _process.StandardError.ReadToEndAsync(cancellationToken);
+            await _process.WaitForExitAsync(cancellationToken);
+            Assert.Equal(1, _process.ExitCode);
+            Assert.Contains(message, error);
         }
 
         public Task WaitForExitAsync(CancellationToken cancellationToken) =>

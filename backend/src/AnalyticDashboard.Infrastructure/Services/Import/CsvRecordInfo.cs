@@ -13,6 +13,8 @@ internal readonly record struct CsvRecordInfo(
     CsvStructuralIssue? Issue,
     bool UsesQuote = false,
     bool UsesEscape = false,
-    bool HasAlternativeSyntax = false,
-    bool HasConflictingDelimiter = false
+    bool HasAlternativeQuote = false,
+    char? AlternativeEscape = null,
+    bool HasConflictingDelimiter = false,
+    string? AmbiguousRecord = null
 );

@@ -3,5 +3,6 @@
 public enum ImportSourceFormat
 {
     Csv,
-    Tsv
+    Tsv,
+    Xlsx
 }

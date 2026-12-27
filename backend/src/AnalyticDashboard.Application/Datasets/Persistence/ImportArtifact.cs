@@ -5,5 +5,6 @@ public sealed record ImportArtifact(
     int RowCount,
     int ColumnCount,
     int? QualityIssueCount,
-    long ParquetFileSizeBytes
+    long ParquetFileSizeBytes,
+    string? ParquetSha256 = null
 );

@@ -24,6 +24,9 @@ public static class ImportSessionEndpoints
 
         MapUploadEndpoint(sessions, "/csv", "CreateCsvImportSession", ImportSourceFormat.Csv);
         MapUploadEndpoint(sessions, "/tsv", "CreateTsvImportSession", ImportSourceFormat.Tsv);
+        MapUploadEndpoint(sessions, "/xlsx", "CreateXlsxImportSession", ImportSourceFormat.Xlsx);
+
+        XlsxImportSessionEndpoints.Map(sessions);
 
         sessions.MapGet("/{sessionId:guid}", async (
             Guid sessionId,
@@ -163,7 +166,8 @@ public static class ImportSessionEndpoints
                 GetImportSessionRawPreviewResult.Failed failed => PreviewProblem(
                     failed.Failure,
                     failed.Message,
-                    "Raw import preview unavailable"
+                    "Raw import preview unavailable",
+                    alternatives: failed.Alternatives
                 ),
                 _ => throw new UnreachableException()
             };
@@ -204,6 +208,14 @@ public static class ImportSessionEndpoints
                         ["ExpectedRevision"] = ["A non-negative revision is required."]
                     }
                 );
+            }
+
+            if (body.Encoding is { } encoding && (body.Configuration is not null || !Enum.IsDefined(encoding)))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["Encoding"] = ["Select one supported encoding without a full configuration."]
+                });
             }
 
             if (body.ColumnNames is not null && (body.Configuration is null
@@ -260,7 +272,8 @@ public static class ImportSessionEndpoints
                 body.ExpectedRevision.Value,
                 configuration,
                 body.ColumnNames,
-                cancellationToken
+                cancellationToken,
+                body.Encoding
             );
 
             return result switch
@@ -272,7 +285,8 @@ public static class ImportSessionEndpoints
                         success.Preview.Columns.Select(column => new CsvPreviewColumnResponse(
                             column.Name,
                             column.SuggestedType,
-                            column.ImportType
+                            column.ImportType,
+                            column.NumericPrecisionRisk
                         )).ToArray(),
                         success.Preview.Rows,
                         success.Preview.HasTruncatedValues,
@@ -291,12 +305,13 @@ public static class ImportSessionEndpoints
                 ),
                 ImportSessionPreviewResult.Failed failed => PreviewProblem(
                     failed.Failure,
-                    failed.Message
+                    failed.Message,
+                    alternatives: failed.Alternatives
                 ),
                 _ => throw new UnreachableException()
             };
         })
-        .WithName("PreviewCsvImportSession")
+        .WithName("PreviewDelimitedTextImportSession")
         .Produces<ImportSessionPreviewResponse>()
         .ProducesValidationProblem()
         .Produces(StatusCodes.Status401Unauthorized)
@@ -367,7 +382,8 @@ public static class ImportSessionEndpoints
                     correction.OriginalText!,
                     correction.Replacement!
                 )).ToArray(),
-                cancellationToken
+                cancellationToken,
+                body.DateFormats
             );
 
             return result switch
@@ -384,7 +400,12 @@ public static class ImportSessionEndpoints
                 ImportSessionValidationResult.InvalidTypes => Results.ValidationProblem(
                     new Dictionary<string, string[]>
                     {
-                        ["ColumnTypes"] = ["Invalid column types for the current import schema."]
+                        ["ColumnTypes"] =
+                        [
+                            body.ColumnTypes?.Any(ImportColumnSchema.IsRetiredType) == true
+                                ? "HUGEINT and UHUGEINT cannot be stored exactly in Parquet; use VARCHAR instead."
+                                : "Provide a supported import type for every column."
+                        ]
                     }
                 ),
                 ImportSessionValidationResult.InvalidRepairOptions => Results.ValidationProblem(
@@ -403,6 +424,21 @@ public static class ImportSessionEndpoints
                     new Dictionary<string, string[]>
                     {
                         ["FragmentCorrections"] = ["Provide non-overlapping fragment offsets and text within the correction limits."]
+                    }
+                ),
+                ImportSessionValidationResult.ValueFailure failed => Results.Problem(
+                    statusCode: StatusCodes.Status422UnprocessableEntity,
+                    title: failed.Diagnostics.Issues.Any(issue => ImportColumnSchema.IsTemporalType(issue.TargetType))
+                        ? "Values cannot be imported without loss"
+                        : "Numeric values cannot be imported without loss",
+                    detail: "Choose a compatible type or VARCHAR to keep the original text.",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = "value_validation_failed",
+                        ["revision"] = failed.Revision,
+                        ["diagnostics"] = failed.Structure is null
+                            ? null : CsvStructuralDiagnosticsResponse.FromDiagnostics(failed.Structure),
+                        ["valueDiagnostics"] = failed.Diagnostics
                     }
                 ),
                 ImportSessionValidationResult.StructuralFailure failed => Results.Problem(
@@ -428,7 +464,7 @@ public static class ImportSessionEndpoints
                 _ => throw new UnreachableException()
             };
         })
-        .WithName("ValidateCsvImportSession")
+        .WithName("ValidateDelimitedTextImportSession")
         .Produces<ImportSessionValidationResponse>()
         .ProducesValidationProblem()
         .Produces(StatusCodes.Status401Unauthorized)
@@ -487,7 +523,7 @@ public static class ImportSessionEndpoints
             return result switch
             {
                 ImportSessionConfirmationResult.Accepted accepted => Results.Accepted(
-                    value: new ImportCsvDatasetResponse(
+                    value: new ConfirmImportSessionResponse(
                         accepted.DatasetId,
                         accepted.DatasetVersionId,
                         accepted.ImportJobId
@@ -498,8 +534,8 @@ public static class ImportSessionEndpoints
                 _ => throw new UnreachableException()
             };
         })
-        .WithName("ConfirmCsvImportSession")
-        .Produces<ImportCsvDatasetResponse>(StatusCodes.Status202Accepted)
+        .WithName("ConfirmImportSession")
+        .Produces<ConfirmImportSessionResponse>(StatusCodes.Status202Accepted)
         .ProducesValidationProblem()
         .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status403Forbidden)
@@ -515,6 +551,8 @@ public static class ImportSessionEndpoints
         string endpointName,
         ImportSourceFormat sourceFormat)
     {
+        var limits = ImportSessionLimits.ForFormat(sourceFormat);
+
         sessions.MapPost(route, (
             IFormFile file,
             HttpRequest request,
@@ -525,10 +563,10 @@ public static class ImportSessionEndpoints
             .WithName(endpointName)
             .DisableAntiforgery()
             .WithMetadata(
-                new RequestSizeLimitAttribute(ImportSessionLimits.MaxDelimitedTextRequestBytes),
+                new RequestSizeLimitAttribute(limits.RequestBytes),
                 new RequestFormLimitsAttribute
                 {
-                    MultipartBodyLengthLimit = ImportSessionLimits.MaxDelimitedTextFileBytes
+                    MultipartBodyLengthLimit = limits.FileBytes
                 }
             )
             .Produces<ImportSessionResponse>(StatusCodes.Status201Created)
@@ -557,12 +595,14 @@ public static class ImportSessionEndpoints
             return Results.Unauthorized();
         }
 
-        if (file.Length > ImportSessionLimits.MaxDelimitedTextFileBytes)
+        var limits = ImportSessionLimits.ForFormat(sourceFormat);
+
+        if (file.Length > limits.FileBytes)
         {
             return Results.Problem(
                 statusCode: StatusCodes.Status413PayloadTooLarge,
                 title: "File too large",
-                detail: "The file size cannot exceed 1 GiB."
+                detail: $"The file size cannot exceed {limits.DisplaySize}."
             );
         }
 
@@ -602,7 +642,7 @@ public static class ImportSessionEndpoints
         };
     }
 
-    private static IResult SessionConflict()
+    internal static IResult SessionConflict()
     {
         return Results.Problem(
             statusCode: StatusCodes.Status409Conflict,
@@ -619,7 +659,8 @@ public static class ImportSessionEndpoints
         string message,
         string title = "Import preview unavailable",
         CsvStructuralDiagnostics? diagnostics = null,
-        long? revision = null)
+        long? revision = null,
+        IReadOnlyList<CsvPreviewAlternative>? alternatives = null)
     {
         var statusCode = failure switch
         {
@@ -633,6 +674,11 @@ public static class ImportSessionEndpoints
         {
             ["code"] = failure.ToString()
         };
+
+        if (alternatives is not null)
+        {
+            extensions["alternatives"] = alternatives;
+        }
 
         if (diagnostics is not null)
         {
@@ -648,7 +694,7 @@ public static class ImportSessionEndpoints
         );
     }
 
-    private static bool HasMutationHeader(HttpRequest request)
+    internal static bool HasMutationHeader(HttpRequest request)
     {
         return string.Equals(
             request.Headers["X-Aperture-Request"].ToString(),

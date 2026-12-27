@@ -122,6 +122,8 @@ public sealed class ImportFormatCompatibilityTests
         int? ValidatedRowCount
     ) : IImportPlan
     {
+        public IReadOnlyList<ImportColumnDefinition> Columns => [new("Value", "VARCHAR")];
+
         public bool HasSameColumnNamesAs(IImportPlan other)
         {
             return other is TestPlan;

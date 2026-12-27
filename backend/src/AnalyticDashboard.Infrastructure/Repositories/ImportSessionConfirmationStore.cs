@@ -2,6 +2,7 @@ using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,12 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
             cancellationToken
         );
 
+        var tracked = _dbContext.ImportSessions.Local.SingleOrDefault(item => item.Id == sessionId);
+        if (tracked is not null)
+        {
+            _dbContext.Entry(tracked).State = EntityState.Detached;
+        }
+
         var sessions = await _dbContext.ImportSessions.FromSqlInterpolated($"""
             SELECT s.*
             FROM import_sessions AS s
@@ -54,6 +61,11 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
 
         if (session.Status == ImportSessionStatus.Confirmed)
         {
+            if (expectedRevision != session.Revision - 1)
+            {
+                return new ImportSessionConfirmationResult.Conflict();
+            }
+
             if (!await _dbContext.ImportJobs.AnyAsync(
                 job => job.Id == session.ConfirmedImportJobId,
                 cancellationToken))
@@ -70,7 +82,8 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
 
         if (session.Status != ImportSessionStatus.Ready
             || session.Revision != expectedRevision
-            || session.Plan?.ValidatedRowCount is null)
+            || session.Plan is not { ValidatedRowCount: not null } plan
+            || !CanConfirm(session.SourceFormat, plan))
         {
             return new ImportSessionConfirmationResult.Conflict();
         }
@@ -94,18 +107,59 @@ public sealed class ImportSessionConfirmationStore : IImportSessionConfirmationS
             version.Id,
             session.OriginalFileName,
             session.SourceStorageKey,
-            session.Plan
+            plan
         );
 
-        session.MarkConfirmed(job.Id, now);
+        var artifact = await _dbContext.ValidatedImportArtifacts.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.SessionId == session.Id
+                && item.State == ValidatedImportArtifactState.Ready, cancellationToken);
+        if (session.RequiresValidatedArtifact != (artifact is not null))
+        {
+            return new ImportSessionConfirmationResult.Conflict();
+        }
+
+        if (artifact is null)
+        {
+            session.MarkConfirmed(job.Id, now);
+        }
+        else
+        {
+            _dbContext.ValidatedImportArtifacts.Attach(artifact);
+            try
+            {
+                artifact.Assign(session, job, now);
+            }
+            catch (InvalidOperationException)
+            {
+                return new ImportSessionConfirmationResult.Conflict();
+            }
+        }
 
         _dbContext.Datasets.Add(dataset);
         _dbContext.DatasetVersions.Add(version);
         _dbContext.ImportJobs.Add(job);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await ValidatedImportArtifactStore.RetireSessionArtifactsAsync(
+            _dbContext, session, expectedRevision, cancellationToken, artifact?.Id);
         await transaction.CommitAsync(cancellationToken);
 
         return new ImportSessionConfirmationResult.Accepted(dataset.Id, version.Id, job.Id);
+    }
+
+    private static bool CanConfirm(ImportSourceFormat sourceFormat, IImportPlan plan)
+    {
+        if (!ImportColumnSchema.HasSupportedTypes(plan.Columns))
+        {
+            return false;
+        }
+
+        return plan switch
+        {
+            DelimitedTextImportPlan => sourceFormat.IsDelimitedText(),
+            XlsxImportPlan xlsx => sourceFormat == ImportSourceFormat.Xlsx
+                && xlsx.ValidatedSourceSha256 is not null,
+            _ => false
+        };
     }
 }

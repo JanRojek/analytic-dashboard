@@ -392,7 +392,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                 scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
                 scope.ServiceProvider.GetRequiredService<TimeProvider>(),
-                NullLogger<ImportJobProcessor>.Instance
+                NullLogger<ImportJobProcessor>.Instance,
+                scope.ServiceProvider.GetRequiredService<IValidatedImportArtifactStore>()
             );
 
             Assert.True(await processor.ProcessNextAsync(cancellationToken));
@@ -448,7 +449,8 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                 scope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
                 scope.ServiceProvider.GetRequiredService<TimeProvider>(),
-                NullLogger<ImportJobProcessor>.Instance
+                NullLogger<ImportJobProcessor>.Instance,
+                scope.ServiceProvider.GetRequiredService<IValidatedImportArtifactStore>()
             );
             var processing = processor.ProcessNextAsync(cancellationToken);
             State published;
@@ -703,7 +705,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
                 ImportSourceFormat.Csv,
                 "source.csv"
             );
-            var nextJob = new ImportJob(
+            var nextJob = CsvTestData.CreateJob(
                 ImportSourceFormat.Csv,
                 nextVersion.Id,
                 "source.csv",
@@ -719,6 +721,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             var secondResult = await scope.ServiceProvider.GetRequiredService<DuckDbCsvImporter>().ImportAsync(
                 nextJob.SourceStorageKey,
                 $"datasets/{seed.Dataset.Id:N}/versions/{nextVersion.Id:N}/attempts",
+                Assert.IsType<DelimitedTextImportPlan>(nextJob.Plan),
                 cancellationToken
             );
             Assert.Equal(
@@ -895,7 +898,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
             "source.csv"
         );
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv";
-        var job = new ImportJob(
+        var job = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "source.csv",
@@ -928,6 +931,7 @@ public sealed class ImportFinalizationTests : IClassFixture<ApiFixture>
         return await importer.ImportAsync(
             seed.Job.SourceStorageKey,
             $"datasets/{seed.Dataset.Id:N}/versions/{seed.Version.Id:N}/attempts",
+            Assert.IsType<DelimitedTextImportPlan>(seed.Job.Plan),
             cancellationToken
         );
     }

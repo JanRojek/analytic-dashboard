@@ -6,5 +6,8 @@ public sealed record ColumnProfile(
     int NullCount,
     string? Min,
     string? Max,
-    double? Avg
+    double? Avg,
+    bool AvgIsApproximate = false,
+    string? AvgExactValue = null,
+    string? AvgError = null
 );

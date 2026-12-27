@@ -101,6 +101,8 @@ internal static class CsvPreviewNormalizer
         string workspace,
         CsvFileEncoding encoding,
         int previewRecords,
+        bool hasQuotes,
+        List<(DelimitedTextImportConfiguration Configuration, string? Record)> alternatives,
         CancellationToken cancellationToken)
     {
         using var source = OpenUtf8(path);
@@ -137,10 +139,34 @@ internal static class CsvPreviewNormalizer
             }
 
             var selected = candidates[0];
+
+            // A complete, consistently delimited double-quoted field is positive evidence.
+            // Keep competing separators, escapes, quote styles and mixed terminators ambiguous.
+            if (selected.UsesQuote && selected.Configuration.Quote == '"' && !selected.Mixed
+                && !selected.HasAlternativeQuote && !selected.AmbiguousScalar
+                && candidates.All(candidate => candidate.Configuration.Delimiter == selected.Configuration.Delimiter
+                    && (candidate.Interpretation == selected.Interpretation
+                        || !candidate.UsesQuote && candidate.HasAlternativeQuote)))
+            {
+                candidates.RemoveAll(candidate => !candidate.UsesQuote);
+            }
+
             if (selected.AmbiguousScalar
                 || candidates.Any(candidate => candidate.Interpretation != selected.Interpretation)
                 || (!selected.UsesQuote && (selected.HasAlternativeQuote || sample.AsSpan(0, selected.Length).IndexOf('"') >= 0)))
             {
+                foreach (var candidate in candidates.DistinctBy(candidate => candidate.Interpretation).Take(4))
+                {
+                    var configuration = candidate.UsesQuote || !candidate.HasAlternativeQuote ? candidate.Configuration
+                        : new DelimitedTextImportConfiguration(candidate.Configuration.Delimiter, encoding, false, null, null, false);
+                    alternatives.Add((configuration, null));
+                }
+
+                if (selected.AmbiguousScalar)
+                {
+                    alternatives.Add((new(null, encoding, false, '"', '"', false), null));
+                }
+
                 return null;
             }
 
@@ -148,13 +174,14 @@ internal static class CsvPreviewNormalizer
             var useSource = !selected.Mixed && !selected.UsesQuote && selected.Records < previewRecords;
             var records = selected.Records;
             var hasUninspectedRecords = isPrefix || selected.Length < sample.Length;
-            var needsDialectCheck = selected.Configuration.Delimiter is null || candidates.Count > 1;
+            var needsDialectCheck = selected.Configuration.Delimiter is null
+                || hasQuotes && candidates.Count > 1;
             if (hasUninspectedRecords && (useSource || needsDialectCheck
                 && await TailRequiresInspectionAsync(path, sample, selected, cancellationToken)))
             {
                 using TextReader verificationSource = isPrefix ? OpenUtf8(path) : new StringReader(sample);
                 var verifiedRecords = await VerifySampleDialectAsync(
-                    verificationSource, selected, useSource, cancellationToken);
+                    verificationSource, selected, useSource, alternatives, cancellationToken);
                 if (verifiedRecords is null)
                 {
                     return null;
@@ -384,7 +411,7 @@ internal static class CsvPreviewNormalizer
                 length += (int)record.ContentLength + (record.Terminator?.Length ?? 0);
                 usesQuote |= record.UsesQuote;
                 usesEscape |= record.UsesEscape;
-                alternativeQuote |= record.HasAlternativeSyntax;
+                alternativeQuote |= record.HasAlternativeQuote;
                 conflictingDelimiter |= record.HasConflictingDelimiter;
                 if (record.Terminator is { } terminator)
                 {
@@ -516,11 +543,15 @@ internal static class CsvPreviewNormalizer
         TextReader source,
         DialectCandidate sample,
         bool requireUniformTerminators,
+        List<(DelimitedTextImportConfiguration Configuration, string? Record)> alternatives,
         CancellationToken cancellationToken)
     {
         long offset = 0;
         long records = 0;
         string? firstTerminator = null;
+        var standard = sample.Configuration.Delimiter is not null
+            && sample.Configuration is { Quote: '"', Escape: '"' };
+        var usesQuote = sample.UsesQuote;
         var result = await CsvStructureInspector.ScanRecordBoundariesAsync(
             source,
             sample.Configuration,
@@ -542,11 +573,22 @@ internal static class CsvPreviewNormalizer
                     }
                 }
 
+                if (!inSample && record.AlternativeEscape is { } escape)
+                {
+                    alternatives.Add((sample.Configuration, record.AmbiguousRecord));
+                    alternatives.Add((new(sample.Configuration.Delimiter, sample.Configuration.Encoding, false,
+                        sample.Configuration.Quote, escape, false), record.AmbiguousRecord));
+                    return false;
+                }
+
+                // A late doubled quote is valid CSV syntax. A competing escape, such as
+                // two backslashes inside a quoted field, still requires a decision.
+                usesQuote |= record.UsesQuote;
                 return inSample || (record.IsBlank || record.FieldCount == sample.Fields)
-                    && !record.HasAlternativeSyntax
+                    && (!record.HasAlternativeQuote || standard && usesQuote)
                     && !record.HasConflictingDelimiter
-                    && (sample.UsesQuote || !record.UsesQuote)
-                    && (sample.UsesEscape || !record.UsesEscape);
+                    && (standard || sample.UsesQuote || !record.UsesQuote)
+                    && (standard || sample.UsesEscape || !record.UsesEscape);
             },
             cancellationToken,
             checkQuote: !sample.UsesQuote,

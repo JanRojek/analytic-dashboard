@@ -1,5 +1,4 @@
 using AnalyticDashboard.Domain.Entities;
-using AnalyticDashboard.Domain.ValueObjects;
 
 namespace AnalyticDashboard.Api.Contracts.Datasets;
 
@@ -10,11 +9,11 @@ public sealed record ImportSessionResponse(
     long FileSizeBytes,
     ImportSessionStatus Status,
     long Revision,
-    DelimitedTextImportConfiguration? Configuration,
+    object? Configuration,
     DateTime CreatedAtUtc,
     DateTime ExpiresAtUtc,
     Guid? ConfirmedImportJobId,
-    DelimitedTextImportPlan? Plan = null
+    object? Plan = null
 )
 {
     public static ImportSessionResponse FromSession(ImportSession session)
@@ -26,11 +25,11 @@ public sealed record ImportSessionResponse(
             session.FileSizeBytes,
             session.Status,
             session.Revision,
-            (DelimitedTextImportConfiguration?)session.Configuration,
+            session.Configuration,
             session.CreatedAtUtc,
             session.ExpiresAtUtc,
             session.ConfirmedImportJobId,
-            (DelimitedTextImportPlan?)session.Plan
+            session.Plan
         );
     }
 }

@@ -1,11 +1,16 @@
 using System.Text;
+using System.Security.Cryptography;
 
+using AnalyticDashboard.Application.Common.Exceptions;
 using AnalyticDashboard.Application.Datasets.ImportSessions;
+using AnalyticDashboard.Application.Datasets.Persistence;
+using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Storage;
 
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace AnalyticDashboard.Infrastructure.Services.Import;
@@ -18,22 +23,49 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
     private readonly LocalFileStorage _fileStorage;
     private readonly DuckDbCsvImporter _importer;
     private readonly ILogger<DuckDbCsvImportValidator> _logger;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly TimeProvider _timeProvider;
 
     public DuckDbCsvImportValidator(
         LocalFileStorage fileStorage,
         DuckDbCsvImporter importer,
-        ILogger<DuckDbCsvImportValidator> logger)
+        ILogger<DuckDbCsvImportValidator> logger,
+        IServiceScopeFactory scopeFactory,
+        TimeProvider? timeProvider = null)
     {
         _fileStorage = fileStorage;
         _importer = importer;
         _logger = logger;
+        _scopeFactory = scopeFactory;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<CsvValidationSummary> ValidateAsync(
+    public Task<CsvValidationSummary> ValidateSessionAsync(
+        ImportSession session,
+        DelimitedTextImportPlan plan,
+        CancellationToken cancellationToken) =>
+        ValidateAsync(session.SourceStorageKey, plan, session, cancellationToken);
+
+    public Task<CsvValidationSummary> ValidateAsync(
         string sourceStorageKey,
         DelimitedTextImportPlan plan,
+        CancellationToken cancellationToken) =>
+        ValidateAsync(sourceStorageKey, plan, null, cancellationToken);
+
+    private async Task<CsvValidationSummary> ValidateAsync(
+        string sourceStorageKey,
+        DelimitedTextImportPlan plan,
+        ImportSession? session,
         CancellationToken cancellationToken)
     {
+        if (!ImportColumnSchema.HasSupportedTypes(plan.Columns))
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv,
+                "The import plan contains unsupported column types."
+            );
+        }
+
         if (!await Slots.WaitAsync(0, cancellationToken))
         {
             throw new CsvPreviewException(CsvPreviewFailure.Busy, "Import validation is busy.");
@@ -44,11 +76,19 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
 
         try
         {
-            return await _fileStorage.ExecuteWithReadLeaseAsync(
+            using var workspace = await _fileStorage.CreateWorkspaceAsync(timeout.Token);
+            var summary = await _fileStorage.ExecuteWithReadLeaseAsync(
                 sourceStorageKey,
-                (path, ct) => Task.Run(() => ValidateCoreAsync(path, plan, ct), ct),
+                (path, ct) => Task.Run(() => ValidateCoreAsync(path, workspace.Directory, plan, ct), ct),
                 timeout.Token
             );
+            if (session is null)
+            {
+                return summary;
+            }
+
+            // InstallAsync takes an exclusive namespace lock, after the read lease is released.
+            return await RetainAsync(session, plan, summary, workspace, timeout.Token);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -61,6 +101,10 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 CsvPreviewFailure.Timeout,
                 "Import validation exceeded its execution time limit."
             );
+        }
+        catch (StorageLeaseTimeoutException exception)
+        {
+            throw new CsvPreviewException(CsvPreviewFailure.Busy, exception.Message);
         }
         catch (Exception exception) when (exception is FileNotFoundException
             or DirectoryNotFoundException or StorageNamespaceClosedException)
@@ -85,11 +129,10 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
 
     private async Task<CsvValidationSummary> ValidateCoreAsync(
         string sourcePath,
+        DirectoryInfo workspace,
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken)
     {
-        var workspace = Directory.CreateTempSubdirectory("aperture-csv-validation-");
-
         try
         {
             var utf8Path = await CsvSourceEncoding.PrepareUtf8Async(
@@ -110,17 +153,22 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 cancellationToken
             );
 
-            ImportMetadata result;
-
             try
             {
-                result = await _importer.ConvertToParquetAsync(
+                await _importer.ConvertToParquetAsync(
                     prepared.Path,
                     Path.Combine(workspace.FullName, "validation.parquet"),
                     plan,
                     prepared.Terminator,
-                    cancellationToken
+                    prepared.ExpectedRowCount,
+                    cancellationToken,
+                    prepared.RepairSummary.HasChanges || plan.Configuration.SkipLeadingLines > 0
                 );
+            }
+            catch (DelimitedValueValidationException exception)
+            {
+                exception.Structure = prepared.Diagnostics;
+                throw;
             }
             catch (DuckDBException exception) when (exception.ErrorType is
                 DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
@@ -136,35 +184,116 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                     prepared.Diagnostics
                 );
             }
-
-            if (result.RowCount != prepared.ExpectedRowCount || result.ColumnCount != plan.Columns.Count)
+            catch (InvalidDataException)
             {
                 throw new CsvPreviewException(
                     CsvPreviewFailure.InvalidCsv,
-                    "DuckDB's result does not match the independently inspected record structure. No data has been imported."
+                    "The Parquet result does not match the validated schema and row count."
                 );
             }
 
             return new CsvValidationSummary(
-                result.RowCount,
+                checked((int)prepared.ExpectedRowCount),
                 prepared.RepairSummary,
                 prepared.Diagnostics,
                 contentSha256
             );
         }
-        finally
+        catch (DecoderFallbackException) when (plan.Configuration.Encoding == CsvFileEncoding.Utf8)
         {
-            try
+            // Locate the invalid byte only on failure, without an extra pass for valid imports.
+            await CsvSourceEncoding.DetectAsync(sourcePath, cancellationToken, requireUtf8: true);
+            throw;
+        }
+    }
+
+    private async Task<CsvValidationSummary> RetainAsync(
+        ImportSession session,
+        DelimitedTextImportPlan plan,
+        CsvValidationSummary summary,
+        LocalFileStorage.Workspace workspace,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IValidatedImportArtifactStore>();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var expires = now.Add(Timeout);
+        var path = Path.Combine(workspace.Directory.FullName, "validation.parquet");
+        var size = new FileInfo(path).Length;
+        var reservation = await store.ReserveAsync(session.OwnerId, session.Id, session.Revision, size,
+            expires < session.ExpiresAtUtc ? expires : session.ExpiresAtUtc, cancellationToken, workspace.Id);
+        if (reservation is null)
+        {
+            _logger.LogInformation("Retention budget unavailable for session {SessionId}.", session.Id);
+            return summary;
+        }
+
+        var validated = plan.WithValidation(summary.RowCount, summary.RepairSummary, summary.ContentSha256);
+        string? stagedDigest = null;
+        try
+        {
+            var result = await StageVerifiedAsync(path, store, reservation, cancellationToken);
+            await using var staged = result.File;
+            // Ready is charged once. Do not promote until the original has actually gone.
+            File.Delete(path);
+            stagedDigest = result.Digest;
+            var revision = await store.CompleteValidationAsync(session.OwnerId, session.Id, reservation.Id,
+                validated, size, stagedDigest, ct => _fileStorage.InstallAsync(staged, reservation.StorageKey, ct),
+                cancellationToken);
+            return summary with { RetainedRevision = revision };
+        }
+        catch
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await using var recovery = _scopeFactory.CreateAsyncScope();
+            var fresh = recovery.ServiceProvider.GetRequiredService<IValidatedImportArtifactStore>();
+            if (stagedDigest is not null)
             {
-                workspace.Delete(recursive: true);
+                var committed = await fresh.ResolveValidationAsync(reservation, validated, stagedDigest, deadline.Token);
+                if (committed is { } revision)
+                {
+                    return summary with { RetainedRevision = revision };
+                }
             }
-            catch (Exception exception)
+            else
             {
-                _logger.LogWarning(
-                    "Could not delete CSV validation workspace. ErrorType {ErrorType}.",
-                    exception.GetType().Name
-                );
+                await fresh.TryRetireReservationAsync(session.OwnerId, reservation.Id, deadline.Token);
             }
+            throw;
+        }
+    }
+
+    private async Task<(LocalStagedFile File, string Digest)> StageVerifiedAsync(
+        string path,
+        IValidatedImportArtifactStore store,
+        ValidatedImportArtifact reservation,
+        CancellationToken cancellationToken)
+    {
+        await using var file = File.OpenRead(path);
+        var digest = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken));
+        file.Position = 0;
+        var staged = await _fileStorage.StageAsync(file, reservation.Id, async ct =>
+        {
+            if (!await store.IsReservedAsync(reservation.OwnerId, reservation.Id, ct))
+            {
+                throw new OptimisticConcurrencyException("The reservation is no longer active.",
+                    new InvalidOperationException());
+            }
+        }, cancellationToken);
+        try
+        {
+            await using var copy = File.OpenRead(staged.Path);
+            if (copy.Length != reservation.SizeBytes
+                || Convert.ToHexString(await SHA256.HashDataAsync(copy, cancellationToken)) != digest)
+            {
+                throw new InvalidDataException("Staged Parquet does not match the validation output.");
+            }
+            return (staged, digest);
+        }
+        catch
+        {
+            await staged.DisposeAsync();
+            throw;
         }
     }
 }

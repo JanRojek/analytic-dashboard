@@ -4,6 +4,15 @@ using AnalyticDashboard.Domain.ValueObjects;
 
 namespace AnalyticDashboard.Infrastructure.Services.Import;
 
+public interface IValidatedArtifactExecutor
+{
+    Task<ImportArtifact> VerifyValidatedArtifactAsync(
+        ValidatedImportArtifact artifact,
+        IImportPlan plan,
+        CancellationToken cancellationToken
+    );
+}
+
 public interface IImportExecutor
 {
     bool SupportsSourceFormat(ImportSourceFormat sourceFormat);
@@ -11,7 +20,7 @@ public interface IImportExecutor
     Task<ImportArtifact> ImportAsync(
         string sourceStorageKey,
         string resultStorageDirectory,
-        IImportPlan? plan,
+        IImportPlan plan,
         CancellationToken cancellationToken
     );
 }

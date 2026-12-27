@@ -99,6 +99,22 @@ public sealed class DatasetDeletionStore : IDatasetDeletionStore
 
         _cleanupQueue.EnqueueDatasetDeletion(datasetId);
 
+        // A failed job is deleted by cascade. Keep its temporary bytes accounted for
+        // until the storage cleanup actually removes the retired file.
+        var retired = await _dbContext.ValidatedImportArtifacts
+            .Where(item => item.DatasetId == datasetId && item.OwnerId == ownerId
+                && item.State == ValidatedImportArtifactState.Retired && item.JobId != null)
+            .ToListAsync(cancellationToken);
+        foreach (var artifact in retired)
+        {
+            artifact.DetachRetiredJob();
+        }
+
+        if (retired.Count != 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         _dbContext.Datasets.Remove(dataset);
 
         await _dbContext.SaveChangesAsync(cancellationToken);

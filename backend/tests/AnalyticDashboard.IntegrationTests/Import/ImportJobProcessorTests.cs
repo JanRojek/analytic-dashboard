@@ -72,7 +72,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
         public Task<ImportArtifact> ImportAsync(
             string sourceStorageKey,
             string resultStorageDirectory,
-            IImportPlan? plan,
+            IImportPlan plan,
             CancellationToken cancellationToken)
         {
             CallCount++;
@@ -112,11 +112,12 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
 
         string? resultStorageKey = null;
 
-        var importJob = new ImportJob(
+        var importJob = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",
-            sourceStorageKey
+            sourceStorageKey,
+            CsvTestData.Plan(3, new("Name", "VARCHAR"), new("Am\"ount", "BIGINT"), new("Country", "VARCHAR"))
         );
 
         await using (var scope = _fixture.Services.CreateAsyncScope())
@@ -367,7 +368,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             $"tests/import-jobs/{Guid.NewGuid():N}/missing.csv";
 
 
-        var importJob = new ImportJob(
+        var importJob = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "missing.csv",
@@ -496,6 +497,77 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
+    [InlineData("2.5", "INTEGER")]
+    [InlineData("9007199254740993", "DOUBLE")]
+    public async Task ProcessNextAsync_ShouldRejectLossyHistoricalPlanEvenWithMatchingDigest(string value, string type)
+    {
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+        var dataset = new Dataset(Guid.NewGuid(), "Legacy import");
+        var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "sales.csv");
+        var key = $"datasets/{dataset.Id:N}/imports/{version.Id:N}/source.csv";
+        var bytes = Encoding.UTF8.GetBytes($"Amount\n{value}\n");
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var plan = new DelimitedTextImportPlan(
+            new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false),
+            [new("Amount", type)]
+        ).WithValidation(1, new CsvRepairSummary(0, 0, 0, 0, 0, 0), digest);
+
+        var job = CsvTestData.CreateJob(ImportSourceFormat.Csv, version.Id, "sales.csv", key, plan);
+        await storage.SaveAsync(key, new MemoryStream(bytes), CancellationToken);
+        try
+        {
+            db.AddRange(dataset, version, job);
+            await db.SaveChangesAsync(CancellationToken);
+            db.ChangeTracker.Clear();
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ImportJobProcessor>()
+                .ProcessNextAsync(CancellationToken));
+
+            var failed = await db.ImportJobs.AsNoTracking().SingleAsync(j => j.Id == job.Id, CancellationToken);
+            Assert.Equal(ImportJobStatus.Failed, failed.Status);
+            Assert.Contains("without loss", failed.ErrorMessage);
+            Assert.Equal(1L, failed.AttemptNumber);
+            var stored = await db.DatasetVersions.AsNoTracking().SingleAsync(v => v.Id == version.Id, CancellationToken);
+            Assert.Null(stored.StorageKey);
+            Assert.Equal(DatasetVersionStatus.Failed, stored.Status);
+            Assert.Null((await db.Datasets.AsNoTracking().SingleAsync(d => d.Id == dataset.Id, CancellationToken)).CurrentVersionId);
+        }
+        finally
+        {
+            await storage.DeleteAsync(key, CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_ShouldFailHistoricalJobWithoutPlanBeforeAccessingSource()
+    {
+        await using var scope = _fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var dataset = new Dataset(Guid.NewGuid(), "Legacy import");
+        var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "sales.csv");
+        var job = CsvTestData.CreateJob(ImportSourceFormat.Csv, version.Id, "sales.csv", "missing.csv");
+        db.AddRange(dataset, version, job);
+        await db.SaveChangesAsync(CancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE import_jobs SET "Plan" = NULL WHERE "Id" = {job.Id}""", CancellationToken);
+        db.ChangeTracker.Clear();
+
+        var processor = scope.ServiceProvider.GetRequiredService<ImportJobProcessor>();
+        Assert.True(await processor.ProcessNextAsync(CancellationToken));
+
+        var failed = await db.ImportJobs.AsNoTracking().SingleAsync(j => j.Id == job.Id, CancellationToken);
+        Assert.Equal(ImportJobStatus.Failed, failed.Status);
+        Assert.Contains("validated import plan", failed.ErrorMessage);
+        Assert.Equal(1L, failed.AttemptNumber);
+        var stored = await db.DatasetVersions.AsNoTracking().SingleAsync(v => v.Id == version.Id, CancellationToken);
+        Assert.Equal(DatasetVersionStatus.Failed, stored.Status);
+        Assert.Null(stored.StorageKey);
+        Assert.Null((await db.Datasets.AsNoTracking().SingleAsync(d => d.Id == dataset.Id, CancellationToken)).CurrentVersionId);
+        Assert.False(await processor.ProcessNextAsync(CancellationToken));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -510,7 +582,7 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             "sales.csv"
         );
 
-        var job = new ImportJob(
+        var job = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",
@@ -545,7 +617,8 @@ public sealed class ImportJobProcessorTests : IClassFixture<ApiFixture>
             services.GetRequiredService<IServiceScopeFactory>(),
             services.GetRequiredService<IOptions<ImportJobOptions>>(),
             TimeProvider.System,
-            NullLogger<ImportJobProcessor>.Instance
+            NullLogger<ImportJobProcessor>.Instance,
+            services.GetRequiredService<IValidatedImportArtifactStore>()
         );
 
         try

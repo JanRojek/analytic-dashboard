@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace AnalyticDashboard.Infrastructure.Storage;
 
 public sealed partial class LocalFileStorage
@@ -5,18 +7,32 @@ public sealed partial class LocalFileStorage
     private const string StagedFileExtension = ".stage";
     private string StagingDirectory => Path.Combine(_rootPath, ProtocolDirectory, "staging");
 
-    public async Task<LocalStagedFile> StageAsync(Stream content, CancellationToken cancellationToken)
+    public Task<LocalStagedFile> StageAsync(Stream content, CancellationToken cancellationToken) =>
+        StageAsync(content, Guid.NewGuid(), null, cancellationToken);
+
+    internal async Task<LocalStagedFile> StageAsync(
+        Stream content,
+        Guid stagingId,
+        Func<CancellationToken, Task>? checkReservation,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var fileName = Guid.NewGuid().ToString("N") + StagedFileExtension;
+        var fileName = stagingId.ToString("N") + StagedFileExtension;
         var path = Path.Combine(StagingDirectory, fileName);
         var leasePath = GetStagingLeasePath(fileName);
         var lease = await AcquireStagingLeaseAsync(leasePath, cancellationToken);
 
         try
         {
+            // A cleanup can win between reservation and acquisition of this lease.
+            if (checkReservation is not null)
+            {
+                await checkReservation(cancellationToken);
+            }
+
+            RejectReparsePoints(path);
             var output = new FileStream(
                 path,
                 FileMode.CreateNew,
@@ -30,6 +46,7 @@ public sealed partial class LocalFileStorage
             {
                 await using (output)
                 {
+                    _logger.LogDebug("Local storage staging file {StagingId} opened.", stagingId);
                     await content.CopyToAsync(output, cancellationToken);
                     await output.FlushAsync(cancellationToken);
                     output.Flush(flushToDisk: true);
@@ -58,6 +75,31 @@ public sealed partial class LocalFileStorage
         {
             await lease.DisposeAsync();
             throw;
+        }
+    }
+
+    internal async Task<bool> TryWithStagingCleanupLeaseAsync(
+        Guid stagingId,
+        Func<string, CancellationToken, Task<bool>> operation,
+        CancellationToken cancellationToken)
+    {
+        var fileName = stagingId.ToString("N") + StagedFileExtension;
+        var leasePath = GetStagingLeasePath(fileName);
+        CreateStorageDirectory(Path.GetDirectoryName(leasePath)!);
+        RejectReparsePoints(leasePath);
+        FileStream lease;
+        try
+        {
+            lease = OpenControl(leasePath, FileMode.OpenOrCreate);
+        }
+        catch (IOException exception) when (IsSharingViolation(exception))
+        {
+            return false;
+        }
+
+        await using (lease)
+        {
+            return await operation(Path.Combine(StagingDirectory, fileName), cancellationToken);
         }
     }
 

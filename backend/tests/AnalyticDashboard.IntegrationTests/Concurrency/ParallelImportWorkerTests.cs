@@ -7,6 +7,7 @@ using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Repositories;
 using AnalyticDashboard.Infrastructure.Services.Import;
@@ -266,6 +267,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
             var result = await sourceScope.ServiceProvider.GetRequiredService<DuckDbCsvImporter>().ImportAsync(
                 seed.Jobs[0].SourceStorageKey,
                 $"datasets/{seed.Datasets[0].Id:N}/versions/{seed.Versions[0].Id:N}/attempts",
+                Assert.IsType<DelimitedTextImportPlan>(seed.Jobs[0].Plan),
                 cancellationToken
             );
             Assert.NotEqual(staleKey, result.StorageKey);
@@ -469,6 +471,8 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
         services.AddScoped<IImportExecutor>(provider =>
             provider.GetRequiredService<DuckDbCsvImporter>()
         );
+        services.AddSingleton(Options.Create(new ImportArtifactRetentionOptions()));
+        services.AddScoped<IValidatedImportArtifactStore, ValidatedImportArtifactStore>();
         services.AddScoped<ImportJobProcessor>();
         services.AddSingleton<ImportJobWorker>();
     }
@@ -507,7 +511,7 @@ public sealed class ParallelImportWorkerTests : IClassFixture<ApiFixture>
                 ImportSourceFormat.Csv,
                 "source.csv"
             );
-            var job = new ImportJob(
+            var job = CsvTestData.CreateJob(
                 ImportSourceFormat.Csv,
                 version.Id,
                 "source.csv",

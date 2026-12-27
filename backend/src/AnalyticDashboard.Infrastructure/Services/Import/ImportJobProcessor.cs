@@ -1,5 +1,9 @@
 ﻿using AnalyticDashboard.Application.Datasets.Persistence;
 
+using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Infrastructure.Storage;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,6 +18,7 @@ public sealed class ImportJobProcessor
     private readonly ImportJobOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ImportJobProcessor> _logger;
+    private readonly IValidatedImportArtifactStore _artifacts;
 
     public ImportJobProcessor(
         IImportJobRepository importJobRepository,
@@ -21,7 +26,8 @@ public sealed class ImportJobProcessor
         IServiceScopeFactory scopeFactory,
         IOptions<ImportJobOptions> options,
         TimeProvider timeProvider,
-        ILogger<ImportJobProcessor> logger)
+        ILogger<ImportJobProcessor> logger,
+        IValidatedImportArtifactStore artifacts)
     {
         _importJobRepository = importJobRepository;
         _importExecutors = importExecutors;
@@ -29,6 +35,7 @@ public sealed class ImportJobProcessor
         _options = options.Value;
         _timeProvider = timeProvider;
         _logger = logger;
+        _artifacts = artifacts;
     }
 
     public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
@@ -136,26 +143,51 @@ public sealed class ImportJobProcessor
         CancellationToken conversionToken,
         CancellationToken cancellationToken)
     {
-        var resultStorageDirectory =
-            $"datasets/{workItem.Dataset.Id:N}/versions/{workItem.Version.Id:N}/attempts";
         ImportArtifact importResult;
 
         try
         {
+            var plan = workItem.Job.Plan;
+            if (plan?.ValidatedRowCount is null)
+            {
+                throw new PermanentImportException(
+                    "A validated import plan is required. Start a new import session.",
+                    new InvalidDataException("Missing validated import plan."),
+                    "missing_import_plan"
+                );
+            }
+
             var format = workItem.Job.SourceFormat;
+
+            var retained = format.IsDelimitedText() || workItem.Job.RequiresValidatedArtifact
+                ? await _artifacts.GetForJobAsync(workItem, conversionToken)
+                : null;
+            if (workItem.Job.RequiresValidatedArtifact && retained is null)
+            {
+                throw new InvalidDataException("A validated artifact is required.");
+            }
 
             var executor = _importExecutors.SingleOrDefault(executor => executor.SupportsSourceFormat(format))
                 ?? throw new InvalidOperationException($"No import executor registered for format {format}.");
 
-            importResult = await Task.Run(
-                () => executor.ImportAsync(
-                    workItem.Job.SourceStorageKey,
-                    resultStorageDirectory,
-                    workItem.Job.Plan,
-                    conversionToken
-                ),
-                conversionToken
-            );
+            if (retained is null)
+            {
+                var resultStorageDirectory =
+                    $"datasets/{workItem.Dataset.Id:N}/versions/{workItem.Version.Id:N}/attempts";
+                importResult = await Task.Run(
+                    () => executor.ImportAsync(workItem.Job.SourceStorageKey, resultStorageDirectory, plan, conversionToken),
+                    conversionToken);
+            }
+            else if (executor is IValidatedArtifactExecutor prepared)
+            {
+                importResult = await Task.Run(
+                    () => prepared.VerifyValidatedArtifactAsync(retained, plan, conversionToken), conversionToken);
+            }
+            else
+            {
+                throw new InvalidDataException("The selected executor cannot verify the assigned artifact.");
+            }
+
             conversionToken.ThrowIfCancellationRequested();
         }
         catch (Exception) when (conversionToken.IsCancellationRequested)
@@ -167,7 +199,8 @@ public sealed class ImportJobProcessor
         catch (Exception exception) when (
             exception is FileNotFoundException
             or DirectoryNotFoundException
-            or PermanentImportException)
+            or PermanentImportException
+            || exception is InvalidDataException && workItem.Job.RequiresValidatedArtifact)
         {
             var failed = await _importJobRepository.TryFailAsync(
                 workItem,
@@ -193,6 +226,13 @@ public sealed class ImportJobProcessor
             }
 
             return true;
+        }
+        catch (StorageLeaseTimeoutException)
+        {
+            _logger.LogWarning(
+                "Import job {ImportJobId} attempt {AttemptNumber} timed out waiting for a storage lease.",
+                workItem.Job.Id, workItem.AttemptNumber);
+            return false;
         }
         catch (Exception exception)
         {
@@ -225,7 +265,7 @@ public sealed class ImportJobProcessor
                 return true;
             }
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
             _logger.LogWarning(
                 "Import job {ImportJobId} attempt {AttemptNumber} finalization failed; verifying its commit in a fresh scope. ErrorType {ErrorType}.",
@@ -234,15 +274,26 @@ public sealed class ImportJobProcessor
                 exception.GetType().Name
             );
 
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await using var verificationScope = _scopeFactory.CreateAsyncScope();
             var repository = verificationScope.ServiceProvider.GetRequiredService<IImportJobRepository>();
             var completed = await repository.IsCompletedAsync(
                 workItem,
                 importResult,
-                cancellationToken
+                deadline.Token
             );
             if (!completed)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (exception is InvalidDataException && workItem.Job.RequiresValidatedArtifact)
+                {
+                    if (!await repository.TryFailAsync(workItem, CreateErrorMessage(exception), cancellationToken))
+                    {
+                        LogOwnershipLost(workItem);
+                    }
+                    return true;
+                }
+
                 throw;
             }
 
@@ -324,6 +375,7 @@ public sealed class ImportJobProcessor
         {
             FileNotFoundException or DirectoryNotFoundException =>
                 "Import source is unavailable.",
+            InvalidDataException => "The validated import artifact does not match the approved import.",
             PermanentImportException permanentException
                 => permanentException.Message,
             _ => "Import failed."

@@ -7,5 +7,6 @@ public sealed record ImportSessionValidationRequest(
     IReadOnlyList<string>? ColumnTypes,
     CsvRepairOptions? RepairOptions = null,
     IReadOnlyList<CsvManualCorrectionRequest?>? ManualCorrections = null,
-    IReadOnlyList<CsvFragmentCorrectionRequest?>? FragmentCorrections = null
+    IReadOnlyList<CsvFragmentCorrectionRequest?>? FragmentCorrections = null,
+    IReadOnlyList<string?>? DateFormats = null
 );

@@ -224,7 +224,16 @@ export function useImportDataset() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (upload: File) => adapter.importCsv(upload),
+    mutationFn: (input: {
+      sessionId: string;
+      revision: number;
+      name: string;
+    }) =>
+      adapter.importSessions.confirm(
+        input.sessionId,
+        input.revision,
+        input.name,
+      ),
 
     onSuccess: async () => {
       await queryClient.invalidateQueries({

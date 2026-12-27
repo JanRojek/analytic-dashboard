@@ -123,7 +123,7 @@ public sealed class OwnerWriteTransactionTests : IClassFixture<ApiFixture>
             TimeSpan.FromHours(1)
         );
         var configuration = new DelimitedTextImportConfiguration(',', CsvFileEncoding.Utf8, true, '"', '"', false);
-        CsvImportColumn[] columns = [new("Amount", "BIGINT")];
+        ImportColumnDefinition[] columns = [new("Amount", "BIGINT")];
 
         session.MarkReady(now);
         session.SetPreview(new DelimitedTextImportPlan(configuration, columns), now);

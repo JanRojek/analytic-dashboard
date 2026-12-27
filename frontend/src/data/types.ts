@@ -1,3 +1,5 @@
+import type { ImportSessions } from "./importSessions";
+
 export type DataMode = "demo" | "api";
 export type Aggregation = "Sum" | "Average" | "Min" | "Max" | "Count";
 export type WidgetType = "Kpi" | "BarChart" | "LineChart" | "PieChart";
@@ -105,6 +107,9 @@ export interface ColumnProfile {
   min: string | null;
   max: string | null;
   avg: number | null;
+  avgIsApproximate?: boolean;
+  avgExactValue?: string | null;
+  avgError?: string | null;
 }
 export type DataRow = Record<string, string | null>;
 
@@ -197,6 +202,8 @@ export interface QueryConfig {
 export interface QueryItem {
   label: string | null;
   value: number;
+  exactValue?: string | null;
+  isApproximate?: boolean;
 }
 export interface WidgetInput extends QueryConfig {
   datasetId: string;
@@ -246,7 +253,7 @@ export interface DataAdapter {
     page: number,
     pageSize: number,
   ): Promise<DatasetRowsPage>;
-  importCsv(file: File): Promise<{ datasetId: string }>;
+  importSessions: ImportSessions;
   deleteDataset(datasetId: string): Promise<void>;
   query(datasetId: string, config: QueryConfig): Promise<QueryItem[]>;
   listDashboards(

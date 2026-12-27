@@ -123,7 +123,7 @@ public sealed class GetDashboardByIdEndpointTests : IClassFixture<ApiFixture>
 
         dataset.PublishVersion(readyVersion.Id);
 
-        var failedJob = new ImportJob(
+        var failedJob = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             failedVersion.Id,
             "expenses.csv",

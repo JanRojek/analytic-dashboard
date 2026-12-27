@@ -6,13 +6,17 @@ public sealed class CsvPreviewException : Exception
 
     public CsvStructuralDiagnostics? Diagnostics { get; }
 
+    public IReadOnlyList<CsvPreviewAlternative>? Alternatives { get; }
+
     public CsvPreviewException(
         CsvPreviewFailure failure,
         string message,
-        CsvStructuralDiagnostics? diagnostics = null)
+        CsvStructuralDiagnostics? diagnostics = null,
+        IReadOnlyList<CsvPreviewAlternative>? alternatives = null)
         : base(message)
     {
         Failure = failure;
         Diagnostics = diagnostics;
+        Alternatives = alternatives;
     }
 }

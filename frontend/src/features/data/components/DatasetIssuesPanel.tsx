@@ -1,4 +1,4 @@
-﻿import { Button } from "@mantine/core";
+import { Button } from "@mantine/core";
 
 import type { ColumnProfile, DatasetProfile } from "../../../data/types";
 
@@ -63,9 +63,15 @@ export function DatasetIssuesPanel({
             <div>
               <dt>Average</dt>
               <dd>
-                {selectedField.avg === null
-                  ? "—"
-                  : selectedField.avg.toLocaleString()}
+                {selectedField.avgError
+                  ? "Average outside the numeric range"
+                  : selectedField.avg === null
+                    ? "—"
+                    : (selectedField.avgExactValue ??
+                      (selectedField.avgIsApproximate ? "≈ " : "") +
+                        selectedField.avg.toLocaleString("en", {
+                          maximumSignificantDigits: 15,
+                        }))}
               </dd>
             </div>
           )}

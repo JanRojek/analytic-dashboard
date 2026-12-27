@@ -107,6 +107,7 @@ public sealed class DuckDbImportResourceTests : IClassFixture<ApiFixture>
             }
             bytes.Position = 0;
             await storage.SaveAsync(sourceKey, bytes, cancellationToken);
+            var plan = CsvTestData.Plan(50000, new("Id", "BIGINT"), new("Payload", "VARCHAR"));
             var limited = new DuckDbCsvImporter(
                 storage,
                 NullLogger<DuckDbCsvImporter>.Instance,
@@ -119,11 +120,11 @@ public sealed class DuckDbImportResourceTests : IClassFixture<ApiFixture>
             );
 
             await Assert.ThrowsAsync<DuckDBException>(() =>
-                limited.ImportAsync(sourceKey, directory + "/limited", cancellationToken)
+                limited.ImportAsync(sourceKey, directory + "/limited", plan, cancellationToken)
             );
 
             var normal = scope.ServiceProvider.GetRequiredService<DuckDbCsvImporter>();
-            var result = await normal.ImportAsync(sourceKey, directory + "/normal", cancellationToken);
+            var result = await normal.ImportAsync(sourceKey, directory + "/normal", plan, cancellationToken);
             Assert.Equal(50000, result.RowCount);
             Assert.Equal(2, result.ColumnCount);
             Assert.True(await storage.ExistsAsync(result.StorageKey, cancellationToken));

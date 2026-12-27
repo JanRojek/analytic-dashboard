@@ -1,4 +1,4 @@
-﻿.canvas-loading {
+.canvas-loading {
   max-width: 1050px;
   padding: 40px;
   margin: 0 auto;
@@ -429,7 +429,7 @@ body.aperture-canvas-interacting * {
   padding: 7px 0 14px;
 }
 
-.canvas-chart .chart-kpi strong {
+.canvas-chart .chart-kpi strong:not(.long-value) {
   font-size: clamp(32px, 3.2vw, 46px);
 }
 

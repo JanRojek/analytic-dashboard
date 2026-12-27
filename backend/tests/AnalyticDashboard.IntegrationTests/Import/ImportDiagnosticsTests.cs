@@ -4,9 +4,11 @@ using System.Text;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Application.Storage;
 using AnalyticDashboard.Domain.Entities;
+using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data;
 using AnalyticDashboard.Infrastructure.Repositories;
 using AnalyticDashboard.Infrastructure.Services.Import;
+using AnalyticDashboard.Infrastructure.Storage;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,8 +32,10 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
     [InlineData("missing")]
     [InlineData("directory_missing")]
     [InlineData("invalid_csv")]
+    [InlineData("invalid_schema")]
     [InlineData("conversion_error")]
     [InlineData("unexpected")]
+    [InlineData("lease_timeout")]
     [InlineData("host_cancelled")]
     [InlineData("fenced")]
     public async Task Processing_ShouldIdentifyAttemptOutcomeAndDuration_WithoutLoggingPrivateData(
@@ -56,11 +60,14 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             ImportSourceFormat.Csv,
             "private-person@example.com.csv"
         );
-        var job = new ImportJob(
+        var job = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             version.OriginalFileName,
-            $"datasets/{dataset.Id:N}/private-person@example.com/source.csv"
+            $"datasets/{dataset.Id:N}/private-person@example.com/source.csv",
+            outcome == "conversion_error"
+                ? CsvTestData.Plan(40001, new ImportColumnDefinition("Value", "BIGINT"))
+                : CsvTestData.Plan(1, new("Category", "VARCHAR"), new("Value", "BIGINT"))
         );
         context.AddRange(dataset, version, job);
         await context.SaveChangesAsync(token);
@@ -79,6 +86,14 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             if (outcome == "unexpected")
             {
                 throw new IOException("PRIVATE_CSV_VALUE private-person@example.com");
+            }
+            if (outcome == "lease_timeout")
+            {
+                throw new StorageLeaseTimeoutException(new OperationCanceledException());
+            }
+            if (outcome == "invalid_schema")
+            {
+                throw new InvalidDataException("Injected ordinary conversion failure.");
             }
             if (outcome == "directory_missing")
             {
@@ -119,7 +134,8 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             options,
             TimeProvider.System,
-            logs
+            logs,
+            scope.ServiceProvider.GetRequiredService<IValidatedImportArtifactStore>()
         );
 
         try
@@ -168,8 +184,8 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             var expectedMessage = outcome switch
             {
                 "completed" => "completed with",
-                "missing" or "directory_missing" or "invalid_csv" or "conversion_error" => "failed permanently",
-                "unexpected" => "shortened its lease for recovery",
+                "missing" or "directory_missing" or "invalid_csv" or "invalid_schema" or "conversion_error" => "failed permanently",
+                "unexpected" or "lease_timeout" => "shortened its lease for recovery",
                 "host_cancelled" => "cancelled because the host is stopping",
                 _ => "no longer owns the job"
             };
@@ -190,7 +206,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             Assert.Equal(outcome switch
             {
                 "completed" => ImportJobStatus.Completed,
-                "missing" or "directory_missing" or "invalid_csv" or "conversion_error" => ImportJobStatus.Failed,
+                "missing" or "directory_missing" or "invalid_csv" or "invalid_schema" or "conversion_error" => ImportJobStatus.Failed,
                 _ => ImportJobStatus.Running
             }, savedJob.Status);
             Assert.Equal(outcome == "fenced" ? 2L : 1L, savedJob.AttemptNumber);
@@ -204,8 +220,9 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             Assert.Equal(outcome switch
             {
                 "missing" or "directory_missing" => "Import source is unavailable.",
-                "invalid_csv" => "The delimited text format is invalid.",
-                "conversion_error" => "The source values do not match the detected column types.",
+                "invalid_csv" => "The source does not match the validated import plan.",
+                "invalid_schema" => "The Parquet result does not match the import schema.",
+                "conversion_error" => "Numeric values cannot be converted without loss. Choose a compatible type or VARCHAR.",
                 _ => null
             }, savedJob.ErrorMessage);
         }
@@ -238,7 +255,7 @@ public sealed class ImportDiagnosticsTests : IClassFixture<ApiFixture>
             ImportSourceFormat.Csv,
             "private-person@example.com.csv"
         );
-        var job = new ImportJob(
+        var job = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             version.OriginalFileName,

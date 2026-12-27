@@ -16,6 +16,7 @@ public class AppDbContext : IdentityUserContext<ApplicationUser, Guid>, IUnitOfW
     public DbSet<DatasetVersion> DatasetVersions => Set<DatasetVersion>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ImportSession> ImportSessions => Set<ImportSession>();
+    public DbSet<ValidatedImportArtifact> ValidatedImportArtifacts => Set<ValidatedImportArtifact>();
     public DbSet<Dashboard> Dashboards => Set<Dashboard>();
     public DbSet<Widget> Widgets => Set<Widget>();
     public DbSet<StorageCleanupJob> StorageCleanupJobs => Set<StorageCleanupJob>();

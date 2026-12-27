@@ -184,6 +184,24 @@ public sealed class ImportJobRepository : IImportJobRepository
             artifact.QualityIssueCount,
             artifact.ParquetFileSizeBytes
         );
+        var retained = await _dbContext.ValidatedImportArtifacts
+            .SingleOrDefaultAsync(item => item.JobId == job.Id, cancellationToken);
+        if (job.RequiresValidatedArtifact != (retained is not null))
+        {
+            throw new InvalidDataException("The job does not have its expected validated artifact.");
+        }
+
+        if (retained is not null)
+        {
+            try
+            {
+                retained.Publish(job, workItem.Dataset.OwnerId, version, artifact.ParquetSha256);
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new InvalidDataException("The assigned artifact failed the publication checks.", exception);
+            }
+        }
         job.MarkCompleted();
 
         var versionChanges = await _dbContext.DatasetVersions
@@ -238,7 +256,7 @@ public sealed class ImportJobRepository : IImportJobRepository
             StorageCleanupQueue.InvalidateDashboardThumbnail(_dbContext, dashboard);
         }
 
-        if (affectedDashboards.Count > 0)
+        if (affectedDashboards.Count > 0 || retained is not null)
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
@@ -248,12 +266,16 @@ public sealed class ImportJobRepository : IImportJobRepository
         return ImportJobCompletionOutcome.Completed;
     }
 
-    public Task<bool> IsCompletedAsync(
+    public async Task<bool> IsCompletedAsync(
         ImportJobWorkItem workItem,
         ImportArtifact artifact,
         CancellationToken cancellationToken)
     {
-        return (
+        // A fresh verifier must wait for an outstanding COMMIT before deciding there was a rollback.
+        await using var fence = _dbContext.Database.CurrentTransaction is null
+            ? await _transactionFactory.BeginAsync(workItem.Dataset.OwnerId, cancellationToken)
+            : null;
+        return await (
             from job in _dbContext.ImportJobs.AsNoTracking()
             join version in _dbContext.DatasetVersions.AsNoTracking()
                 on job.DatasetVersionId equals version.Id
@@ -264,6 +286,7 @@ public sealed class ImportJobRepository : IImportJobRepository
                 && dataset.Id == workItem.Dataset.Id
                 && dataset.OwnerId == workItem.Dataset.OwnerId
                 && job.AttemptNumber == workItem.AttemptNumber
+                && job.RequiresValidatedArtifact == workItem.Job.RequiresValidatedArtifact
                 && job.Status == ImportJobStatus.Completed
                 && version.Status == DatasetVersionStatus.Ready
                 && version.StorageKey == artifact.StorageKey
@@ -271,6 +294,9 @@ public sealed class ImportJobRepository : IImportJobRepository
                 && version.ColumnCount == artifact.ColumnCount
                 && version.QualityIssueCount == artifact.QualityIssueCount
                 && version.ParquetFileSizeBytes == artifact.ParquetFileSizeBytes
+                && (!job.RequiresValidatedArtifact || _dbContext.ValidatedImportArtifacts.Any(item =>
+                    item.JobId == job.Id && item.State == ValidatedImportArtifactState.Published
+                    && item.StorageKey == artifact.StorageKey && item.ParquetSha256 == artifact.ParquetSha256))
             select job.Id
         ).AnyAsync(cancellationToken);
     }
@@ -297,6 +323,7 @@ public sealed class ImportJobRepository : IImportJobRepository
 
         version.MarkFailed();
         job.MarkFailed(errorMessage);
+        await RetireFailedArtifactAsync(job, cancellationToken);
 
         var versionChanges = await _dbContext.DatasetVersions
             .Where(item => item.Id == version.Id && item.Status == DatasetVersionStatus.Pending)
@@ -486,6 +513,7 @@ public sealed class ImportJobRepository : IImportJobRepository
 
         if (job.Status == ImportJobStatus.Failed)
         {
+            await RetireFailedArtifactAsync(job, cancellationToken);
             var changed = await _dbContext.DatasetVersions
                 .Where(version => version.Id == job.DatasetVersionId && version.Status == DatasetVersionStatus.Pending)
                 .ExecuteUpdateAsync(
@@ -512,6 +540,22 @@ public sealed class ImportJobRepository : IImportJobRepository
         return true;
     }
 
+    private async Task RetireFailedArtifactAsync(ImportJob job, CancellationToken cancellationToken)
+    {
+        if (!job.RequiresValidatedArtifact)
+        {
+            return;
+        }
+
+        var artifact = await _dbContext.ValidatedImportArtifacts
+            .SingleOrDefaultAsync(item => item.JobId == job.Id, cancellationToken);
+        if (artifact?.State == ValidatedImportArtifactState.Assigned)
+        {
+            artifact.RetireFailedJob(job);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     private async Task<ImportJob?> GetOwnedRunningJobAsync(
         ImportJobWorkItem workItem,
         CancellationToken cancellationToken)
@@ -521,6 +565,14 @@ public sealed class ImportJobRepository : IImportJobRepository
                 SELECT job.*
                 FROM import_jobs AS job
                 WHERE job."Id" = {workItem.Job.Id}
+                  AND job."DatasetVersionId" = {workItem.Version.Id}
+                  AND EXISTS (
+                      SELECT 1 FROM dataset_versions AS version
+                      JOIN datasets AS dataset ON dataset."Id" = version."DatasetId"
+                      WHERE version."Id" = job."DatasetVersionId"
+                        AND dataset."Id" = {workItem.Dataset.Id}
+                        AND dataset."OwnerId" = {workItem.Dataset.OwnerId}
+                  )
                   AND job."AttemptNumber" = {workItem.AttemptNumber}
                   AND job."Status" = {ImportJobStatus.Running.ToString()}
                   AND job."LeaseExpiresAtUtc" > clock_timestamp()

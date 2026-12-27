@@ -100,7 +100,18 @@ test("demo pages are disjoint, deterministic, and selected details remain availa
 test("demo uses stored dashboard links and preserves metadata after a no-op rename", async () => {
   await withDatasets(0, async () => {
     const file = new File(["Product,Price\nŻur,12"], "food.csv");
-    const { datasetId } = await demoAdapter.importCsv(file);
+    const imports = demoAdapter.importSessions;
+    const upload = await imports.upload(file);
+    const preview = await imports.preview(upload.id, upload.revision, null);
+    const validated = await imports.validate(upload.id, preview.revision, [
+      "VARCHAR",
+      "VARCHAR",
+    ]);
+    const { datasetId } = await imports.confirm(
+      upload.id,
+      validated.revision,
+      "food",
+    );
     const created = await demoAdapter.getDataset(datasetId);
     assert.equal(created.currentVersion.sourceFileSizeBytes, file.size);
     assert.equal(created.currentVersion.parquetFileSizeBytes, null);

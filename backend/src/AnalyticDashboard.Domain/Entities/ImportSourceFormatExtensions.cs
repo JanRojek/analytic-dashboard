@@ -11,6 +11,7 @@ public static class ImportSourceFormatExtensions
         {
             ImportSourceFormat.Csv => ".csv",
             ImportSourceFormat.Tsv => ".tsv",
+            ImportSourceFormat.Xlsx => ".xlsx",
             _ => throw new ArgumentOutOfRangeException(nameof(sourceFormat))
         };
     }

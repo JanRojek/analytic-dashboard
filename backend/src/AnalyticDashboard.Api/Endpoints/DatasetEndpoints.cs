@@ -12,8 +12,6 @@ using AnalyticDashboard.Application.Datasets.GetDatasetProfile;
 using AnalyticDashboard.Application.Datasets.GetDatasetRows;
 using AnalyticDashboard.Application.Datasets.GetDatasets;
 using AnalyticDashboard.Application.Datasets.GetImportStatus;
-using AnalyticDashboard.Application.Datasets.ImportCsvDataset;
-using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.GetDatasetUsage;
 using AnalyticDashboard.Application.Datasets.RenameDataset;
 using AnalyticDashboard.Domain.Analytics;
@@ -27,10 +25,6 @@ namespace AnalyticDashboard.Api.Endpoints;
 
 public static class DatasetEndpoints
 {
-    private const long MaxCsvFileBytes = ImportSessionLimits.MaxDelimitedTextFileBytes;
-
-    private const long MaxCsvRequestBytes = ImportSessionLimits.MaxDelimitedTextRequestBytes;
-
     public static IEndpointRouteBuilder MapDatasetEndpoints(
         this IEndpointRouteBuilder app)
     {
@@ -41,95 +35,6 @@ public static class DatasetEndpoints
             .ProducesProblem(
                 StatusCodes.Status500InternalServerError
             );
-
-        datasets.MapPost("/import/csv", async (
-            IFormFile file,
-            HttpRequest request,
-            ImportCsvDatasetHandler handler,
-            ClaimsPrincipal user,
-            CancellationToken cancellationToken) =>
-        {
-            if (!string.Equals(
-                request.Headers["X-Aperture-Request"].ToString(),
-                "fetch",
-                StringComparison.Ordinal))
-            {
-                return Results.StatusCode(
-                    StatusCodes.Status403Forbidden
-                );
-            }
-
-            if (!user.TryGetUserId(out var ownerId))
-            {
-                return Results.Unauthorized();
-            }
-
-            if (file.Length == 0)
-            {
-                return Results.ValidationProblem(
-                    new Dictionary<string, string[]>
-                    {
-                        ["File"] = ["File cannot be empty."]
-                    }
-                );
-            }
-
-            if (file.Length > MaxCsvFileBytes)
-            {
-                return Results.Problem(
-                    statusCode: StatusCodes.Status413PayloadTooLarge,
-                    title: "CSV file too large",
-                    detail: "The CSV file cannot exceed 1 GiB."
-                );
-            }
-
-            await using var stream = file.OpenReadStream();
-
-            var command = new ImportCsvDatasetCommand(
-                ownerId,
-                stream,
-                file.FileName,
-                file.Length
-            );
-
-            var result = await handler.HandleAsync(
-                command,
-                cancellationToken
-            );
-
-            return result switch
-            {
-                ImportCsvDatasetResult.Accepted accepted =>
-                    Results.Accepted(
-                        value: new ImportCsvDatasetResponse(
-                            accepted.DatasetId,
-                            accepted.DatasetVersionId,
-                            accepted.ImportJobId
-                        )
-                    ),
-
-                ImportCsvDatasetResult.InvalidFile invalid =>
-                    Results.ValidationProblem(
-                        new Dictionary<string, string[]>
-                        {
-                            ["File"] = [invalid.Message]
-                        }
-                    ),
-
-                _ => throw new UnreachableException()
-            };
-        })
-        .WithName("ImportCsvDataset")
-        .DisableAntiforgery()
-        .WithMetadata(
-            new RequestSizeLimitAttribute(MaxCsvRequestBytes),
-            new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxCsvFileBytes }
-        )
-        .Produces<ImportCsvDatasetResponse>(StatusCodes.Status202Accepted)
-        .ProducesValidationProblem()
-        .Produces(StatusCodes.Status401Unauthorized)
-        .Produces(StatusCodes.Status403Forbidden)
-        .ProducesProblem(StatusCodes.Status413PayloadTooLarge);
 
         datasets.MapGet("", async (
             GetDatasetsHandler handler,
@@ -500,7 +405,10 @@ public static class DatasetEndpoints
                                         column.NullCount,
                                         column.Min,
                                         column.Max,
-                                        column.Avg
+                                        column.Avg,
+                                        column.AvgIsApproximate,
+                                        column.AvgExactValue,
+                                        column.AvgError
                                     )
                                 )
                                 .ToList(),
@@ -636,7 +544,9 @@ public static class DatasetEndpoints
                                 .Select(item =>
                                     new QueryDatasetItemResponse(
                                         item.Label,
-                                        item.Value
+                                        item.Value,
+                                        item.ExactValue,
+                                        item.IsApproximate
                                     )
                                 )
                                 .ToList()

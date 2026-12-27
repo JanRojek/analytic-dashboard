@@ -77,17 +77,22 @@ public sealed partial class LocalFileStorage
             throw new ArgumentException("A read lease requires a file key inside the dataset namespace.", nameof(storageKey));
         }
 
-        var guard = await AcquireSharedNamespaceAsync(datasetId, cancellationToken);
-        if (guard is null)
+        var guard = await WithLeaseDeadlineAsync(async token =>
         {
-            if (!File.Exists(path))
+            var guard = await AcquireSharedNamespaceAsync(datasetId, token);
+            if (guard is null)
             {
-                throw new FileNotFoundException("The dataset artifact does not exist.", path);
+                if (!File.Exists(path))
+                {
+                    throw new FileNotFoundException("The dataset artifact does not exist.", path);
+                }
+                await InitializeLegacyReadNamespaceAsync(datasetId, token);
+                guard = await AcquireSharedNamespaceAsync(datasetId, token)
+                    ?? throw new IOException("Dataset namespace marker disappeared during read acquisition.");
             }
-            await InitializeLegacyReadNamespaceAsync(datasetId, cancellationToken);
-            guard = await AcquireSharedNamespaceAsync(datasetId, cancellationToken)
-                ?? throw new IOException("Dataset namespace marker disappeared during read acquisition.");
-        }
+
+            return guard;
+        }, cancellationToken);
 
         await using (guard)
         {
@@ -101,6 +106,64 @@ public sealed partial class LocalFileStorage
         }
     }
 
+    internal Task<TResult> ExecuteWithReadLeaseAsync<TResult>(
+        string sourceKey,
+        string artifactKey,
+        Func<string, string, CancellationToken, Task<TResult>> operation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var datasetId = GetDatasetNamespace(sourceKey);
+        if (datasetId is null || GetDatasetNamespace(artifactKey) != datasetId
+            || artifactKey.Split('/').Length < 3 || artifactKey == sourceKey)
+        {
+            throw new ArgumentException("Both files must be inside the same dataset namespace.");
+        }
+
+        return ExecuteWithReadLeaseAsync(sourceKey, (sourcePath, token) =>
+        {
+            var artifactPath = ResolvePath(artifactKey);
+            if (!File.Exists(artifactPath))
+            {
+                throw new FileNotFoundException("The validated artifact does not exist.", artifactPath);
+            }
+
+            _logger.LogDebug("Local storage paired read lease acquired for {NamespaceId}.", datasetId);
+            return operation(sourcePath, artifactPath, token);
+        }, cancellationToken);
+    }
+
+    internal async Task DeleteRetiredArtifactAsync(
+        Guid datasetId,
+        string storageKey,
+        string stagedPath,
+        CancellationToken cancellationToken)
+    {
+        if (GetDatasetNamespace(storageKey) != datasetId || storageKey.Split('/').Length < 3)
+        {
+            throw new ArgumentException("The artifact must be inside its dataset namespace.");
+        }
+
+        await using var guard = await AcquireNamespaceAsync(datasetId, create: false, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        DeleteArtifactFile(stagedPath);
+        DeleteArtifactFile(ResolvePath(storageKey));
+    }
+
+    private static void DeleteArtifactFile(string path)
+    {
+        RejectReparsePoints(path);
+        try
+        {
+            File.Delete(path);
+            AtomicFileInstall.FlushDirectory(Path.GetDirectoryName(path)!);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // A whole-dataset cleanup may already have removed the directory.
+        }
+    }
+
     private async Task InitializeLegacyReadNamespaceAsync(Guid datasetId, CancellationToken cancellationToken)
     {
         await using var guard = await AcquireNamespaceAsync(datasetId, create: true, cancellationToken);
@@ -109,6 +172,25 @@ public sealed partial class LocalFileStorage
             WriteState(guard.Stream, OpenState);
         }
         ThrowIfNotOpen(ReadState(guard.Stream));
+    }
+
+    internal TimeProvider LeaseClock { get; init; } = TimeProvider.System;
+
+    private async Task<T> WithLeaseDeadlineAsync<T>(
+        Func<CancellationToken, Task<T>> acquire,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30), LeaseClock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            return await acquire(linked.Token);
+        }
+        catch (OperationCanceledException exception) when (deadline.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new StorageLeaseTimeoutException(exception);
+        }
     }
 
     private async Task<NamespaceGuard?> AcquireSharedNamespaceAsync(

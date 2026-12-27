@@ -52,10 +52,12 @@ public sealed class ImportSessionService
             );
         }
 
-        if (fileSizeBytes is <= 0 or > ImportSessionLimits.MaxDelimitedTextFileBytes)
+        var limits = ImportSessionLimits.ForFormat(sourceFormat);
+
+        if (fileSizeBytes <= 0 || fileSizeBytes > limits.FileBytes)
         {
             return new CreateImportSessionResult.InvalidFile(
-                "File size must be between 1 byte and 1 GiB."
+                $"File size must be between 1 byte and {limits.DisplaySize}."
             );
         }
 

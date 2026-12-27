@@ -43,7 +43,7 @@ public sealed class ImportJobRecoveryServiceTests : IClassFixture<ApiFixture>
 
         var resultStorageKey = $"datasets/{dataset.Id:N}/versions/{version.Id:N}/data.parquet";
 
-        var importJob = new ImportJob(
+        var importJob = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "sales.csv",

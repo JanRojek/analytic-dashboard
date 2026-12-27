@@ -47,6 +47,10 @@ public static class ImportJsonSerializer
                         new JsonDerivedType(
                             typeof(DelimitedTextImportConfiguration),
                             "delimited-text"
+                        ),
+                        new JsonDerivedType(
+                            typeof(XlsxImportConfiguration),
+                            "xlsx"
                         )
                     }
                 };
@@ -60,6 +64,10 @@ public static class ImportJsonSerializer
                         new JsonDerivedType(
                             typeof(DelimitedTextImportPlan),
                             "delimited-text"
+                        ),
+                        new JsonDerivedType(
+                            typeof(XlsxImportPlan),
+                            "xlsx"
                         )
                     }
                 };

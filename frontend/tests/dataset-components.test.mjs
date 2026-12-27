@@ -658,9 +658,11 @@ test("dataset mutations refresh all filtered pages and invalidate affected metad
   try {
     render(h(Mutations), client, {
       adapter: {
-        importCsv: async (file) => {
-          calls.push(["import", file.name]);
-          return { datasetId: "new-dataset" };
+        importSessions: {
+          confirm: async (id, revision, name) => {
+            calls.push(["import", id, revision, name]);
+            return { datasetId: "new-dataset" };
+          },
         },
         listDashboards: async () => ({
           items: [],
@@ -678,7 +680,11 @@ test("dataset mutations refresh all filtered pages and invalidate affected metad
       },
     });
     for (const key of keys) client.setQueryData(key, {});
-    await operations.import.mutateAsync(new File(["a,b\n1,2"], "sales.csv"));
+    await operations.import.mutateAsync({
+      sessionId: "session",
+      revision: 3,
+      name: "Sales",
+    });
     for (const key of keys)
       assert.equal(client.getQueryState(key).isInvalidated, true);
 
@@ -709,7 +715,7 @@ test("dataset mutations refresh all filtered pages and invalidate affected metad
     assert.equal(client.getQueryData(detailKey), undefined);
     assert.equal(client.getQueryState(otherKey).isInvalidated, false);
     assert.deepEqual(calls, [
-      ["import", "sales.csv"],
+      ["import", "session", 3, "Sales"],
       ["rename", "new-dataset", "Updated"],
       ["delete", "new-dataset"],
     ]);

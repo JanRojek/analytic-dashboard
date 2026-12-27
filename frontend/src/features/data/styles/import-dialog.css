@@ -1,4 +1,4 @@
-﻿.import-dialog {
+.import-dialog {
   padding: 2px 2px 4px;
 }
 
@@ -226,12 +226,12 @@
 
 .data-table.compact th {
   padding: 10px 14px;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .data-table.compact td {
   padding: 10px 14px;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .import-dialog .mantine-Alert-root {
@@ -251,4 +251,119 @@
 .import-boundary svg {
   flex-shrink: 0;
   margin-top: 1px;
+}
+
+.import-options {
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  margin: 16px 0 0;
+}
+
+.import-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.import-settings .mantine-Checkbox-root {
+  align-self: center;
+}
+
+.import-preview .data-table-scroll {
+  max-height: 34vh;
+}
+
+.import-preview th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-width: 190px;
+}
+
+.import-column-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+  margin-bottom: 8px;
+}
+
+.import-preview td {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 300px;
+}
+
+.import-preview p {
+  margin: 8px 14px;
+  color: #61715e;
+  font-size: 13px;
+}
+
+.import-dialog .dialog-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--mantine-color-white);
+  padding-block: 16px;
+}
+
+.import-feedback {
+  scroll-margin-bottom: 80px;
+}
+
+.import-dialog summary {
+  cursor: pointer;
+  margin-block: 12px;
+  font-weight: 500;
+}
+
+.import-diagnostics ul {
+  max-height: 220px;
+  overflow: auto;
+  padding-left: 20px;
+}
+
+.import-diagnostics li {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.import-diagnostics code {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.import-repair fieldset {
+  display: grid;
+  gap: 12px;
+}
+
+.import-fragment,
+.import-repair-summary {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+
+.import-fragment textarea {
+  font-family: monospace;
+  white-space: pre-wrap;
+}
+
+.import-alternative {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+  justify-items: start;
+}
+
+.import-alternative code {
+  max-width: 100%;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

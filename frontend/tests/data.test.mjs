@@ -241,9 +241,35 @@ test("demo uses stored source formats in dataset and dashboard responses", async
       ),
       expected,
     );
+    const imports = demoAdapter.importSessions;
+    const upload = await imports.upload(
+      new File(['a\tb\n1\t""\n2\t'], "source.tsv"),
+    );
+    const preview = await imports.preview(upload.id, upload.revision, null);
+    assert.deepEqual(preview.rows, [
+      ["1", ""],
+      ["2", null],
+    ]);
     await assert.rejects(
-      demoAdapter.importCsv(new File(["a\tb\n1\t2"], "source.tsv")),
-      /Choose a \.csv file/,
+      imports.confirm(upload.id, preview.revision, "Test"),
+      /Validate/,
+    );
+    const validated = await imports.validate(upload.id, preview.revision, [
+      "VARCHAR",
+      "VARCHAR",
+    ]);
+    await assert.rejects(
+      imports.confirm(upload.id, preview.revision, "Test"),
+      /changed/,
+    );
+    await imports.cancel(upload.id);
+    await assert.rejects(
+      imports.confirm(upload.id, validated.revision, "Test"),
+      /expired/,
+    );
+    assert.equal(
+      (await demoAdapter.listDatasets()).totalCount,
+      list.totalCount,
     );
   } finally {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
@@ -258,7 +284,19 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
     value: memoryStorage(),
   });
   try {
-    const imported = await demoAdapter.importCsv(createSampleFile());
+    const imports = demoAdapter.importSessions;
+    const upload = await imports.upload(createSampleFile());
+    const preview = await imports.preview(upload.id, upload.revision, null);
+    const validated = await imports.validate(
+      upload.id,
+      preview.revision,
+      preview.columns.map((c) => c.importType),
+    );
+    const imported = await imports.confirm(
+      upload.id,
+      validated.revision,
+      "retail_sales_sample",
+    );
     const profile = await demoAdapter.getProfile(imported.datasetId);
     assert.equal(profile.rowCount, 240);
     const steps = [
@@ -402,4 +440,75 @@ test("a complete local journey persists imports, prepared datasets, dashboards a
     if (previous) Object.defineProperty(globalThis, "localStorage", previous);
     else delete globalThis.localStorage;
   }
+});
+
+test("decimal results retain all digits for sorting, display and KPI totals", async () => {
+  const { compareNumbers, displayValue, sumValues } =
+    await import("../src/data/exactNumbers.ts");
+  const items = [
+    {
+      label: "A",
+      value: 1e38,
+      exactValue: "99999999999999999999999999999999999999",
+    },
+    {
+      label: "B",
+      value: -1e38,
+      exactValue: "-99999999999999999999999999999999999998",
+    },
+    { label: "C", value: 0.01, exactValue: ".01" },
+  ];
+  assert.equal(compareNumbers("9007199254740993", "9007199254740992"), 1);
+  assert.equal(compareNumbers("-.00001", "-.00002"), 1);
+  assert.equal(sumValues(items).exactValue, "1.01");
+  assert.equal(displayValue(items[0], String), items[0].exactValue);
+  assert.equal(
+    displayValue({ value: 0.33, isApproximate: true }, String),
+    "≈ 0.33",
+  );
+});
+
+test("decimal parameters gate validation and fragment edits invalidate record positions", async () => {
+  const { updateRepairs, validColumnType } =
+    await import("../src/data/importSessions.ts");
+  for (const type of [
+    "DECIMAL(38,38)",
+    "DECIMAL(1,0)",
+    "DECIMAL(10,2)",
+    "DOUBLE",
+  ]) {
+    assert.equal(validColumnType(type), true);
+  }
+  for (const type of [
+    "DECIMAL",
+    "DECIMAL(,2)",
+    "DECIMAL(10,)",
+    "DECIMAL(0,0)",
+    "DECIMAL(39,0)",
+    "DECIMAL(10,11)",
+  ]) {
+    assert.equal(validColumnType(type), false);
+  }
+  const first = { id: "a", offset: 1, originalText: "x", replacement: "y" };
+  const second = { id: "b", offset: 8, originalText: "z", replacement: "" };
+  const previous = {
+    manualCorrections: [{ recordNumber: 5, skip: true, replacement: null }],
+    fragmentCorrections: [first],
+  };
+  for (const fragmentCorrections of [
+    [first, second],
+    [{ ...first, replacement: "\n" }],
+    [],
+  ]) {
+    const updated = updateRepairs(previous, {
+      ...previous,
+      fragmentCorrections,
+    });
+    assert.deepEqual(updated.manualCorrections, []);
+    assert.deepEqual(updated.fragmentCorrections, fragmentCorrections);
+  }
+  assert.equal(
+    updateRepairs(previous, { ...previous }).manualCorrections,
+    previous.manualCorrections,
+  );
 });

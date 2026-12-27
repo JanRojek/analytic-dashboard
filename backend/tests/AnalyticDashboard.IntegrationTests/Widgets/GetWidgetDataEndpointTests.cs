@@ -1,7 +1,5 @@
 ﻿using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using AnalyticDashboard.Api.Contracts.Dashboards;
 using AnalyticDashboard.Api.Contracts.Widgets;
@@ -12,8 +10,11 @@ using AnalyticDashboard.Infrastructure.Services.Import;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using AnalyticDashboard.IntegrationTests.Import;
+
 namespace AnalyticDashboard.IntegrationTests.Widgets;
 
+[Collection<ImportPreviewAndValidationCollection>]
 public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
 {
     private readonly ApiFixture _fixture;
@@ -60,39 +61,6 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
         );
 
         request.Content = JsonContent.Create(body);
-
-        return request;
-    }
-
-    private static HttpRequestMessage CreateImportRequest(
-        string fileName,
-        string content,
-        Guid? userId = null)
-    {
-        var request = CreateRequest(
-            HttpMethod.Post,
-            $"/datasets/import/csv",
-            userId
-        );
-        request.Headers.Add("X-Aperture-Request", "fetch");
-
-        var multipart = new MultipartFormDataContent();
-
-        var fileContent = new ByteArrayContent(
-            Encoding.UTF8.GetBytes(content)
-        );
-
-        fileContent.Headers.ContentType = new MediaTypeHeaderValue(
-            "text/csv"
-        );
-
-        multipart.Add(
-            fileContent,
-            "file",
-            fileName
-        );
-
-        request.Content = multipart;
 
         return request;
     }
@@ -156,47 +124,22 @@ public sealed class GetWidgetDataEndpointTests : IClassFixture<ApiFixture>
 
         try
         {
-            using var importRequest = CreateImportRequest(
-                "sales.csv",
+            var importResult = await CsvTestData.ConfirmAsync(
+                _fixture.Client,
+                userId,
                 """
                 Country,Amount
                 Poland,10
                 Germany,20
                 Poland,30
                 """,
-                userId
-            );
-
-            using var importResponse = await _fixture.Client.SendAsync(
-                importRequest,
+                ["VARCHAR", "BIGINT"],
                 CancellationToken
             );
 
-            Assert.Equal(
-                HttpStatusCode.Accepted,
-                importResponse.StatusCode
-            );
-
-            using var importDocument = JsonDocument.Parse(
-                await importResponse.Content
-                    .ReadAsStringAsync(
-                        CancellationToken
-                    )
-            );
-
-            var importRoot = importDocument.RootElement;
-
-            var datasetId = importRoot
-                .GetProperty("datasetId")
-                .GetGuid();
-
-            var datasetVersionId = importRoot
-                .GetProperty("datasetVersionId")
-                .GetGuid();
-
-            var importJobId = importRoot
-                .GetProperty("importJobId")
-                .GetGuid();
+            var datasetId = importResult.DatasetId;
+            var datasetVersionId = importResult.DatasetVersionId;
+            var importJobId = importResult.ImportJobId;
 
             await using (var scope = _fixture.Services.CreateAsyncScope())
             {

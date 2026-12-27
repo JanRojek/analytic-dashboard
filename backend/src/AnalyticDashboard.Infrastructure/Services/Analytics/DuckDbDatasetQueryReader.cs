@@ -1,7 +1,10 @@
-﻿using AnalyticDashboard.Application.Analytics.QueryDataset;
+﻿using System.Globalization;
+
+using AnalyticDashboard.Application.Analytics.QueryDataset;
 using AnalyticDashboard.Domain.Analytics;
 using AnalyticDashboard.Infrastructure.Services.DuckDb;
 using DuckDB.NET.Data;
+using DuckDB.NET.Native;
 
 namespace AnalyticDashboard.Infrastructure.Services.Analytics;
 
@@ -28,7 +31,7 @@ public sealed class DuckDbDatasetQueryReader : IDatasetQueryReader
             storageKey,
             async (connection, parquetPath, ct) =>
             {
-                var schema = await ReadSchemaAsync(
+                var schema = await DuckDbSchema.ReadAsync(
                     connection,
                     parquetPath,
                     ct
@@ -57,84 +60,53 @@ public sealed class DuckDbDatasetQueryReader : IDatasetQueryReader
                 }
 
                 if (aggregation != AggregationType.Count
-                    && !IsNumericType(measure.DuckDbType))
+                    && !measure.IsNumeric())
                 {
                     return new DatasetQueryReadResult.InvalidQuery(
                         $"Column '{measureColumn}' is not numeric."
                     );
                 }
 
-                var rows = await ExecuteAggregationAsync(
-                    connection,
-                    parquetPath,
-                    groupByColumn,
-                    measureColumn,
-                    aggregation,
-                    ct
-                );
+                try
+                {
+                    var rows = await ExecuteAggregationAsync(
+                        connection, parquetPath, groupBy, measure, aggregation, ct);
+                    if (rows.Any(row => !double.IsFinite(row.Value)))
+                    {
+                        return new DatasetQueryReadResult.InvalidQuery("The aggregation produced a non-finite value.");
+                    }
 
-                return new DatasetQueryReadResult.Success(
-                    rows
-                );
+                    return new DatasetQueryReadResult.Success(rows);
+                }
+                catch (DuckDBException exception) when (exception.ErrorType == DuckDBErrorType.OutOfRange)
+                {
+                    return new DatasetQueryReadResult.InvalidQuery("The aggregation exceeds the supported numeric range.");
+                }
             },
             cancellationToken
         );
     }
 
-    private static async Task<IReadOnlyList<SchemaColumn>> ReadSchemaAsync(
-        DuckDBConnection connection,
-        string parquetPath,
-        CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            DESCRIBE
-            SELECT *
-            FROM read_parquet($parquetPath);
-        """;
-
-        command.Parameters.Add(
-            new DuckDBParameter(
-                "parquetPath",
-                parquetPath
-            )
-        );
-
-        await using var reader = await command.ExecuteReaderAsync(
-            cancellationToken
-        );
-
-        var columns = new List<SchemaColumn>();
-
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            columns.Add(
-                new SchemaColumn(
-                    reader.GetString(0),
-                    reader.GetString(1)
-                )
-            );
-        }
-
-        return columns;
-    }
-
     private static async Task<IReadOnlyList<DatasetQueryReadResult.Row>> ExecuteAggregationAsync(
         DuckDBConnection connection,
         string parquetPath,
-        string groupByColumn,
-        string measureColumn,
+        DuckDbColumn groupBy,
+        DuckDbColumn measure,
         AggregationType aggregation,
         CancellationToken cancellationToken)
     {
-        var quotedGroupBy = QuoteIdentifier(groupByColumn);
+        var quotedGroupBy = groupBy.QuotedName;
+        var quotedMeasure = measure.QuotedName;
+        if (measure.IsExact && aggregation == AggregationType.Average)
+        {
+            return await ReadExactAveragesAsync(connection, parquetPath, groupBy, measure, cancellationToken);
+        }
 
-        var quotedMeasure = QuoteIdentifier(measureColumn);
+        var exact = measure.IsExact || aggregation == AggregationType.Count;
 
         var aggregationExpression = aggregation switch
         {
-            AggregationType.Sum => $"SUM({quotedMeasure})",
+            AggregationType.Sum => measure.SumExpression,
 
             AggregationType.Average => $"AVG({quotedMeasure})",
 
@@ -166,6 +138,7 @@ public sealed class DuckDbDatasetQueryReader : IDatasetQueryReader
             )
         };
 
+        var groupedValue = exact ? aggregationExpression : $"CAST({aggregationExpression} AS DOUBLE)";
         var havingClause = aggregation == AggregationType.Count
             ? string.Empty
             : $"HAVING {aggregationExpression} IS NOT NULL";
@@ -175,8 +148,8 @@ public sealed class DuckDbDatasetQueryReader : IDatasetQueryReader
         command.CommandText = $"""
             WITH grouped AS (
                 SELECT
-                    CAST({quotedGroupBy} AS VARCHAR) AS label,
-                    CAST({aggregationExpression} AS DOUBLE) AS value,
+                    {groupBy.AsText(quotedGroupBy)} AS label,
+                    {groupedValue} AS value,
                     COUNT({quotedMeasure}) AS measure_count
                 FROM read_parquet($parquetPath)
                 GROUP BY {quotedGroupBy}
@@ -220,7 +193,7 @@ public sealed class DuckDbDatasetQueryReader : IDatasetQueryReader
             )
             SELECT
                 label,
-                value
+                CAST(value AS {(exact ? "VARCHAR" : "DOUBLE")})
             FROM combined
             ORDER BY is_other ASC, position ASC NULLS LAST;
        """;
@@ -244,46 +217,119 @@ public sealed class DuckDbDatasetQueryReader : IDatasetQueryReader
                 ? null
                 : reader.GetString(0);
 
-            var value = reader.GetDouble(1);
+            if (!exact)
+            {
+                rows.Add(new DatasetQueryReadResult.Row(label, reader.GetDouble(1)));
+                continue;
+            }
 
-            rows.Add(
-                new DatasetQueryReadResult.Row(
-                    label,
-                    value
-                )
-            );
+            var text = reader.GetString(1);
+            if (aggregation == AggregationType.Sum && measure.NeedsWideSum)
+            {
+                text = ExactSum.Format(ExactSum.Read(text, 1).Units, measure.Scale);
+            }
+
+            rows.Add(new DatasetQueryReadResult.Row(label, double.Parse(text, CultureInfo.InvariantCulture), text));
         }
 
         return rows;
     }
 
-    private static string QuoteIdentifier(string identifier)
+    private static async Task<IReadOnlyList<DatasetQueryReadResult.Row>> ReadExactAveragesAsync(
+        DuckDBConnection connection,
+        string parquetPath,
+        DuckDbColumn groupBy,
+        DuckDbColumn measure,
+        CancellationToken cancellationToken)
     {
-        return $"\"{identifier.Replace("\"", "\"\"")}\"";
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {groupBy.AsText(groupBy.QuotedName)}, CAST({measure.SumExpression} AS VARCHAR),
+                   COUNT({measure.QuotedName})
+            FROM read_parquet($parquetPath)
+            WHERE {measure.QuotedName} IS NOT NULL
+            GROUP BY {groupBy.QuotedName}
+            """;
+        command.Parameters.Add(new DuckDBParameter("parquetPath", parquetPath));
+        command.UseStreamingMode = true;
+
+        // Compare rational means by cross multiplication. Keep only the best
+        // groups and accumulate the original sums and counts of the rest.
+        var top = new PriorityQueue<MeanGroup, MeanGroup>();
+        var other = new ExactSum();
+        var omitted = 0;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var group = new MeanGroup(reader.IsDBNull(0) ? null : reader.GetString(0),
+                ExactSum.Read(reader.GetString(1), reader.GetInt64(2)));
+            if (top.Count < TopGroupLimit)
+            {
+                top.Enqueue(group, group);
+                continue;
+            }
+
+            var excluded = top.EnqueueDequeue(group, group);
+            other = other.Add(excluded.Sum);
+            omitted++;
+        }
+
+        var rows = new List<DatasetQueryReadResult.Row>(top.Count + 1);
+        while (top.TryDequeue(out var group, out _))
+        {
+            rows.Add(group.ToRow(measure.Scale));
+        }
+
+        rows.Reverse();
+        if (omitted > 0)
+        {
+            rows.Add(new MeanGroup($"Other ({omitted})", other).ToRow(measure.Scale));
+        }
+
+        return rows;
     }
 
-    private static bool IsNumericType(string duckDbType)
+    private readonly record struct MeanGroup(string? Label, ExactSum Sum) : IComparable<MeanGroup>
     {
-        var type = duckDbType.ToUpperInvariant();
+        public int CompareTo(MeanGroup other)
+        {
+            var comparison = Sum.CompareMean(other.Sum);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
 
-        return type.StartsWith("DECIMAL")
-               || type is
-                   "TINYINT"
-                   or "SMALLINT"
-                   or "INTEGER"
-                   or "BIGINT"
-                   or "HUGEINT"
-                   or "UTINYINT"
-                   or "USMALLINT"
-                   or "UINTEGER"
-                   or "UBIGINT"
-                   or "UHUGEINT"
-                   or "FLOAT"
-                   or "DOUBLE";
+            // The queue removes the lowest mean, then the last label (NULL last).
+            if (Label is null || other.Label is null)
+            {
+                return Label is null ? (other.Label is null ? 0 : -1) : 1;
+            }
+
+            // DuckDB sorts UTF-8 by code point, unlike UTF-16 ordinal comparison.
+            var left = other.Label.EnumerateRunes();
+            var right = Label.EnumerateRunes();
+            while (left.MoveNext())
+            {
+                if (!right.MoveNext())
+                {
+                    return 1;
+                }
+
+                var order = left.Current.Value.CompareTo(right.Current.Value);
+                if (order != 0)
+                {
+                    return order;
+                }
+            }
+
+            return right.MoveNext() ? -1 : 0;
+        }
+
+        public DatasetQueryReadResult.Row ToRow(int scale)
+        {
+            var average = Sum.Average(scale);
+            return new DatasetQueryReadResult.Row(Label, average.Value, average.ExactValue, average.IsApproximate);
+        }
     }
-
-    private sealed record SchemaColumn(
-        string Name,
-        string DuckDbType
-    );
 }

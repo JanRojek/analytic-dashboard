@@ -49,7 +49,8 @@ public sealed record CsvStructuralDiagnosticsResponse(
                 issue.RawRecordStartOffset,
                 issue.ErrorOffset,
                 issue.OriginalRawRecordStartOffset,
-                issue.OriginalErrorOffset
+                issue.OriginalErrorOffset,
+                issue.IsPreparedRecord
             )).ToArray(),
             diagnostics.HeaderHasIssues,
             diagnostics.MissingDataRecordCount,
@@ -71,7 +72,8 @@ public sealed record CsvStructuralDiagnosticsResponse(
                 issue.RawRecordStartOffset,
                 issue.ErrorOffset,
                 issue.OriginalRawRecordStartOffset,
-                issue.OriginalErrorOffset
+                issue.OriginalErrorOffset,
+                issue.IsPreparedRecord
             )).ToArray(),
             diagnostics.UnresolvedIssueCount
         );

@@ -6,5 +6,6 @@ public sealed record CsvValidationSummary(
     int RowCount,
     CsvRepairSummary RepairSummary,
     CsvStructuralDiagnostics Diagnostics,
-    string ContentSha256
+    string ContentSha256,
+    long? RetainedRevision = null
 );

@@ -6,6 +6,7 @@ using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Storage;
 
+using AnalyticDashboard.Infrastructure.Services.DuckDb;
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
 using Microsoft.Extensions.Logging;
@@ -43,11 +44,13 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         string sourceStorageKey,
         DelimitedTextImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CsvFileEncoding? encoding = null)
     {
         return ExecutePreviewAsync(
             sourceStorageKey,
-            (path, ct) => ReadCoreAsync(path, configuration, columnNames, ct),
+            (path, workspace, ct) => ReadCoreAsync(path, workspace!, configuration, columnNames, encoding, ct),
+            needsWorkspace: true,
             cancellationToken
         );
     }
@@ -61,14 +64,16 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
     {
         return ExecutePreviewAsync(
             sourceStorageKey,
-            (path, ct) => ReadRawCoreAsync(path, encoding, offset, skipLeadingLines, ct),
+            (path, _, ct) => ReadRawCoreAsync(path, encoding, offset, skipLeadingLines, ct),
+            needsWorkspace: false,
             cancellationToken
         );
     }
 
     private async Task<T> ExecutePreviewAsync<T>(
         string sourceStorageKey,
-        Func<string, CancellationToken, Task<T>> operation,
+        Func<string, DirectoryInfo?, CancellationToken, Task<T>> operation,
+        bool needsWorkspace,
         CancellationToken cancellationToken)
     {
         if (!await PreviewSlots.WaitAsync(0, cancellationToken))
@@ -84,9 +89,10 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
         try
         {
+            using var workspace = needsWorkspace ? await _fileStorage.CreateWorkspaceAsync(timeout.Token) : null;
             return await _fileStorage.ExecuteWithReadLeaseAsync(
                 sourceStorageKey,
-                (path, ct) => Task.Run(() => operation(path, ct), ct),
+                (path, ct) => Task.Run(() => operation(path, workspace?.Directory, ct), ct),
                 timeout.Token
             );
         }
@@ -101,6 +107,10 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 CsvPreviewFailure.Timeout,
                 "Import preview exceeded its execution time limit."
             );
+        }
+        catch (StorageLeaseTimeoutException exception)
+        {
+            throw new CsvPreviewException(CsvPreviewFailure.Busy, exception.Message);
         }
         catch (Exception exception) when (exception is FileNotFoundException
             or DirectoryNotFoundException or StorageNamespaceClosedException)
@@ -144,10 +154,10 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         int skipLeadingLines,
         CancellationToken cancellationToken)
     {
-        var encoding = requested ?? await CsvSourceEncoding.DetectAsync(
+        var encoding = requested ?? (await CsvSourceEncoding.DetectAsync(
             sourcePath,
             cancellationToken
-        );
+        )).Encoding;
 
         using var reader = await CsvSourceEncoding.OpenReaderAsync(
             sourcePath,
@@ -248,93 +258,77 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
 
     private async Task<CsvImportPreview> ReadCoreAsync(
         string sourcePath,
+        DirectoryInfo workspace,
         DelimitedTextImportConfiguration? requested,
         IReadOnlyList<string?>? columnNames,
+        CsvFileEncoding? selectedEncoding,
         CancellationToken cancellationToken)
     {
-        var workspace = Directory.CreateTempSubdirectory("aperture-csv-preview-");
+        var explicitEncoding = requested?.Encoding ?? selectedEncoding;
+        var (encoding, hasQuotes) = explicitEncoding is null or CsvFileEncoding.Utf8
+            ? await CsvSourceEncoding.DetectAsync(sourcePath, cancellationToken, requireUtf8: explicitEncoding is not null)
+            : (explicitEncoding.Value, true);
+
+        var preparation = requested ?? new DelimitedTextImportConfiguration(
+            ',',
+            encoding,
+            true,
+            '"',
+            '"',
+            false
+        );
+
+        var source = await CsvSourceEncoding.PrepareUtf8Async(
+            sourcePath,
+            workspace.FullName,
+            preparation,
+            cancellationToken
+        );
+
+        var connectionString = new DuckDBConnectionStringBuilder
+        {
+            DataSource = DuckDBConnectionStringBuilder.InMemoryDataSource,
+            ["threads"] = 1,
+            ["memory_limit"] = $"{_options.DuckDbMemoryLimitMb}MiB",
+            ["max_temp_directory_size"] = $"{_options.DuckDbMaxTempDirectorySizeMb}MiB",
+            ["temp_directory"] = DuckDbPath.ForSpillDirectory(Path.Combine(workspace.FullName, "spill")),
+            ["preserve_insertion_order"] = true
+        };
+
+        await using var connection = new DuckDBConnection(connectionString.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        var manual = columnNames is null ? null : new SniffedCsv(
+            requested ?? throw new CsvPreviewException(
+                CsvPreviewFailure.InvalidCsv, "A manual schema requires a complete delimited text configuration."),
+            NormalizeManualColumns(columnNames)
+        );
 
         try
         {
-            var encoding = requested?.Encoding ?? await CsvSourceEncoding.DetectAsync(
-                sourcePath,
-                cancellationToken
-            );
-
-            var preparation = requested ?? new DelimitedTextImportConfiguration(
-                ',',
-                encoding,
-                true,
-                '"',
-                '"',
-                false
-            );
-
-            var source = await CsvSourceEncoding.PrepareUtf8Async(
-                sourcePath,
-                workspace.FullName,
-                preparation,
-                cancellationToken
-            );
-
-            var connectionString = new DuckDBConnectionStringBuilder
+            if (requested?.HasHeader != false
+                && await CsvPreviewNormalizer.StartsWithBlankRecordAsync(source.Path, cancellationToken))
             {
-                DataSource = DuckDBConnectionStringBuilder.InMemoryDataSource,
-                ["threads"] = 1,
-                ["memory_limit"] = $"{_options.DuckDbMemoryLimitMb}MiB",
-                ["max_temp_directory_size"] = $"{_options.DuckDbMaxTempDirectorySizeMb}MiB",
-                ["temp_directory"] = Path.Combine(workspace.FullName, "spill"),
-                ["preserve_insertion_order"] = true
-            };
-
-            await using var connection = new DuckDBConnection(connectionString.ConnectionString);
-            await connection.OpenAsync(cancellationToken);
-
-            var manual = columnNames is null ? null : new SniffedCsv(
-                requested ?? throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv, "A manual schema requires a complete delimited text configuration."),
-                NormalizeManualColumns(columnNames)
-            );
-
-            try
-            {
-                if (requested?.HasHeader != false
-                    && await CsvPreviewNormalizer.StartsWithBlankRecordAsync(source.Path, cancellationToken))
-                {
-                    throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, CsvStructuralIssue.BlankHeaderMessage);
-                }
-
-                return await ReadPreviewAsync(
-                    connection, source.Path, workspace.FullName, encoding, requested, manual, cancellationToken);
+                throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, CsvStructuralIssue.BlankHeaderMessage);
             }
-            catch (Exception exception) when (manual is not null && (
-                IsPreviewDataError(exception) || exception is DuckDBException { ErrorType: DuckDBErrorType.Conversion }))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
 
-                return new CsvImportPreview(
-                    manual.Configuration,
-                    manual.Columns.Select(column => new CsvPreviewColumn(column.Name, "VARCHAR", "VARCHAR")).ToArray(),
-                    [],
-                    false,
-                    false,
-                    IsSchemaOnly: true
-                );
-            }
+            var preview = await ReadPreviewAsync(
+                connection, source.Path, workspace.FullName, encoding, requested, manual, hasQuotes, cancellationToken);
+            return preview with { EncodingWasInferred = explicitEncoding is null };
         }
-        finally
+        catch (Exception exception) when (manual is not null && (
+            IsPreviewDataError(exception) || exception is DuckDBException { ErrorType: DuckDBErrorType.Conversion }))
         {
-            try
-            {
-                workspace.Delete(recursive: true);
-            }
-            catch (Exception exception)
-            {
-                _logger.LogWarning(
-                    "Could not delete CSV preview workspace. ErrorType {ErrorType}.",
-                    exception.GetType().Name
-                );
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return new CsvImportPreview(
+                manual.Configuration,
+                manual.Columns.Select(column => new CsvPreviewColumn(column.Name, "VARCHAR", "VARCHAR")).ToArray(),
+                [],
+                false,
+                false,
+                IsSchemaOnly: true
+            );
         }
     }
 
@@ -345,14 +339,29 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         CsvFileEncoding encoding,
         DelimitedTextImportConfiguration? requested,
         SniffedCsv? manual,
+        bool hasQuotes,
         CancellationToken cancellationToken)
     {
         if (requested is null)
         {
+            var alternatives = new List<(DelimitedTextImportConfiguration Configuration, string? Record)>();
             var inferred = await CsvPreviewNormalizer.InferAsync(
-                path, workspace, encoding, MaxRows + 1, cancellationToken);
+                path, workspace, encoding, MaxRows + 1, hasQuotes, alternatives, cancellationToken);
             if (inferred is null)
             {
+                if (alternatives.Count > 0)
+                {
+                    var choices = await ReadAlternativesAsync(
+                        connection, path, workspace, alternatives, cancellationToken);
+                    if (choices.Count > 1)
+                    {
+                        throw new CsvPreviewException(
+                            CsvPreviewFailure.AmbiguousDialect,
+                            "More than one interpretation is possible. Choose a dialect or edit the settings.",
+                            alternatives: choices);
+                    }
+                }
+
                 // Inference can stop before the first complete wide record. Let DuckDB
                 // diagnose its own byte limit without using its guess as the selected dialect.
                 try
@@ -430,6 +439,52 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 connection, prepared.Path, sniffed, false, "\n", cancellationToken);
             return CheckRecordCount(preview, prepared.Records, sniffed.Configuration.HasHeader);
         }
+    }
+
+    private static async Task<List<CsvPreviewAlternative>> ReadAlternativesAsync(
+        DuckDBConnection connection,
+        string path,
+        string workspace,
+        List<(DelimitedTextImportConfiguration Configuration, string? Record)> alternatives,
+        CancellationToken cancellationToken)
+    {
+        var choices = new List<CsvPreviewAlternative>();
+        foreach (var (configuration, record) in alternatives.Distinct().Take(4))
+        {
+            try
+            {
+                var sample = await CsvPreviewNormalizer.NormalizeAsync(
+                    path, workspace, configuration, cancellationToken, maxRecords: 3);
+                if (sample is not { } prepared)
+                {
+                    continue;
+                }
+
+                // Infer the header from the beginning of the file, never from a later
+                // record used to demonstrate the competing escape rules.
+                var sniffed = await SniffAsync(
+                    connection, prepared.Path, configuration.Encoding, configuration, cancellationToken,
+                    terminator: "\n", inferHeader: configuration.Delimiter is not null);
+                var samplePath = prepared.Path;
+                var display = sniffed;
+                if (record is not null)
+                {
+                    samplePath = Path.Combine(workspace, "alternative.csv");
+                    await File.WriteAllTextAsync(samplePath, record + "\n", cancellationToken);
+                    display = new SniffedCsv(configuration, sniffed.Columns);
+                }
+
+                var preview = await ReadRowsAsync(
+                    connection, samplePath, display, false, "\n", cancellationToken);
+                choices.Add(new(configuration.Encoding, Configuration: sniffed.Configuration, Rows: preview.Rows));
+            }
+            catch (Exception exception) when (IsPreviewDataError(exception))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        return choices;
     }
 
     private static CsvImportPreview CheckRecordCount(CsvImportPreview preview, long records, bool hasHeader)
@@ -527,7 +582,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             );
             """;
 
-        command.Parameters.Add(new DuckDBParameter("sourcePath", sourcePath));
+        command.Parameters.Add(new DuckDBParameter("sourcePath", DuckDbPath.ForFile(sourcePath)));
 
         using var registration = cancellationToken.Register(
             static state => ((DuckDBCommand)state!).Cancel(),
@@ -622,7 +677,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             LIMIT {{MaxRows}};
             """;
 
-        command.Parameters.Add(new DuckDBParameter("sourcePath", sourcePath));
+        command.Parameters.Add(new DuckDBParameter("sourcePath", DuckDbPath.ForFile(sourcePath)));
 
         using var registration = cancellationToken.Register(
             static state => ((DuckDBCommand)state!).Cancel(),
@@ -643,14 +698,20 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             );
         }
 
-        var columns = sniffed.Columns.Select((column, index) => new CsvPreviewColumn(
-            reader.GetName(index),
-            column.Type,
-            sniffed.Configuration.ImportAllColumnsAsText || !DelimitedTextImportPlan.IsSupportedType(column.Type)
-                ? "VARCHAR"
-                : column.Type
-        )).ToArray();
+        var columns = sniffed.Columns.Select((column, index) =>
+        {
+            var suggested = ImportColumnSchema.IsSupportedType(column.Type) ? column.Type : "VARCHAR";
+            var selected = sniffed.Configuration.ImportAllColumnsAsText ? "VARCHAR" : suggested;
 
+            return new CsvPreviewColumn(reader.GetName(index), suggested, selected);
+        }).ToArray();
+
+        var inference = columns.Select(column => NumericConversion.IsNumeric(column.SuggestedType)
+            ? new NumericTypeInference(excelSource: false)
+            : null).ToArray();
+        var temporal = columns.Select(column => ImportColumnSchema.IsTemporalType(column.SuggestedType)
+            ? new ImportColumnDefinition(column.Name, column.SuggestedType)
+            : null).ToArray();
         var rows = new List<IReadOnlyList<string?>>();
         var remainingChars = MaxPreviewChars;
         var truncated = false;
@@ -669,6 +730,20 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
                 }
 
                 var value = reader.GetString(index);
+                var suggested = columns[index].SuggestedType;
+                if (temporal[index] is { } target && TemporalText.Convert(value, target, out _) is not null)
+                {
+                    columns[index] = new CsvPreviewColumn(target.Name, "VARCHAR", "VARCHAR");
+                    temporal[index] = null;
+                }
+
+                inference[index]?.Observe(value);
+                if (inference[index] is not null && !columns[index].NumericPrecisionRisk
+                    && NumericConversion.Check(value, suggested, out _) is not null)
+                {
+                    columns[index] = columns[index] with { NumericPrecisionRisk = true };
+                }
+
                 var length = Math.Min(value.Length, Math.Min(MaxCellChars, remainingChars));
 
                 if (length < value.Length)
@@ -686,6 +761,16 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
             }
 
             rows.Add(row);
+        }
+
+        for (var index = 0; index < columns.Length; index++)
+        {
+            if (columns[index].NumericPrecisionRisk)
+            {
+                var suggested = inference[index]!.Suggest();
+                var selected = sniffed.Configuration.ImportAllColumnsAsText ? "VARCHAR" : suggested;
+                columns[index] = new CsvPreviewColumn(reader.GetName(index), suggested, selected, true);
+            }
         }
 
         return new CsvImportPreview(

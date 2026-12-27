@@ -8,7 +8,8 @@ public interface ICsvImportPreviewReader
         string sourceStorageKey,
         DelimitedTextImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CsvFileEncoding? encoding = null
     );
 
     Task<CsvRawPreview> ReadRawAsync(

@@ -112,10 +112,10 @@ public sealed class ImportSessionRepositoryTests : IClassFixture<ApiFixture>
             now
         );
 
-        await firstScope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+        await firstRepository.SaveRevisionAsync(first, session.Revision, CancellationToken);
         await Assert.ThrowsAsync<OptimisticConcurrencyException>(async () =>
         {
-            await secondScope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken);
+            await secondRepository.SaveRevisionAsync(second, session.Revision, CancellationToken);
         });
 
         await using var verificationScope = _fixture.Services.CreateAsyncScope();

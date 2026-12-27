@@ -20,13 +20,20 @@ var storage = new LocalFileStorage(args[1], logger);
 
 try
 {
-    if (operation == "install")
+    if (operation == "import")
+    {
+        await ImportProbe.RunAsync(args[1], datasetId, gate, args[4], deadline.Token);
+    }
+    else if (operation == "install")
     {
         await using var source = new MemoryStream("complete artifact"u8.ToArray());
-        await using var staged = await storage.StageAsync(source, deadline.Token);
-        Console.WriteLine("prepared");
-        await ReadCommandAsync(deadline.Token);
-        await storage.InstallAsync(staged, key, deadline.Token);
+        await using (var staged = await storage.StageAsync(source, deadline.Token))
+        {
+            Console.WriteLine("prepared");
+            await ReadCommandAsync(deadline.Token);
+            await storage.InstallAsync(staged, key, deadline.Token);
+        }
+
         Console.WriteLine("installed");
     }
     else if (operation == "copy")

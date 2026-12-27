@@ -61,6 +61,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
             await Assert.ThrowsAnyAsync<IOException>(() => importer.ImportAsync(
                 sourceKey,
                 occupiedPath,
+                CsvTestData.CountryPlan(1),
                 CancellationToken
             ));
 
@@ -112,8 +113,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
             await using var source = new MemoryStream("Country,Amount\nPL,10\n"u8.ToArray());
             await storage.SaveAsync(sourceKey, source, timeout.Token);
 
-            var first = firstImporter.ImportAsync(sourceKey, resultDirectory, timeout.Token);
-            var second = secondImporter.ImportAsync(sourceKey, resultDirectory, timeout.Token);
+            var first = firstImporter.ImportAsync(sourceKey, resultDirectory, CsvTestData.CountryPlan(1), timeout.Token);
+            var second = secondImporter.ImportAsync(sourceKey, resultDirectory, CsvTestData.CountryPlan(1), timeout.Token);
             var results = await Task.WhenAll(first, second).WaitAsync(
                 timeout.Token
             );
@@ -151,7 +152,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
         var previous = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "previous.csv");
         var next = new DatasetVersion(dataset.Id, 2, ImportSourceFormat.Csv, "next.csv");
         var sourceKey = $"datasets/{dataset.Id:N}/imports/{next.Id:N}/source.csv";
-        var job = new ImportJob(ImportSourceFormat.Csv, next.Id, "next.csv", sourceKey);
+        var job = CsvTestData.CreateJob(ImportSourceFormat.Csv, next.Id, "next.csv", sourceKey, CsvTestData.CountryPlan(1));
 
         await using var seedScope = _fixture.Services.CreateAsyncScope();
         var seedContext = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -166,6 +167,7 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
             var published = await originalImporter.ImportAsync(
                 sourceKey,
                 $"datasets/{dataset.Id:N}/versions/{previous.Id:N}/attempts",
+                CsvTestData.CountryPlan(1),
                 CancellationToken
             );
 
@@ -195,7 +197,8 @@ public sealed class ImportArtifactOwnershipTests : IClassFixture<ApiFixture>
                     processingScope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
                     processingScope.ServiceProvider.GetRequiredService<IOptions<ImportJobOptions>>(),
                     processingScope.ServiceProvider.GetRequiredService<TimeProvider>(),
-                    NullLogger<ImportJobProcessor>.Instance
+                    NullLogger<ImportJobProcessor>.Instance,
+                    processingScope.ServiceProvider.GetRequiredService<IValidatedImportArtifactStore>()
                 );
 
                 if (commitSucceeded)

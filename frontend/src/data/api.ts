@@ -1,3 +1,10 @@
+import {
+  delimitedFormat,
+  type ImportSessions,
+  type ImportDiagnostics,
+  type ValueDiagnostics,
+  type PreviewAlternative,
+} from "./importSessions.ts";
 import type {
   DashboardDetails,
   DashboardListItem,
@@ -51,6 +58,9 @@ export class ApiError extends Error {
   readonly code?: string;
   readonly expectedRevision?: number;
   readonly currentRevision?: number;
+  readonly diagnostics?: ImportDiagnostics;
+  readonly valueDiagnostics?: ValueDiagnostics;
+  alternatives?: PreviewAlternative[];
 
   constructor(
     message: string,
@@ -59,6 +69,9 @@ export class ApiError extends Error {
       code?: string;
       expectedRevision?: number;
       currentRevision?: number;
+      diagnostics?: ImportDiagnostics;
+      valueDiagnostics?: ValueDiagnostics;
+      alternatives?: PreviewAlternative[];
     } = {},
   ) {
     super(message);
@@ -67,6 +80,9 @@ export class ApiError extends Error {
     this.code = details.code;
     this.expectedRevision = details.expectedRevision;
     this.currentRevision = details.currentRevision;
+    this.diagnostics = details.diagnostics;
+    this.valueDiagnostics = details.valueDiagnostics;
+    this.alternatives = details.alternatives;
   }
 }
 
@@ -75,11 +91,12 @@ async function request<T>(
   options: RequestInit = {},
   sessionSignal?: AbortSignal,
   parseBody?: (response: Response) => Promise<T>,
+  timeoutMs = 30_000,
 ): Promise<T> {
   sessionSignal?.throwIfAborted();
   options.signal?.throwIfAborted();
   const signal = AbortSignal.any([
-    AbortSignal.timeout(30_000),
+    AbortSignal.timeout(timeoutMs),
     ...(sessionSignal ? [sessionSignal] : []),
     ...(options.signal ? [options.signal] : []),
   ]);
@@ -119,6 +136,9 @@ async function request<T>(
       code?: unknown;
       expectedRevision?: unknown;
       currentRevision?: unknown;
+      diagnostics?: ImportDiagnostics;
+      valueDiagnostics?: ValueDiagnostics;
+      alternatives?: PreviewAlternative[];
     } | null;
     sessionSignal?.throwIfAborted();
     options.signal?.throwIfAborted();
@@ -134,10 +154,19 @@ async function request<T>(
           : response.status >= 500
             ? "The server could not complete this request. Please try again."
             : "The request could not be completed.";
+    const message = validation || problem?.detail || problem?.title || fallback;
+    const issues = problem?.diagnostics?.issues;
+    const issue =
+      issues?.length === 1 && issues[0].recordNumber != null ? issues[0] : null;
     throw new ApiError(
-      validation || problem?.detail || problem?.title || fallback,
+      issue
+        ? `${message} Record ${issue.recordNumber} (${issue.kind}).`
+        : message,
       response.status,
       {
+        diagnostics: problem?.diagnostics,
+        valueDiagnostics: problem?.valueDiagnostics,
+        alternatives: problem?.alternatives,
         code: typeof problem?.code === "string" ? problem.code : undefined,
         expectedRevision:
           typeof problem?.expectedRevision === "number"
@@ -203,6 +232,66 @@ type GetDashboardEditorStateResponse = {
   widgets: Omit<DashboardEditorState["widgets"][number], "dashboardId">[];
 };
 
+function createImportSessions(sessionSignal?: AbortSignal): ImportSessions {
+  const base = "/datasets/import-sessions";
+  const path = (id: string) => `${base}/${encodeURIComponent(id)}`;
+  const send = <T>(url: string, options: RequestInit, timeoutMs?: number) =>
+    request<T>(
+      url,
+      { ...options, headers: { "X-Aperture-Request": "fetch" } },
+      sessionSignal,
+      undefined,
+      timeoutMs,
+    );
+
+  return {
+    upload(file) {
+      const body = new FormData();
+      body.append("file", file);
+      return send(
+        `${base}/${delimitedFormat(file).toLowerCase()}`,
+        { method: "POST", body },
+        5 * 60_000,
+      );
+    },
+    rawPreview(id, configuration, offset, signal) {
+      const query = new URLSearchParams({
+        encoding: configuration.encoding,
+        skipLeadingLines: String(configuration.skipLeadingLines),
+        offset: String(offset),
+      });
+      return send(`${path(id)}/raw-preview?${query}`, { signal }, 65_000);
+    },
+    preview: (id, expectedRevision, configuration, columnNames, encoding) =>
+      send(
+        `${path(id)}/preview`,
+        json({ expectedRevision, configuration, columnNames, encoding }),
+        65_000,
+      ),
+    validate: (id, expectedRevision, columnTypes, repairs, dateFormats) =>
+      send(
+        `${path(id)}/validate`,
+        json({
+          expectedRevision,
+          columnTypes,
+          dateFormats,
+          ...repairs,
+          fragmentCorrections: repairs?.fragmentCorrections?.map(
+            ({ offset, originalText, replacement }) => ({
+              offset,
+              originalText,
+              replacement,
+            }),
+          ),
+        }),
+        310_000,
+      ),
+    confirm: (id, expectedRevision, datasetName) =>
+      send(`${path(id)}/confirm`, json({ expectedRevision, datasetName })),
+    cancel: (id) => send(path(id), { method: "DELETE" }),
+  };
+}
+
 export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
   const send = <T>(path: string, options?: RequestInit) =>
     request<T>(path, options, sessionSignal);
@@ -255,22 +344,7 @@ export function createApiAdapter(sessionSignal?: AbortSignal): DataAdapter {
       send<DatasetRowsPage>(
         `${datasetPath(datasetId)}/rows?page=${page}&pageSize=${pageSize}`,
       ),
-    async importCsv(file) {
-      const body = new FormData();
-      body.append("file", file);
-      return send<{
-        datasetId: string;
-        datasetVersionId: string;
-        importJobId: string;
-      }>(`/datasets/import/csv`, {
-        method: "POST",
-        body,
-        signal: AbortSignal.timeout(5 * 60_000),
-        headers: {
-          "X-Aperture-Request": "fetch",
-        },
-      });
-    },
+    importSessions: createImportSessions(sessionSignal),
     deleteDataset: (datasetId) =>
       send<void>(datasetPath(datasetId), { method: "DELETE" }),
     async query(datasetId, config) {

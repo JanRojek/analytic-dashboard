@@ -8,7 +8,7 @@ internal static class CsvReadSql
     {
         var configuration = plan.Configuration;
         var schema = string.Join(", ", plan.Columns.Select(
-            column => $"{Literal(column.Name)}: {Literal(column.Type)}"
+            column => $"{Literal(column.Name)}: {Literal(RequiresCheck(column.Type) ? "VARCHAR" : column.Type)}"
         ));
 
         return $$"""
@@ -31,6 +31,12 @@ internal static class CsvReadSql
             )
             """;
     }
+
+    public static bool RequiresCheck(string type) =>
+        type == "BOOLEAN" || NumericConversion.IsNumeric(type) || ImportColumnSchema.IsTemporalType(type);
+
+    public static string Identifier(string name) =>
+        "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
     internal static string TerminatorArgument(string terminator) => terminator switch
     {

@@ -445,6 +445,7 @@ public sealed class ImportSessionTests
     [Theory]
     [InlineData(ImportSourceFormat.Csv, "data.CSV", ".csv")]
     [InlineData(ImportSourceFormat.Tsv, "data.TSV", ".tsv")]
+    [InlineData(ImportSourceFormat.Xlsx, "data.XLSX", ".xlsx")]
     public void Session_ShouldUseCanonicalSourceExtension(
         ImportSourceFormat sourceFormat,
         string fileName,
@@ -472,6 +473,8 @@ public sealed class ImportSessionTests
     [Theory]
     [InlineData(ImportSourceFormat.Csv, "data.tsv")]
     [InlineData(ImportSourceFormat.Tsv, "data.csv")]
+    [InlineData(ImportSourceFormat.Xlsx, "data.csv")]
+    [InlineData(ImportSourceFormat.Csv, "data.xlsx")]
     public void Session_ShouldRejectMismatchedSourceExtension(
         ImportSourceFormat sourceFormat,
         string fileName)
@@ -490,6 +493,7 @@ public sealed class ImportSessionTests
     [InlineData(ImportSourceFormat.Csv, true)]
     [InlineData(ImportSourceFormat.Tsv, true)]
     [InlineData((ImportSourceFormat)999, false)]
+    [InlineData(ImportSourceFormat.Xlsx, false)]
     public void DelimitedTextConfiguration_ShouldSupportExpectedFormats(
         ImportSourceFormat sourceFormat,
         bool expected)

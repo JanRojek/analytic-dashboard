@@ -98,7 +98,9 @@ public sealed class DatasetQueryExecutor
                         .Select(row =>
                             new DatasetQueryExecutionResult.Item(
                                 row.Label,
-                                row.Value
+                                row.Value,
+                                row.ExactValue,
+                                row.IsApproximate
                             )
                         )
                         .ToList()

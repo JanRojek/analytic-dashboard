@@ -1,6 +1,7 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Pagination, Select, TextInput } from "@mantine/core";
 
+import { compareNumbers } from "../../../data/exactNumbers";
 import { Icon } from "../../../components/Icon";
 import type {
   ColumnProfile,
@@ -58,7 +59,7 @@ export function DataPreview({
       const right = b.row[sort.column];
       const comparison =
         type === "number" && left !== null && right !== null
-          ? Number(left) - Number(right)
+          ? compareNumbers(left, right)
           : String(left ?? "").localeCompare(String(right ?? ""));
       return sort.ascending ? comparison : -comparison;
     });

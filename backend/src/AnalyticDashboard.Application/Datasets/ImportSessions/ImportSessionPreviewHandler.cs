@@ -1,5 +1,4 @@
 using AnalyticDashboard.Application.Common.Exceptions;
-using AnalyticDashboard.Application.Common.Persistence;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
@@ -10,18 +9,15 @@ public sealed class ImportSessionPreviewHandler
 {
     private readonly IImportSessionRepository _repository;
     private readonly ICsvImportPreviewReader _reader;
-    private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
 
     public ImportSessionPreviewHandler(
         IImportSessionRepository repository,
         ICsvImportPreviewReader reader,
-        IUnitOfWork unitOfWork,
         TimeProvider timeProvider)
     {
         _repository = repository;
         _reader = reader;
-        _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
     }
 
@@ -31,7 +27,8 @@ public sealed class ImportSessionPreviewHandler
         long expectedRevision,
         DelimitedTextImportConfiguration? configuration,
         IReadOnlyList<string?>? columnNames,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CsvFileEncoding? encoding = null)
     {
         var session = await _repository.GetByIdAndOwnerAsync(
             sessionId,
@@ -59,14 +56,16 @@ public sealed class ImportSessionPreviewHandler
                 session.SourceStorageKey,
                 configuration,
                 columnNames,
-                cancellationToken
+                cancellationToken,
+                encoding
             );
         }
         catch (CsvPreviewException exception)
         {
             return new ImportSessionPreviewResult.Failed(
                 exception.Failure,
-                exception.Message
+                exception.Message,
+                exception.Alternatives
             );
         }
 
@@ -83,7 +82,7 @@ public sealed class ImportSessionPreviewHandler
         {
             plan = new DelimitedTextImportPlan(
                 preview.Configuration,
-                preview.Columns.Select(column => new CsvImportColumn(
+                preview.Columns.Select(column => new ImportColumnDefinition(
                     column.Name,
                     column.ImportType
                 )).ToArray()
@@ -101,7 +100,7 @@ public sealed class ImportSessionPreviewHandler
 
         try
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _repository.SaveRevisionAsync(session, expectedRevision, cancellationToken);
         }
         catch (OptimisticConcurrencyException)
         {

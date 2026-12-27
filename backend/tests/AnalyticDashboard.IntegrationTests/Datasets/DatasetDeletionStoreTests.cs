@@ -131,7 +131,7 @@ public sealed class DatasetDeletionStoreTests : IClassFixture<ApiFixture>
         var dataset = new Dataset(resourceOwnerId, "Importing dataset");
         var version = new DatasetVersion(dataset.Id, 1, ImportSourceFormat.Csv, "source.csv");
 
-        var importJob = new ImportJob(
+        var importJob = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             "source.csv",

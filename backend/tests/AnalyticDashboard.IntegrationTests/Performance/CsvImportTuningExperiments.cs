@@ -687,7 +687,7 @@ public sealed partial class CsvImportPerformanceTests
             {
                 phase = "materialize_table";
                 phaseStarted = Stopwatch.GetTimestamp();
-                command.CommandText = "CREATE TABLE imported_dataset AS SELECT * FROM read_csv_auto($input, header=true)";
+                command.CommandText = "CREATE TABLE imported_dataset AS SELECT * FROM read_csv($input, auto_detect=false, header=true, columns={'Id':'BIGINT','Category':'VARCHAR','Payload':'VARCHAR','Value':'DOUBLE'})";
                 command.Parameters.Add(new DuckDBParameter("input", input));
                 await command.ExecuteNonQueryAsync(cancellationToken);
                 phases[phase] = Stopwatch.GetElapsedTime(phaseStarted).TotalMilliseconds;
@@ -698,7 +698,7 @@ public sealed partial class CsvImportPerformanceTests
 
             phase = "write_parquet";
             phaseStarted = Stopwatch.GetTimestamp();
-            var query = profile.Direct ? "SELECT * FROM read_csv_auto($input, header=true)" : "SELECT * FROM imported_dataset";
+            var query = profile.Direct ? "SELECT * FROM read_csv($input, auto_detect=false, header=true, columns={'Id':'BIGINT','Category':'VARCHAR','Payload':'VARCHAR','Value':'DOUBLE'})" : "SELECT * FROM imported_dataset";
             var level = profile.Codec == "zstd" ? $", COMPRESSION_LEVEL {profile.ZstdLevel}" : "";
             var groupBytes = profile.RowGroupMiB is { } mib ? $", ROW_GROUP_SIZE_BYTES '{mib}MiB'" : "";
             command.CommandText = $"""

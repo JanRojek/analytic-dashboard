@@ -60,7 +60,8 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
             _fixture.Services.GetRequiredService<IServiceScopeFactory>(),
             options,
             TimeProvider.System,
-            NullLogger<ImportJobProcessor>.Instance
+            NullLogger<ImportJobProcessor>.Instance,
+            _fixture.Services.GetRequiredService<IValidatedImportArtifactStore>()
         );
         Task<bool>? processing = null;
 
@@ -269,7 +270,7 @@ public sealed class ImportStorageLifecycleTests : IClassFixture<ApiFixture>
             ImportSourceFormat.Csv,
             "source.csv"
         );
-        var job = new ImportJob(
+        var job = CsvTestData.CreateJob(
             ImportSourceFormat.Csv,
             version.Id,
             version.OriginalFileName,

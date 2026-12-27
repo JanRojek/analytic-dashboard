@@ -14,6 +14,8 @@ public abstract record QueryDatasetResult
 
     public sealed record Item(
         string? Label,
-        double Value
+        double Value,
+        string? ExactValue = null,
+        bool IsApproximate = false
     );
 }

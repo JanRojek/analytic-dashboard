@@ -208,6 +208,8 @@ public sealed class ImportSessionLifecycleStore : IImportSessionLifecycleStore
     {
         if (session.Status != ImportSessionStatus.Confirmed)
         {
+            await ValidatedImportArtifactStore.RetireSessionArtifactsAsync(
+                _dbContext, session, session.Revision, cancellationToken);
             _cleanupQueue.EnqueueDatasetDeletion(session.DatasetId);
         }
 
