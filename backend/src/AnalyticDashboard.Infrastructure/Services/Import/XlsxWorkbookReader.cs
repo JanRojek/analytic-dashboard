@@ -510,8 +510,6 @@ public sealed class XlsxWorkbookReader
         CancellationToken cancellationToken,
         bool materialize)
     {
-        // The SDK owns the package. Read the worksheet part forward-only to avoid
-        // allocating an Open XML object tree for every row and its cells.
         using var stream = worksheetPart.GetStream(FileMode.Open, FileAccess.Read);
         using var reader = XmlReader.Create(stream, new XmlReaderSettings
         {
@@ -528,167 +526,165 @@ public sealed class XlsxWorkbookReader
             throw new InvalidDataException("Invalid worksheet.");
         }
 
+        var worksheetScope = XlsxMarkupScope
+            .ForWorksheet(worksheetPart.Uri.OriginalString)
+            .Enter(reader, ns);
+
         var columnStyles = new ColumnStyle[range.ColumnCount];
         var previousRowIndex = 0;
-        var insideColumns = false;
-        var insideSheetData = false;
         var foundSheetData = false;
 
-        while (!reader.EOF)
+        foreach (var (element, elementScope) in
+            XlsxMarkupReader.Children(reader, cancellationToken, worksheetScope))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (reader.NodeType != XmlNodeType.Element || reader.NamespaceURI != ns)
+            if (element == "cols")
             {
-                reader.Read();
-                continue;
-            }
-
-            if (reader.Depth == 1)
-            {
-                insideColumns = reader.LocalName == "cols";
-
-                if (insideColumns && foundSheetData)
+                if (foundSheetData)
                 {
                     throw new InvalidDataException("Column definitions must precede sheetData.");
                 }
 
-                insideSheetData = reader.LocalName == "sheetData";
-
-                if (insideSheetData)
+                foreach (var (column, _) in XlsxMarkupReader.Children(reader, cancellationToken, elementScope))
                 {
-                    if (foundSheetData)
+                    if (column == "col")
                     {
-                        throw new InvalidDataException("Duplicate SheetData element.");
+                        ReadColumnStyle(reader, range, columnStyles);
                     }
 
-                    foundSheetData = true;
+                    reader.Skip();
                 }
 
-                reader.Read();
                 continue;
             }
 
-            if (insideColumns
-                && reader.Depth == 2
-                && reader.LocalName == "col")
+            if (element != "sheetData")
             {
-                ReadColumnStyle(reader, range, columnStyles);
                 reader.Skip();
-
                 continue;
             }
 
-            if (!insideSheetData
-                || reader.Depth != 2
-                || reader.LocalName != "row")
+            if (foundSheetData)
             {
-                reader.Read();
-                continue;
+                throw new InvalidDataException("Duplicate SheetData element.");
             }
 
-            var rawRowIndex = (uint)(previousRowIndex + 1);
-
-            if (reader.GetAttribute("r") is { } rawRow
-                && !uint.TryParse(rawRow, NumberStyles.Integer, CultureInfo.InvariantCulture, out rawRowIndex))
+            foundSheetData = true;
+            foreach (var (row, rowScope) in XlsxMarkupReader.Children(reader, cancellationToken, elementScope))
             {
-                throw new InvalidDataException("Invalid row index.");
-            }
-
-            if (rawRowIndex is < 1 or > XlsxCellRange.MaxRows)
-            {
-                throw new InvalidDataException("Row index out of range.");
-            }
-
-            var rowIndex = (int)rawRowIndex;
-
-            if (rowIndex <= previousRowIndex)
-            {
-                throw new InvalidDataException("Invalid row order.");
-            }
-
-            if (stopAtRangeEnd && rowIndex > range.EndRow)
-            {
-                yield break;
-            }
-
-            previousRowIndex = rowIndex;
-            var custom = reader.GetAttribute("customFormat");
-            var hasCustomFormat = custom is not null && new BooleanValue { InnerText = custom }.Value;
-            var rowStyleIndex = ReadStyleIndex(
-                hasCustomFormat ? reader.GetAttribute("s") : null,
-                out var rowStyleIssue
-            );
-            var previousColumnIndex = 0;
-            reader.Read();
-            while (reader.Depth > 2)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (reader.Depth != 3 || reader.NodeType != XmlNodeType.Element
-                    || reader.LocalName != "c" || reader.NamespaceURI != ns)
+                if (row != "row")
                 {
-                    reader.Read();
+                    reader.Skip();
                     continue;
                 }
 
-                int columnIndex;
+                var rawRowIndex = (uint)(previousRowIndex + 1);
 
-                if (reader.GetAttribute("r") is { } cellReference)
+                if (reader.GetAttribute("r") is { } rawRow
+                    && !uint.TryParse(rawRow, NumberStyles.Integer, CultureInfo.InvariantCulture, out rawRowIndex))
                 {
-                    var (referenceRow, referenceColumn) = XlsxCellReferenceParser.Parse(cellReference);
+                    throw new InvalidDataException("Invalid row index.");
+                }
 
-                    if (referenceRow != rowIndex)
+                if (rawRowIndex is < 1 or > XlsxCellRange.MaxRows)
+                {
+                    throw new InvalidDataException("Row index out of range.");
+                }
+
+                var rowIndex = (int)rawRowIndex;
+
+                if (rowIndex <= previousRowIndex)
+                {
+                    throw new InvalidDataException("Invalid row order.");
+                }
+
+                if (stopAtRangeEnd && rowIndex > range.EndRow)
+                {
+                    yield break;
+                }
+
+                previousRowIndex = rowIndex;
+                var custom = reader.GetAttribute("customFormat");
+                var hasCustomFormat = custom is not null && new BooleanValue { InnerText = custom }.Value;
+                var rowStyleIndex = ReadStyleIndex(
+                    hasCustomFormat ? reader.GetAttribute("s") : null,
+                    out var rowStyleIssue
+                );
+                var previousColumnIndex = 0;
+                foreach (var (cellElement, cellScope) in
+                    XlsxMarkupReader.Children(reader, cancellationToken, rowScope))
+                {
+                    if (cellElement != "c")
                     {
-                        throw new InvalidDataException(
-                            $"Cell '{cellReference}' is in row {referenceRow}, but its parent row is {rowIndex}."
-                        );
+                        reader.Skip();
+                        continue;
                     }
 
-                    columnIndex = referenceColumn;
+                    int columnIndex;
+
+                    if (reader.GetAttribute("r") is { } cellReference)
+                    {
+                        var (referenceRow, referenceColumn) = XlsxCellReferenceParser.Parse(cellReference);
+
+                        if (referenceRow != rowIndex)
+                        {
+                            throw new InvalidDataException(
+                                $"Cell '{cellReference}' is in row {referenceRow}, but its parent row is {rowIndex}."
+                            );
+                        }
+
+                        columnIndex = referenceColumn;
+                    }
+                    else
+                    {
+                        columnIndex = previousColumnIndex + 1;
+                    }
+
+                    if (columnIndex > XlsxCellRange.MaxColumns)
+                    {
+                        throw new InvalidDataException("Column index out of range.");
+                    }
+
+                    if (columnIndex <= previousColumnIndex)
+                    {
+                        throw new InvalidDataException("Invalid column order.");
+                    }
+
+                    previousColumnIndex = columnIndex;
+
+                    if (rowIndex >= range.StartRow
+                        && rowIndex <= range.EndRow
+                        && columnIndex >= range.StartColumn
+                        && columnIndex <= range.EndColumn)
+                    {
+                        var columnStyle = columnStyles[columnIndex - range.StartColumn];
+
+                        var implicitStyleIssue = rowStyleIssue == XlsxNumberFormatIssue.InvalidStyle
+                            || columnStyle.Issue == XlsxNumberFormatIssue.InvalidStyle
+                                ? XlsxNumberFormatIssue.InvalidStyle
+                                : columnStyle.Issue;
+
+                        yield return ReadCell(
+                            reader, rowIndex, columnIndex, rowStyleIndex, columnStyle.Index,
+                            implicitStyleIssue, materialize, cancellationToken, cellScope
+                        );
+                    }
+                    else
+                    {
+                        reader.Skip();
+                    }
                 }
-                else
+
+                if (stopAtRangeEnd && rowIndex == range.EndRow)
                 {
-                    columnIndex = previousColumnIndex + 1;
-                }
-
-                if (columnIndex > XlsxCellRange.MaxColumns)
-                {
-                    throw new InvalidDataException("Column index out of range.");
-                }
-
-                if (columnIndex <= previousColumnIndex)
-                {
-                    throw new InvalidDataException("Invalid column order.");
-                }
-
-                previousColumnIndex = columnIndex;
-
-                if (rowIndex >= range.StartRow
-                    && rowIndex <= range.EndRow
-                    && columnIndex >= range.StartColumn
-                    && columnIndex <= range.EndColumn)
-                {
-                    var columnStyle = columnStyles[columnIndex - range.StartColumn];
-
-                    var implicitStyleIssue = rowStyleIssue == XlsxNumberFormatIssue.InvalidStyle
-                        || columnStyle.Issue == XlsxNumberFormatIssue.InvalidStyle
-                            ? XlsxNumberFormatIssue.InvalidStyle
-                            : columnStyle.Issue;
-
-                    yield return ReadCell(
-                        reader, rowIndex, columnIndex, rowStyleIndex, columnStyle.Index,
-                        implicitStyleIssue, materialize, cancellationToken
-                    );
-                }
-                else
-                {
-                    reader.Skip();
+                    yield break;
                 }
             }
+        }
 
-            if (stopAtRangeEnd && rowIndex == range.EndRow)
-            {
-                yield break;
-            }
+        // Check for trailing XML after the worksheet root.
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         if (!foundSheetData)
@@ -697,7 +693,6 @@ public sealed class XlsxWorkbookReader
         }
     }
 
-    // Consumes the current cell, leaving the reader at the next node.
     private static WorksheetCell ReadCell(
         XmlReader reader,
         int row,
@@ -706,11 +701,11 @@ public sealed class XlsxWorkbookReader
         uint? columnStyleIndex,
         XlsxNumberFormatIssue implicitStyleIssue,
         bool materialize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        XlsxMarkupScope scope)
     {
         if (materialize)
         {
-            // The public raw-cell API exposes a detached SDK Cell to its callers.
             return new WorksheetCell(
                 row, column, new Cell(reader.ReadOuterXml()), "n", null, false, null, null,
                 rowStyleIndex, columnStyleIndex, implicitStyleIssue
@@ -719,30 +714,19 @@ public sealed class XlsxWorkbookReader
 
         var type = reader.GetAttribute("t") ?? "n";
         var style = reader.GetAttribute("s");
-        var ns = reader.NamespaceURI;
-        var depth = reader.Depth;
         string? value = null;
         string? inline = null;
         var hasFormula = false;
 
-        reader.Read();
-        while (reader.Depth > depth)
+        foreach (var (element, elementScope) in XlsxMarkupReader.Children(reader, cancellationToken, scope))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType != XmlNodeType.Element || reader.NamespaceURI != ns)
-            {
-                reader.Read();
-                continue;
-            }
-
-            switch (reader.LocalName)
+            switch (element)
             {
                 case "v" when value is null:
                     value = reader.ReadElementContentAsString();
                     break;
                 case "is" when inline is null:
-                    inline = XlsxCellValueReader.ReadRichText(reader, cancellationToken);
+                    inline = XlsxCellValueReader.ReadRichText(reader, cancellationToken, elementScope);
                     break;
                 case "f":
                     hasFormula = true;

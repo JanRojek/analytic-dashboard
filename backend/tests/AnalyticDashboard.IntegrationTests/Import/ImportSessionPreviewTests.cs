@@ -1128,6 +1128,35 @@ public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task Preview_ShouldNotPersistAnEncodingGuessForMixedBytes()
+    {
+        var owner = Guid.NewGuid();
+        try
+        {
+            byte[] bytes = [.. "id,name\n1,"u8, 0xC2, 0xA9, 0xE9, (byte)'\n'];
+            var session = await UploadAsync(owner, bytes);
+            using var ambiguous = await PreviewAsync(owner, PreviewUrl(session), new(session.Revision, null));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, ambiguous.StatusCode);
+            var problem = await ambiguous.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("AmbiguousEncoding", problem.GetProperty("code").GetString());
+            Assert.Contains("mixed encodings", problem.GetProperty("detail").GetString());
+
+            using var selected = await PreviewAsync(owner, PreviewUrl(session),
+                new(session.Revision, null, Encoding: CsvFileEncoding.Windows1252));
+            selected.EnsureSuccessStatusCode();
+            var preview = await selected.Content.ReadFromJsonAsync<ImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+            Assert.Equal(session.Revision + 1, preview.Revision);
+            Assert.False(preview.EncodingWasInferred);
+            Assert.Equal("Â©é", preview.Rows[0][1]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
+        }
+    }
+
+    [Fact]
     public async Task Preview_ShouldShowBothInterpretationsOfAmbiguousNumbers()
     {
         var owner = Guid.NewGuid();

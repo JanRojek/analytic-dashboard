@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Unicode;
 
@@ -77,7 +78,7 @@ internal static class CsvSourceEncoding
                 }
 
                 stream.Position = nonAsciiOffset ?? 0;
-                return (await DetectCodePageAsync(stream, buffer, cancellationToken), true);
+                return (await DetectCodePageAsync(stream, buffer, offset + exception.Index + 1, cancellationToken), true);
             }
 
             if (count == 0)
@@ -128,34 +129,63 @@ internal static class CsvSourceEncoding
     }
 
     private static async Task<CsvFileEncoding> DetectCodePageAsync(
-        FileStream stream, byte[] buffer, CancellationToken cancellationToken)
+        FileStream stream, byte[] buffer, long invalidByte, CancellationToken cancellationToken)
     {
         // Both candidate encodings are single-byte. Compare actual characters, including bytes after the sample.
         var central = GetEncoding(CsvFileEncoding.Windows1250);
         var western = GetEncoding(CsvFileEncoding.Windows1252);
         var first = new char[buffer.Length];
         var second = new char[buffer.Length];
-        int count;
-        while ((count = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+
+        var pending = 0;
+        (long Position, string Excerpt)? firstUtf8Sequence = null;
+
+        while (true)
         {
+            var read = await stream.ReadAsync(buffer.AsMemory(pending), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            var count = read + pending;
             central.GetChars(buffer, 0, count, first, 0);
             western.GetChars(buffer, 0, count, second, 0);
             if (first.AsSpan(0, count).SequenceEqual(second.AsSpan(0, count)))
             {
+                if (firstUtf8Sequence is null)
+                {
+                    var index = FindUtf8Sequence(buffer.AsSpan(0, count), out pending);
+                    if (index >= 0)
+                    {
+                        var position = stream.Position - count + index + 1;
+                        var excerptStart = Math.Max(0, index - 64);
+
+                        firstUtf8Sequence = (
+                            position,
+                            new string(first, excerptStart, Math.Min(160, count - excerptStart))
+                        );
+
+                        pending = 0;
+                    }
+                }
+
+                buffer.AsSpan(count - pending, pending).CopyTo(buffer);
                 continue;
             }
 
-            var index = 0;
-            while (first[index] == second[index])
+            var difference = 0;
+            while (first[difference] == second[difference])
             {
-                index++;
+                difference++;
             }
 
-            var start = Math.Max(index - 64, 0);
+            var start = Math.Max(difference - 64, 0);
             var length = Math.Min(count - start, 160);
             throw new CsvPreviewException(
                 CsvPreviewFailure.AmbiguousEncoding,
-                "The file is not UTF-8. These encodings produce different text. Choose the correct version.",
+                $"Invalid UTF-8 at byte {invalidByte}. These encodings produce different text. "
+                + "Check for mixed encodings or choose the correct version.",
                 alternatives:
                 [
                     new(CsvFileEncoding.Windows1250, new string(first, start, length)),
@@ -164,7 +194,52 @@ internal static class CsvSourceEncoding
             );
         }
 
+        if (firstUtf8Sequence is { } sequence)
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.AmbiguousEncoding,
+                $"Invalid UTF-8 at byte {invalidByte}, but a valid UTF-8 sequence starts at byte {sequence.Position}. "
+                + "The file may contain mixed encodings. Both Windows code pages give the same text. "
+                + "Check the source or explicitly select its encoding.",
+                alternatives:
+                [
+                    new(CsvFileEncoding.Windows1250, sequence.Excerpt)
+                ]
+            );
+        }
+
         return CsvFileEncoding.Windows1250;
+    }
+
+    private static int FindUtf8Sequence(ReadOnlySpan<byte> bytes, out int pending)
+    {
+        pending = 0;
+        var index = 0;
+        while (index < bytes.Length)
+        {
+            var next = bytes[index..].IndexOfAnyInRange((byte)0xC2, (byte)0xF4);
+            if (next < 0)
+            {
+                break;
+            }
+
+            index += next;
+            var status = Rune.DecodeFromUtf8(bytes[index..], out _, out _);
+            if (status == OperationStatus.Done)
+            {
+                return index;
+            }
+
+            if (status == OperationStatus.NeedMoreData)
+            {
+                pending = bytes.Length - index;
+                break;
+            }
+
+            index++;
+        }
+
+        return -1;
     }
 
     public static async Task<StreamReader> OpenReaderAsync(

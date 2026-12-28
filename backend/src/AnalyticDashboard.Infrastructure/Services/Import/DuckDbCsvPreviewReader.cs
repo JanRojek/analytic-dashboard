@@ -154,10 +154,10 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         int skipLeadingLines,
         CancellationToken cancellationToken)
     {
-        var encoding = requested ?? (await CsvSourceEncoding.DetectAsync(
-            sourcePath,
-            cancellationToken
-        )).Encoding;
+        var encoding = requested is null or CsvFileEncoding.Utf8
+            ? (await CsvSourceEncoding.DetectAsync(
+                sourcePath, cancellationToken, requireUtf8: requested is not null)).Encoding
+            : requested.Value;
 
         using var reader = await CsvSourceEncoding.OpenReaderAsync(
             sourcePath,

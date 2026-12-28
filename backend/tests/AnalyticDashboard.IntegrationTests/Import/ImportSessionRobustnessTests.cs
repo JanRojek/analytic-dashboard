@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 
 using AnalyticDashboard.Application.Datasets.ImportSessions;
-using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Data.Serialization;
 using AnalyticDashboard.Infrastructure.Services.Import;
@@ -568,6 +567,124 @@ public sealed class ImportSessionRobustnessTests
         Assert.Equal("regular", preview.Rows[0][1]);
     }
 
+    [Theory]
+    [InlineData(',', 0, false)]
+    [InlineData('\t', 0, true)]
+    [InlineData(',', 65535, false)]
+    [InlineData('\t', 65535, true)]
+    [InlineData(',', 131072, true)]
+    public async Task Preview_ShouldRequireExplicitChoiceWhenCodePagesAgreeOnMixedBytes(
+        char delimiter, int offset, bool invalidFirst)
+    {
+        using var workspace = new TestStorage(delimiter);
+        var header = $"Id{delimiter}Text\n1{delimiter}";
+        var prefix = header + new string('a', Math.Max(0, offset - header.Length));
+        byte[] mixed = invalidFirst ? [0xE9, 0xC2, 0xA9] : [0xC2, 0xA9, 0xE9];
+        byte[] bytes = [.. Encoding.UTF8.GetBytes(prefix), .. mixed, (byte)'\n'];
+        await workspace.Storage.SaveAsync(workspace.SourceKey, new MemoryStream(bytes), CancellationToken);
+
+        var preview = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken));
+        Assert.Equal(CsvPreviewFailure.AmbiguousEncoding, preview.Failure);
+        Assert.Contains("mixed encodings", preview.Message);
+        Assert.Contains($"byte {prefix.Length + (invalidFirst ? 2 : 1)}", preview.Message);
+        Assert.Contains("Â©", Assert.Single(preview.Alternatives!).Text);
+
+        var raw = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadRawAsync(workspace.SourceKey, null, 0, 0, CancellationToken));
+        Assert.Equal(preview.Failure, raw.Failure);
+        var explicitUtf8 = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadRawAsync(workspace.SourceKey, CsvFileEncoding.Utf8, 0, 0, CancellationToken));
+        Assert.Contains($"byte {prefix.Length + (invalidFirst ? 1 : 3)}", explicitUtf8.Message);
+    }
+
+    [Theory]
+    [InlineData(',', CsvFileEncoding.Windows1250, "Łódź")]
+    [InlineData('\t', CsvFileEncoding.Windows1252, "España")]
+    [InlineData(',', CsvFileEncoding.Windows1250, "café")]
+    [InlineData('\t', CsvFileEncoding.Windows1252, "café")]
+    public async Task SingleCodePage_ShouldPreserveSelectedTextInParquet(
+        char delimiter, CsvFileEncoding encoding, string value)
+    {
+        var source = $"Id{delimiter}Text{delimiter}Amount\n1{delimiter}{value}{delimiter}7\n";
+        var plan = new DelimitedTextImportPlan(
+            new(delimiter, encoding, true, '"', '"', false), Columns());
+        await AssertImportAsync(source, source, plan, new CsvRepairSummary(0, 0, 0, 0, 0, 0),
+            [["1", value, "7"]], async workspace =>
+            {
+                if (value == "café")
+                {
+                    var inferred = await workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken);
+                    Assert.Equal(value, inferred.Rows[0][1]);
+                }
+                else
+                {
+                    var ambiguous = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+                        workspace.Preview.ReadAsync(workspace.SourceKey, null, null, CancellationToken));
+                    Assert.Equal(CsvPreviewFailure.AmbiguousEncoding, ambiguous.Failure);
+                }
+
+                var preview = await workspace.Preview.ReadAsync(
+                    workspace.SourceKey, null, null, CancellationToken, encoding);
+                Assert.False(preview.EncodingWasInferred);
+                Assert.Equal(value, preview.Rows[0][1]);
+            });
+    }
+
+    [Theory]
+    [InlineData(',')]
+    [InlineData('\t')]
+    public async Task Preview_ShouldDetectCodePageDifferencesAfterMixedEncodingEvidence(
+        char delimiter)
+    {
+        using var workspace = new TestStorage(delimiter);
+
+        var header = $"Id{delimiter}Text\n1{delimiter}";
+        var padding = new string('a', 128 * 1024);
+
+        byte[] bytes =
+        [
+            .. Encoding.UTF8.GetBytes(header),
+            0xC2, 0xA9, 0xE9,
+            .. Encoding.UTF8.GetBytes(padding),
+            0xA3,
+            (byte)'\n'
+        ];
+
+        await workspace.Storage.SaveAsync(
+            workspace.SourceKey,
+            new MemoryStream(bytes),
+            CancellationToken
+        );
+
+        var preview = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadAsync(
+                workspace.SourceKey, null, null, CancellationToken
+            ));
+
+        Assert.Equal(CsvPreviewFailure.AmbiguousEncoding, preview.Failure);
+        Assert.Contains($"byte {header.Length + 3}", preview.Message);
+
+        Assert.Collection(
+            preview.Alternatives!,
+            alternative => Assert.Contains("Ł", alternative.Text),
+            alternative => Assert.Contains("£", alternative.Text)
+        );
+
+        var raw = await Assert.ThrowsAsync<CsvPreviewException>(() =>
+            workspace.Preview.ReadRawAsync(
+                workspace.SourceKey, null, 0, 0, CancellationToken
+            ));
+
+        Assert.Equal(preview.Failure, raw.Failure);
+
+        Assert.Collection(
+            raw.Alternatives!,
+            alternative => Assert.Contains("Ł", alternative.Text),
+            alternative => Assert.Contains("£", alternative.Text)
+        );
+    }
+
     private static async Task AssertImportAsync(
         string source,
         string prepared,
@@ -703,6 +820,8 @@ public sealed class ImportSessionRobustnessTests
         {
             CsvFileEncoding.Utf16Le => Encoding.Unicode,
             CsvFileEncoding.Utf16Be => Encoding.BigEndianUnicode,
+            CsvFileEncoding.Windows1250 => CodePagesEncodingProvider.Instance.GetEncoding(1250)!,
+            CsvFileEncoding.Windows1252 => CodePagesEncodingProvider.Instance.GetEncoding(1252)!,
             _ => Encoding.UTF8
         };
 

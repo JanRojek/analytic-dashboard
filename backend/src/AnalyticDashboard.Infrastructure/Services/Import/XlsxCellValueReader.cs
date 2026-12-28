@@ -152,47 +152,53 @@ public static class XlsxCellValueReader
         return new XlsxCellValue(XlsxCellValueKind.Text, sharedStrings[index]);
     }
 
-    internal static string ReadRichText(XmlReader reader, CancellationToken cancellationToken)
+    internal static string ReadRichText(
+        XmlReader reader,
+        CancellationToken cancellationToken,
+        XlsxMarkupScope scope)
     {
-        var depth = reader.Depth;
-        var ns = reader.NamespaceURI;
         string? first = null;
         StringBuilder? builder = null;
-        var inRun = false;
-
-        reader.Read();
-        while (reader.Depth > depth)
+        foreach (var (element, elementScope) in XlsxMarkupReader.Children(reader, cancellationToken, scope))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (reader.NodeType != XmlNodeType.Element || reader.NamespaceURI != ns)
+            string? text = null;
+            if (element == "t")
             {
-                reader.Read();
-                continue;
+                text = reader.ReadElementContentAsString();
             }
-
-            if (reader.Depth == depth + 1)
+            else if (element == "r")
             {
-                inRun = reader.LocalName == "r";
-            }
-
-            if (reader.LocalName == "t"
-                && (reader.Depth == depth + 1 || inRun && reader.Depth == depth + 2))
-            {
-                var value = DecodeEscapedText(reader.ReadElementContentAsString());
-                if (first is null)
+                foreach (var (child, _) in XlsxMarkupReader.Children(reader, cancellationToken, elementScope))
                 {
-                    first = value;
+                    if (child == "t" && text is null)
+                    {
+                        text = reader.ReadElementContentAsString();
+                    }
+                    else
+                    {
+                        reader.Skip();
+                    }
                 }
-                else
-                {
-                    builder ??= new StringBuilder(first);
-                    builder.Append(value);
-                }
-                inRun = false;
             }
             else
             {
-                reader.Read();
+                reader.Skip();
+            }
+
+            if (text is null)
+            {
+                continue;
+            }
+
+            var value = DecodeEscapedText(text);
+            if (first is null)
+            {
+                first = value;
+            }
+            else
+            {
+                builder ??= new StringBuilder(first);
+                builder.Append(value);
             }
         }
 

@@ -522,6 +522,53 @@ public sealed class XlsxParquetWriterTests
         }
     }
 
+    [Fact]
+    public async Task WriteAsync_ShouldPreserveValuesAcrossExtensionsAndMarkupCompatibility()
+    {
+        var workspace = Directory.CreateTempSubdirectory("xlsx-parquet-markup-");
+        try
+        {
+            var source = Path.Combine(workspace.FullName, "source.xlsx");
+            var parquet = Path.Combine(workspace.FullName, "result.parquet");
+            CreateWorkbook(source, """
+                <sheetData xmlns:x="urn:example"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    mc:Ignorable="x">
+                    <row>
+                        <c><x:payload><v>99</v></x:payload><v>42</v></c>
+                        <c t="inlineStr"><is><r/><x:payload><t>ignored</t></x:payload><t>valid</t></is></c>
+                        <c>
+                            <mc:AlternateContent>
+                                <mc:Choice Requires="x"><v>99</v></mc:Choice>
+                                <mc:Fallback><v>7</v></mc:Fallback>
+                            </mc:AlternateContent>
+                        </c>
+                    </row>
+                </sheetData>
+                """);
+            var plan = new XlsxImportPlan(
+                new XlsxImportConfiguration("Sales", new XlsxCellRange(1, 1, 1, 3), false),
+                [new("Id", "INTEGER"), new("Note", "VARCHAR"), new("Count", "INTEGER")]);
+            await CreateWriter().WriteAsync(source, parquet, Validate(source, plan), CancellationToken);
+
+            await using var connection = new DuckDBConnection("DataSource=:memory:");
+            await connection.OpenAsync(CancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Id, Note, Count FROM read_parquet($path)";
+            command.Parameters.Add(new DuckDBParameter("path", DuckDbPath.ForFile(parquet)));
+            await using var reader = await command.ExecuteReaderAsync(CancellationToken);
+            Assert.True(await reader.ReadAsync(CancellationToken));
+            Assert.Equal(42, reader.GetInt32(0));
+            Assert.Equal("valid", reader.GetString(1));
+            Assert.Equal(7, reader.GetInt32(2));
+            Assert.False(await reader.ReadAsync(CancellationToken));
+        }
+        finally
+        {
+            workspace.Delete(recursive: true);
+        }
+    }
+
     private static XlsxParquetWriter CreateWriter()
     {
         return new XlsxParquetWriter(

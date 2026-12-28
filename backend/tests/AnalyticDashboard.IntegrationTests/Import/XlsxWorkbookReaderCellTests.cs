@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.IO.Compression;
+using System.Text;
 using AnalyticDashboard.Domain.ValueObjects;
 using AnalyticDashboard.Infrastructure.Services.Import;
 using DocumentFormat.OpenXml;
@@ -293,6 +294,237 @@ public sealed class XlsxWorkbookReaderCellTests : IDisposable
             """));
         Assert.Throws<InvalidDataException>(() =>
             _reader.ReadInterpretedCells(path, CreateConfiguration(), CancellationToken.None).ToArray());
+    }
+
+    [Fact]
+    public void StreamedCells_ShouldIgnoreForeignSubtreesAndRespectSectionBoundaries()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <cols/>
+            <x:payload xmlns:x="urn:foreign"
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                mc:Ignorable="x">
+                <col min="1" max="1" style="invalid"/>
+            </x:payload>
+            <sheetData xmlns:x="urn:foreign"
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                mc:Ignorable="x">
+                <row r="1">
+                    <c><x:payload><v>99</v></x:payload><v>42</v></c>
+                    <c><x:payload><f>2+2</f></x:payload></c>
+                    <c t="inlineStr"><x:data><is><t>bad</t></is></x:data><is><t>ok</t></is></c>
+                    <c t="inlineStr"><is><r/><x:data><t>bad</t></x:data><r><t>good</t></r></is></c>
+                </row>
+            </sheetData>
+            <x:payload xmlns:x="urn:foreign"
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                mc:Ignorable="x">
+                <row r="2"><c><v>88</v></c></row>
+            </x:payload>
+            """));
+        var config = CreateConfiguration();
+        var raw = _reader.ReadCells(path, config, CancellationToken.None).ToArray();
+        var cells = _reader.ReadInterpretedCells(path, config, CancellationToken.None).ToArray();
+
+        Assert.Equal(4, cells.Length);
+        Assert.Equal(raw.Select(c => XlsxCellValueReader.Read(c.Cell, [])), cells.Select(c => c.SourceValue));
+        Assert.Equal("42", cells[0].SourceValue.Value);
+        Assert.Equal(XlsxNumberFormatIssue.None, cells[0].NumberFormat?.Issue);
+        Assert.False(cells[1].HasFormula);
+        Assert.Equal("ok", cells[2].SourceValue.Value);
+        Assert.Equal("good", cells[3].SourceValue.Value);
+        Assert.Equal(new XlsxCellRange(1, 1, 1, 4), _reader.DetectUsedRange(path, "Sales", CancellationToken.None));
+    }
+
+    [Fact]
+    public void StreamedCells_ShouldChooseOneCompatibleBranchAtEachLevel()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                                 xmlns:x="urn:foreign" xmlns:s="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                <mc:Choice Requires="x"><sheetData><row><c><v>99</v></c></row></sheetData></mc:Choice>
+                <mc:Fallback>
+                    <sheetData><row>
+                        <c><mc:AlternateContent>
+                            <mc:Choice Requires="x"><v>99</v></mc:Choice>
+                            <mc:Choice Requires="s"><v>42</v></mc:Choice>
+                            <mc:Fallback><v>10</v></mc:Fallback>
+                        </mc:AlternateContent></c>
+                        <c t="inlineStr"><is><mc:AlternateContent>
+                            <mc:Choice Requires="x"><t>bad</t></mc:Choice>
+                            <mc:Fallback><t>ok</t></mc:Fallback>
+                        </mc:AlternateContent></is></c>
+                    </row></sheetData>
+                </mc:Fallback>
+            </mc:AlternateContent>
+            """));
+        var cells = _reader.ReadInterpretedCells(path, CreateConfiguration(), CancellationToken.None).ToArray();
+        Assert.Equal(new[] { "42", "ok" }, cells.Select(c => c.SourceValue.Value));
+    }
+
+    [Fact]
+    public void StreamedCells_ShouldReadStrictSpreadsheetNamespaces()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <cols><col min="1" max="2"/></cols>
+            <sheetData><row>
+                <c t="inlineStr"><is><r><t>Strict</t></r></is></c>
+                <c t="b"><v>1</v></c>
+                <c t="d"><v>2024-01-02</v></c>
+            </row></sheetData>
+            """));
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            foreach (var entry in archive.Entries.ToArray())
+            {
+                var name = entry.FullName;
+                if (!name.EndsWith(".xml", StringComparison.Ordinal) && !name.EndsWith(".rels", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string xml;
+                using (var input = new StreamReader(entry.Open()))
+                {
+                    xml = input.ReadToEnd();
+                }
+
+                entry.Delete();
+                using var output = new StreamWriter(archive.CreateEntry(name).Open());
+                output.Write(xml
+                    .Replace("http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+                        "http://purl.oclc.org/ooxml/spreadsheetml/main", StringComparison.Ordinal)
+                    .Replace("http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                        "http://purl.oclc.org/ooxml/officeDocument/relationships", StringComparison.Ordinal));
+            }
+        }
+
+        var cells = _reader.ReadInterpretedCells(path, CreateConfiguration(), CancellationToken.None).ToArray();
+        Assert.Equal(new[] { "Strict", "true", "2024-01-02" }, cells.Select(c => c.SourceValue.Value));
+        Assert.Equal(new XlsxCellRange(1, 1, 1, 3), _reader.DetectUsedRange(path, "Sales", CancellationToken.None));
+    }
+
+    [Fact]
+    public void ReadInterpretedCells_ShouldAllowUnusedProcessContent()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <sheetData
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                xmlns:ext="urn:aperture:test"
+                mc:Ignorable="ext"
+                mc:ProcessContent="ext:required">
+                <row r="1">
+                    <ext:ignored>
+                        <c r="A1"><v>99</v></c>
+                    </ext:ignored>
+                    <c r="A1"><v>42</v></c>
+                </row>
+            </sheetData>
+            """));
+
+        var cell = Assert.Single(_reader.ReadInterpretedCells(
+            path, CreateConfiguration(), CancellationToken.None
+        ));
+
+        Assert.Equal("42", cell.SourceValue.Value);
+    }
+
+    [Fact]
+    public void ReadInterpretedCells_ShouldRejectRequiredProcessContent()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <sheetData
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                xmlns:ext="urn:aperture:test"
+                xmlns:alias="urn:aperture:test"
+                mc:Ignorable="ext"
+                mc:ProcessContent="ext:required">
+                <alias:required>
+                    <row r="1">
+                        <c r="A1"><v>42</v></c>
+                    </row>
+                </alias:required>
+            </sheetData>
+            """));
+
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            _reader.ReadInterpretedCells(
+                path, CreateConfiguration(), CancellationToken.None
+            ).ToArray());
+
+        Assert.Contains("mc:ProcessContent", exception.Message);
+    }
+
+    [Fact]
+    public void ReadInterpretedCells_ShouldRejectUnknownRequiredNamespace()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <sheetData
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                xmlns:ext="urn:aperture:test"
+                mc:MustUnderstand="ext">
+                <row r="1">
+                    <c r="A1"><v>42</v></c>
+                </row>
+            </sheetData>
+            """));
+
+        Assert.Throws<InvalidDataException>(() =>
+            _reader.ReadInterpretedCells(
+                path, CreateConfiguration(), CancellationToken.None
+            ).ToArray());
+    }
+
+    [Fact]
+    public void ReadInterpretedCells_ShouldRejectNonIgnorableForeignElement()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <sheetData>
+                <row r="1">
+                    <x:payload xmlns:x="urn:foreign">
+                        <c r="A1"><v>99</v></c>
+                    </x:payload>
+                    <c r="A1"><v>42</v></c>
+                </row>
+            </sheetData>
+            """));
+
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            _reader.ReadInterpretedCells(
+                path, CreateConfiguration(), CancellationToken.None
+            ).ToArray());
+
+        Assert.Contains("urn:foreign", exception.Message);
+    }
+
+    [Fact]
+    public void ReadInterpretedCells_ShouldNotInheritMarkupFromSiblingRow()
+    {
+        var path = CreateWorkbook(("Sales", """
+            <sheetData xmlns:x="urn:foreign"
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+                <row r="1" mc:Ignorable="x">
+                    <x:payload/>
+                    <c r="A1"><v>42</v></c>
+                </row>
+                <row r="2">
+                    <x:payload/>
+                    <c r="A2"><v>99</v></c>
+                </row>
+            </sheetData>
+            """));
+
+        using var cells = _reader.ReadInterpretedCells(
+            path, CreateConfiguration(), CancellationToken.None
+        ).GetEnumerator();
+
+        Assert.True(cells.MoveNext());
+        Assert.Equal("42", cells.Current.SourceValue.Value);
+
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            cells.MoveNext();
+        });
     }
 
     private static XlsxImportConfiguration CreateConfiguration(string sheetName = "Sales")
