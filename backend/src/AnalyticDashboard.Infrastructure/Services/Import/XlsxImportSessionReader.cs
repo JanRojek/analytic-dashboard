@@ -42,6 +42,7 @@ public sealed class XlsxImportSessionReader : IXlsxImportSessionReader, IXlsxImp
             sourceStorageKey,
             (path, ct) =>
             {
+                _workbookReader.Resources.CheckRange(configuration);
                 EnsureWorksheetExists(path, configuration.SheetName, ct);
 
                 var preview = _previewReader.Read(
@@ -171,7 +172,7 @@ public sealed class XlsxImportSessionReader : IXlsxImportSessionReader, IXlsxImp
                 "The import source is no longer available."
             );
         }
-        catch (XlsxPackageLimitException exception)
+        catch (ImportResourceLimitException exception)
         {
             throw new XlsxPreviewException(XlsxPreviewFailure.ResourceLimitExceeded, exception.Message);
         }

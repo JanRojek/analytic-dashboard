@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -163,6 +164,64 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
         finally
         {
             await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Discover_ShouldReportWorksheetLimitInsteadOfInvalidWorkbook()
+    {
+        var owner = Guid.NewGuid();
+        try
+        {
+            using var original = new MemoryStream(CreateWorkbook(("Sales", null, "<sheetData/>")));
+            using var input = new ZipArchive(original, ZipArchiveMode.Read);
+            using var buffer = new MemoryStream();
+            using (var output = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var entry in input.Entries)
+                {
+                    using var target = output.CreateEntry(entry.FullName, CompressionLevel.Fastest).Open();
+                    if (!entry.FullName.Contains("/worksheets/", StringComparison.Ordinal))
+                    {
+                        using var data = entry.Open();
+                        data.CopyTo(target);
+                        continue;
+                    }
+
+                    const string start = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData/>";
+                    const string end = "</worksheet>";
+                    target.Write(Encoding.UTF8.GetBytes(start));
+                    var spaces = new byte[64 * 1024];
+                    Array.Fill(spaces, (byte)' ');
+                    var remaining = 201326593 - start.Length - end.Length;
+                    while (remaining > 0)
+                    {
+                        CancellationToken.ThrowIfCancellationRequested();
+                        var length = Math.Min(remaining, spaces.Length);
+                        target.Write(spaces, 0, length);
+                        remaining -= length;
+                    }
+
+                    target.Write(Encoding.UTF8.GetBytes(end));
+                }
+            }
+
+            var session = await UploadAsync(owner, buffer.ToArray());
+            using var request = CreateRequest(HttpMethod.Get,
+                $"/datasets/import-sessions/{session.Id}/xlsx/range?sheetName=Sales", owner);
+            using var response = await _fixture.Client.SendAsync(request, CancellationToken);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("ResourceLimitExceeded", problem.GetProperty("code").GetString());
+            var detail = problem.GetProperty("detail").GetString();
+            Assert.Contains("Sales", detail);
+            Assert.Contains("UTF-16", detail);
+            Assert.Contains(201326592.ToString("N0"), detail);
+            Assert.Contains(201326593.ToString("N0"), detail);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
         }
     }
 
@@ -370,6 +429,85 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
         finally
         {
             await CleanupSessionsAsync(ownerId);
+        }
+    }
+
+    [Fact]
+    public async Task Preview_ShouldAllowSmallerRangeAfterResourceLimit()
+    {
+        var owner = Guid.NewGuid();
+        try
+        {
+            var session = await UploadAsync(owner, CreateWorkbook(("Sales", null, """
+                <sheetData><row r="2"><c r="A2"><v>1</v></c></row></sheetData>
+                """)));
+            var url = $"/datasets/import-sessions/{session.Id}/xlsx/preview";
+            var configuration = new XlsxPreviewConfigurationRequest(
+                "Sales", new XlsxCellRangeRequest(1, 160001, 1, 200), false);
+            var request = new XlsxImportSessionPreviewRequest(session.Revision, configuration);
+
+            using var rejected = await PreviewAsync(owner, url, request);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+            var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("ResourceLimitExceeded", problem.GetProperty("code").GetString());
+            var detail = problem.GetProperty("detail").GetString();
+            Assert.Contains("Sales", detail);
+            Assert.Contains(32000000.ToString("N0"), detail);
+            Assert.Contains(32000200.ToString("N0"), detail);
+
+            using var smaller = await PreviewAsync(owner, url, request with
+            {
+                Configuration = configuration with { HasHeader = true }
+            });
+            Assert.Equal(HttpStatusCode.OK, smaller.StatusCode);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
+        }
+    }
+
+    [Fact]
+    public async Task Validate_ShouldRejectExpandedTextAndAcceptCorrections()
+    {
+        var owner = Guid.NewGuid();
+        try
+        {
+            var rows = string.Concat(Enumerable.Range(1, 8193).Select(i =>
+                $"<row r=\"{i}\"><c r=\"A{i}\" t=\"s\"><v>0</v></c></row>"));
+            using var buffer = new MemoryStream();
+            buffer.Write(CreateWorkbook(("Sales", null, $"<sheetData>{rows}</sheetData>")));
+            buffer.Position = 0;
+            using (var document = SpreadsheetDocument.Open(buffer, true))
+            {
+                var part = document.WorkbookPart!.AddNewPart<SharedStringTablePart>();
+                part.SharedStringTable = new SharedStringTable(new SharedStringItem(new Text(new string('a', 32767))));
+                part.SharedStringTable.Save();
+            }
+
+            var session = await UploadAsync(owner, buffer.ToArray());
+            var url = $"/datasets/import-sessions/{session.Id}/xlsx";
+            using var response = await PreviewAsync(owner, url + "/preview",
+                new XlsxImportSessionPreviewRequest(session.Revision,
+                    new XlsxPreviewConfigurationRequest("Sales", new XlsxCellRangeRequest(1, 8193, 1, 1), false)));
+            response.EnsureSuccessStatusCode();
+            var preview = await response.Content.ReadFromJsonAsync<XlsxImportSessionPreviewResponse>(JsonOptions, CancellationToken);
+            Assert.NotNull(preview);
+
+            using var rejected = await ValidateAsync(owner, url + "/validate",
+                new XlsxImportSessionValidationRequest(preview.Revision, ["VARCHAR"]));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+            var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
+            Assert.Equal("ResourceLimitExceeded", problem.GetProperty("code").GetString());
+            Assert.Contains("UTF-8", problem.GetProperty("detail").GetString());
+
+            using var corrected = await ValidateAsync(owner, url + "/validate",
+                new XlsxImportSessionValidationRequest(preview.Revision, ["VARCHAR"], [new(8193, 1, "é")]));
+            Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
         }
     }
 
@@ -910,9 +1048,10 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Confirm_ShouldPublishCorrectedParquetOrRejectChangedSource(bool changeSource)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Confirm_ShouldPublishCorrectedParquetOrRejectChangedSource(bool changeSource, bool exceedLimit)
     {
         var ownerId = Guid.NewGuid();
 
@@ -998,7 +1137,19 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
                 Assert.Equal(ImportSessionStatus.Confirmed, stored.Status);
                 sourceStorageKey = stored.SourceStorageKey;
 
-                if (changeSource)
+                if (exceedLimit)
+                {
+                    var storage = scope.ServiceProvider.GetRequiredService<IFileStorage>();
+                    string path;
+                    await using (var source = await storage.OpenReadAsync(sourceStorageKey, CancellationToken))
+                    {
+                        path = Assert.IsType<FileStream>(source).Name;
+                    }
+
+                    using var changed = File.OpenWrite(path);
+                    changed.SetLength(ImportSessionLimits.MaxXlsxFileBytes + 1);
+                }
+                else if (changeSource)
                 {
                     // The correction would hide this changed value, so only
                     // the validated digest can detect the replacement.
@@ -1043,10 +1194,19 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
             Assert.Equal("sales.xlsx", version.OriginalFileName);
             Assert.Equal(bytes.Length, version.SourceFileSizeBytes);
 
-            if (changeSource)
+            if (changeSource || exceedLimit)
             {
                 Assert.Equal(ImportJobStatus.Failed, job.Status);
-                Assert.Equal("The XLSX source no longer matches the validated import plan.", job.ErrorMessage);
+                if (exceedLimit)
+                {
+                    Assert.Contains("XLSX source snapshot", job.ErrorMessage);
+                    Assert.Contains((ImportSessionLimits.MaxXlsxFileBytes + 1).ToString("N0"), job.ErrorMessage);
+                }
+                else
+                {
+                    Assert.Equal("The XLSX source no longer matches the validated import plan.", job.ErrorMessage);
+                }
+
                 Assert.Equal(DatasetVersionStatus.Failed, version.Status);
                 Assert.Null(version.StorageKey);
                 Assert.Null(dataset.CurrentVersionId);

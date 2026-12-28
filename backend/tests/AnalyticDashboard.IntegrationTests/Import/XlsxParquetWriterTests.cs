@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -562,6 +563,40 @@ public sealed class XlsxParquetWriterTests
             Assert.Equal("valid", reader.GetString(1));
             Assert.Equal(7, reader.GetInt32(2));
             Assert.False(await reader.ReadAsync(CancellationToken));
+        }
+        finally
+        {
+            workspace.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task WriteAsync_ShouldRemoveWorkspaceWhenPackageExceedsLimit()
+    {
+        var workspace = Directory.CreateTempSubdirectory("xlsx-parquet-limit-");
+        try
+        {
+            var source = Path.Combine(workspace.FullName, "source.xlsx");
+            var output = Path.Combine(workspace.FullName, "result.parquet");
+            using (var zip = ZipFile.Open(source, ZipArchiveMode.Create))
+            {
+                for (var index = 0; index <= 4096; index++)
+                {
+                    zip.CreateEntry(index.ToString());
+                }
+            }
+
+            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source)));
+            var plan = new XlsxImportPlan(
+                new XlsxImportConfiguration("Sales", new XlsxCellRange(1, 1, 1, 1), false),
+                [new("Value", "VARCHAR")]
+            ).WithValidation(1, hash);
+
+            await Assert.ThrowsAsync<ImportResourceLimitException>(() =>
+                CreateWriter().WriteAsync(source, output, plan, CancellationToken));
+            Assert.False(File.Exists(output));
+            Assert.Empty(workspace.EnumerateDirectories());
+            Assert.Single(workspace.EnumerateFiles());
         }
         finally
         {

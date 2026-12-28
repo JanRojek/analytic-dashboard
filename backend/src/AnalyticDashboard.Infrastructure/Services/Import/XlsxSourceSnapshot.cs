@@ -15,7 +15,8 @@ internal static class XlsxSourceSnapshot
 
         if (source.Length > ImportSessionLimits.MaxXlsxFileBytes)
         {
-            throw new XlsxPackageLimitException();
+            throw new ImportResourceLimitException(
+                "XLSX source snapshot", "bytes", ImportSessionLimits.MaxXlsxFileBytes, source.Length);
         }
 
         using var snapshot = new FileStream(snapshotPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -38,7 +39,8 @@ internal static class XlsxSourceSnapshot
 
             if (total > ImportSessionLimits.MaxXlsxFileBytes)
             {
-                throw new XlsxPackageLimitException();
+                throw new ImportResourceLimitException(
+                    "XLSX source snapshot", "bytes", ImportSessionLimits.MaxXlsxFileBytes, total);
             }
 
             snapshot.Write(buffer.AsSpan(0, read));

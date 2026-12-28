@@ -57,6 +57,8 @@ internal sealed class XlsxParquetWriter
             throw new InvalidDataException("The import plan contains unsupported column types.");
         }
 
+        _workbookReader.Resources.CheckRange(plan.Configuration);
+
         var destination = Path.GetFullPath(parquetPath);
         var directory = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("A Parquet file path is required.", nameof(parquetPath));

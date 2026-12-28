@@ -75,6 +75,10 @@ public sealed class DuckDbCsvImporter : IImportExecutor, IValidatedArtifactExecu
                 "csv_invalid_schema"
             );
         }
+        catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.ResourceLimitExceeded)
+        {
+            throw new PermanentImportException(exception.Message, exception, "csv_resource_limit");
+        }
         catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.RecordTooLarge)
         {
             throw new PermanentImportException(exception.Message, exception, "csv_record_too_large");
@@ -229,6 +233,11 @@ public sealed class DuckDbCsvImporter : IImportExecutor, IValidatedArtifactExecu
                     return new ImportArtifact(artifact.StorageKey, metadata.RowCount, metadata.ColumnCount,
                         quality, file.Length, digest);
                 }, cancellationToken);
+        }
+        catch (CsvPreviewException exception) when (exception.Failure == CsvPreviewFailure.ResourceLimitExceeded)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new PermanentImportException(exception.Message, exception, "csv_resource_limit");
         }
         catch (Exception exception) when (exception is CsvPreviewException or DecoderFallbackException)
         {

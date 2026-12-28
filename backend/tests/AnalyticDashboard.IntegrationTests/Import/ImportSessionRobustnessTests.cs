@@ -285,6 +285,18 @@ public sealed class ImportSessionRobustnessTests
     }
 
     [Fact]
+    public void Repair_ShouldReportOutputLimitSeparatelyFromMalformedData()
+    {
+        const long limit = 4L * 1024 * 1024 * 1024;
+        CsvRepairProcessor.CheckSize(limit, "CSV/TSV record repair");
+        var error = Assert.Throws<CsvPreviewException>(() =>
+            CsvRepairProcessor.CheckSize(limit + 1, "CSV/TSV fragment repair"));
+        Assert.Equal(CsvPreviewFailure.ResourceLimitExceeded, error.Failure);
+        Assert.Contains("fragment repair", error.Message);
+        Assert.Contains((limit + 1).ToString("N0"), error.Message);
+    }
+
+    [Fact]
     public async Task ValidateAndImport_ShouldReplayHundredsOfFragmentsAndOverAThousandRecordCorrections()
     {
         const int fragmentCount = 400;

@@ -6,22 +6,39 @@ using AnalyticDashboard.Domain.ValueObjects;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
+using Microsoft.Extensions.Options;
 
 namespace AnalyticDashboard.Infrastructure.Services.Import;
 
 public sealed class XlsxWorkbookReader
 {
-    private static SpreadsheetDocument OpenWorkbook(string path, CancellationToken cancellationToken)
+    internal XlsxResourceOptions Resources { get; }
+
+    public XlsxWorkbookReader() : this(Options.Create(new XlsxResourceOptions())) { }
+
+    public XlsxWorkbookReader(IOptions<XlsxResourceOptions> resources)
+    {
+        Resources = resources.Value;
+    }
+
+    private static FileStream OpenSource(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return File.OpenRead(path);
+    }
+
+    private SpreadsheetDocument OpenWorkbook(
+        Stream source,
+        CancellationToken cancellationToken,
+        out XlsxPackageGuard guard)
     {
         SpreadsheetDocument document;
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            XlsxPackageGuard.Validate(path, cancellationToken);
+            guard = XlsxPackageGuard.Validate(source, cancellationToken);
 
             document = SpreadsheetDocument.Open(
-                path,
+                source,
                 false,
                 new OpenSettings
                 {
@@ -41,6 +58,20 @@ public sealed class XlsxWorkbookReader
                 throw new InvalidDataException($"Unsupported spreadsheet type: {document.DocumentType}. " +
                     $"Only .xlsx is supported."
                 );
+            }
+
+            if (document.WorkbookPart is { } workbook)
+            {
+                guard.CheckXml(workbook, metadataLimit: Resources.MaxMetadataPartBytes);
+                if (workbook.SharedStringTablePart is { } strings)
+                {
+                    guard.CheckXml(strings);
+                }
+
+                if (workbook.WorkbookStylesPart is { } styles)
+                {
+                    guard.CheckXml(styles, metadataLimit: Resources.MaxMetadataPartBytes);
+                }
             }
 
             return document;
@@ -75,7 +106,8 @@ public sealed class XlsxWorkbookReader
 
     public XlsxWorkbookMetadata ReadMetadata(string sourcePath, CancellationToken cancellationToken)
     {
-        using var document = OpenWorkbook(sourcePath, cancellationToken);
+        using var source = OpenSource(sourcePath, cancellationToken);
+        using var document = OpenWorkbook(source, cancellationToken, out _);
 
         var workbookPart = document.WorkbookPart
             ?? throw new InvalidDataException("The file does not contain a workbook part.");
@@ -186,12 +218,14 @@ public sealed class XlsxWorkbookReader
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sheetName);
 
-        using var document = OpenWorkbook(sourcePath, cancellationToken);
+        using var source = OpenSource(sourcePath, cancellationToken);
+        using var document = OpenWorkbook(source, cancellationToken, out var guard);
 
         var workbookPart = document.WorkbookPart
             ?? throw new InvalidDataException("The file does not contain a workbook part.");
 
         var worksheetPart = GetWorksheetPart(workbookPart, sheetName);
+        guard.CheckXml(worksheetPart, sheetName);
 
         var worksheetRange = new XlsxCellRange(
             1,
@@ -207,6 +241,7 @@ public sealed class XlsxWorkbookReader
 
         foreach (var cell in ReadCells(
             worksheetPart,
+            sheetName,
             worksheetRange,
             stopAtRangeEnd: false,
             cancellationToken,
@@ -238,15 +273,18 @@ public sealed class XlsxWorkbookReader
         XlsxImportConfiguration configuration,
         CancellationToken cancellationToken)
     {
-        using var document = OpenWorkbook(sourcePath, cancellationToken);
+        using var source = OpenSource(sourcePath, cancellationToken);
+        using var document = OpenWorkbook(source, cancellationToken, out var guard);
 
         var workbookPart = document.WorkbookPart
             ?? throw new InvalidDataException("The file does not contain a workbook part.");
 
         var worksheetPart = GetWorksheetPart(workbookPart, configuration.SheetName);
+        guard.CheckXml(worksheetPart, configuration.SheetName);
 
         foreach (var cell in ReadCells(
             worksheetPart,
+            configuration.SheetName,
             configuration.Range,
             stopAtRangeEnd: false,
             cancellationToken,
@@ -276,19 +314,21 @@ public sealed class XlsxWorkbookReader
         );
     }
 
-    private static IEnumerable<XlsxInterpretedCell> ReadInterpretedCells(
+    private IEnumerable<XlsxInterpretedCell> ReadInterpretedCells(
         string sourcePath,
         string sheetName,
         XlsxCellRange range,
         bool stopAtRangeEnd,
         CancellationToken cancellationToken)
     {
-        using var document = OpenWorkbook(sourcePath, cancellationToken);
+        using var source = OpenSource(sourcePath, cancellationToken);
+        using var document = OpenWorkbook(source, cancellationToken, out var guard);
 
         var workbookPart = document.WorkbookPart
             ?? throw new InvalidDataException("The file does not contain a workbook part.");
 
         var worksheetPart = GetWorksheetPart(workbookPart, sheetName);
+        guard.CheckXml(worksheetPart, sheetName);
 
         var workbook = workbookPart.Workbook
             ?? throw new InvalidDataException("The workbook part does not contain a workbook definition.");
@@ -297,6 +337,8 @@ public sealed class XlsxWorkbookReader
 
         var sharedStrings = XlsxCellValueReader.ReadSharedStrings(
             workbookPart.SharedStringTablePart,
+            Resources,
+            sheetName,
             cancellationToken
         );
 
@@ -310,6 +352,7 @@ public sealed class XlsxWorkbookReader
 
         foreach (var cell in ReadCells(
             worksheetPart,
+            sheetName,
             range,
             stopAtRangeEnd,
             cancellationToken,
@@ -368,7 +411,7 @@ public sealed class XlsxWorkbookReader
         );
     }
 
-    private static IEnumerable<XlsxInterpretedRow> ReadRows(
+    private IEnumerable<XlsxInterpretedRow> ReadRows(
         string sourcePath,
         string sheetName,
         XlsxCellRange range,
@@ -503,8 +546,9 @@ public sealed class XlsxWorkbookReader
         uint? ColumnStyleIndex,
         XlsxNumberFormatIssue ImplicitStyleIssue);
 
-    private static IEnumerable<WorksheetCell> ReadCells(
+    private IEnumerable<WorksheetCell> ReadCells(
         WorksheetPart worksheetPart,
+        string sheetName,
         XlsxCellRange range,
         bool stopAtRangeEnd,
         CancellationToken cancellationToken,
@@ -515,7 +559,7 @@ public sealed class XlsxWorkbookReader
         {
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
-            MaxCharactersInDocument = XlsxPackageGuard.MaxCharactersInPart
+            MaxCharactersInDocument = XlsxPackageGuard.MaxWorksheetCharacters
         });
         reader.MoveToContent();
         var ns = reader.NamespaceURI;
@@ -664,7 +708,7 @@ public sealed class XlsxWorkbookReader
                                 : columnStyle.Issue;
 
                         yield return ReadCell(
-                            reader, rowIndex, columnIndex, rowStyleIndex, columnStyle.Index,
+                            reader, sheetName, rowIndex, columnIndex, rowStyleIndex, columnStyle.Index,
                             implicitStyleIssue, materialize, cancellationToken, cellScope
                         );
                     }
@@ -693,8 +737,9 @@ public sealed class XlsxWorkbookReader
         }
     }
 
-    private static WorksheetCell ReadCell(
+    private WorksheetCell ReadCell(
         XmlReader reader,
+        string sheetName,
         int row,
         int column,
         uint? rowStyleIndex,
@@ -723,10 +768,10 @@ public sealed class XlsxWorkbookReader
             switch (element)
             {
                 case "v" when value is null:
-                    value = reader.ReadElementContentAsString();
+                    value = XlsxCellValueReader.ReadValue(reader, Resources, sheetName, type == "str", cancellationToken);
                     break;
                 case "is" when inline is null:
-                    inline = XlsxCellValueReader.ReadRichText(reader, cancellationToken, elementScope);
+                    inline = XlsxCellValueReader.ReadRichText(reader, cancellationToken, elementScope, Resources, sheetName);
                     break;
                 case "f":
                     hasFormula = true;

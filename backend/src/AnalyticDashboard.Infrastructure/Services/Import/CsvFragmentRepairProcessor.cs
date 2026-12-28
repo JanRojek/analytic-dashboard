@@ -8,7 +8,6 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 internal static class CsvFragmentRepairProcessor
 {
     private const int BufferSize = 64 * 1024;
-    private const long MaxOutputBytes = 4L * 1024 * 1024 * 1024;
 
     public static async Task<CsvUtf8Source> ApplyAsync(
         CsvUtf8Source source,
@@ -122,16 +121,8 @@ internal static class CsvFragmentRepairProcessor
 
         return new CsvUtf8Source(destinationPath, writer.HasGeneratedPreamble);
 
-        void CheckOutputSize()
-        {
-            if (destination.Position > MaxOutputBytes)
-            {
-                throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv,
-                    "The fragment-repaired source exceeds the 4 GiB temporary output limit."
-                );
-            }
-        }
+        void CheckOutputSize() =>
+            CsvRepairProcessor.CheckSize(destination.Position, "CSV/TSV fragment repair");
     }
 
     private static CsvPreviewException SourceMismatch(long offset)

@@ -117,10 +117,10 @@ internal sealed class DuckDbXlsxImporter : IImportExecutor
                 "xlsx_source_unavailable"
             );
         }
-        catch (XlsxPackageLimitException exception)
+        catch (ImportResourceLimitException exception)
         {
             throw new PermanentImportException(
-                "The XLSX workbook exceeds the supported resource limits.",
+                exception.Message,
                 exception,
                 "xlsx_resource_limit"
             );

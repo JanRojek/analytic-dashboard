@@ -32,6 +32,8 @@ public sealed class XlsxWorkbookValidator
             throw new InvalidDataException("The import plan contains unsupported column types.");
         }
 
+        _workbookReader.Resources.CheckRange(plan.Configuration);
+
         var workspace = Directory.CreateTempSubdirectory("aperture-xlsx-validation-");
 
         try

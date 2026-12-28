@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -27,7 +28,7 @@ public static class XlsxCellValueReader
             type,
             hasFormula,
             inlineString is null ? null : ReadRichText(inlineString),
-            cellValue?.Text,
+            type == "str" && cellValue is not null ? DecodeEscapedText(cellValue.Text) : cellValue?.Text,
             sharedStrings
         );
     }
@@ -85,7 +86,7 @@ public static class XlsxCellValueReader
 
             "s" => ReadSharedString(value, sharedStrings),
 
-            "str" => new XlsxCellValue(XlsxCellValueKind.Text, DecodeEscapedText(value)),
+            "str" => new XlsxCellValue(XlsxCellValueKind.Text, value),
 
             "b" => ReadBoolean(value),
 
@@ -155,7 +156,9 @@ public static class XlsxCellValueReader
     internal static string ReadRichText(
         XmlReader reader,
         CancellationToken cancellationToken,
-        XlsxMarkupScope scope)
+        XlsxMarkupScope scope,
+        XlsxResourceOptions resources,
+        string? sheet)
     {
         string? first = null;
         StringBuilder? builder = null;
@@ -164,7 +167,7 @@ public static class XlsxCellValueReader
             string? text = null;
             if (element == "t")
             {
-                text = reader.ReadElementContentAsString();
+                text = ReadValue(reader, resources, sheet, escaped: true, cancellationToken);
             }
             else if (element == "r")
             {
@@ -172,7 +175,7 @@ public static class XlsxCellValueReader
                 {
                     if (child == "t" && text is null)
                     {
-                        text = reader.ReadElementContentAsString();
+                        text = ReadValue(reader, resources, sheet, escaped: true, cancellationToken);
                     }
                     else
                     {
@@ -190,7 +193,8 @@ public static class XlsxCellValueReader
                 continue;
             }
 
-            var value = DecodeEscapedText(text);
+            var value = text;
+            resources.CheckCellText((long)(builder?.Length ?? first?.Length ?? 0) + value.Length, sheet);
             if (first is null)
             {
                 first = value;
@@ -203,6 +207,75 @@ public static class XlsxCellValueReader
         }
 
         return builder?.ToString() ?? first ?? string.Empty;
+    }
+
+    internal static string ReadValue(
+        XmlReader reader,
+        XlsxResourceOptions resources,
+        string? sheet,
+        bool escaped,
+        CancellationToken cancellationToken)
+    {
+        if (reader.IsEmptyElement)
+        {
+            reader.Read();
+            return string.Empty;
+        }
+
+        // A single OOXML escape occupies seven characters before decoding.
+        // Keep the raw buffer bounded without rejecting escaped text at the limit.
+        var maxRaw = resources.MaxCellTextUnits * (escaped ? 7 : 1);
+        var buffer = ArrayPool<char>.Shared.Rent(1024);
+        try
+        {
+            reader.ReadStartElement();
+            StringBuilder? result = null;
+            while (reader.NodeType != XmlNodeType.EndElement)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (reader.NodeType is XmlNodeType.Comment or XmlNodeType.ProcessingInstruction)
+                {
+                    reader.Read();
+                    continue;
+                }
+
+                if (reader.NodeType is not (XmlNodeType.Text or XmlNodeType.CDATA
+                    or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace))
+                {
+                    throw new InvalidDataException("Invalid XLSX cell text.");
+                }
+
+                int read;
+                while ((read = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var length = (result?.Length ?? 0) + read;
+                    if (length > maxRaw)
+                    {
+                        resources.CheckCellText(escaped ? (length + 6) / 7 : length, sheet);
+                    }
+
+                    result ??= new StringBuilder(read);
+                    result.Append(buffer, 0, read);
+                }
+
+                reader.Read();
+            }
+
+            reader.ReadEndElement();
+            var value = result?.ToString() ?? string.Empty;
+            if (escaped)
+            {
+                value = DecodeEscapedText(value);
+                resources.CheckCellText(value.Length, sheet);
+            }
+
+            return value;
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
+        }
     }
 
     private static string ReadRichText(OpenXmlElement element)
@@ -242,6 +315,13 @@ public static class XlsxCellValueReader
 
     public static IReadOnlyList<string> ReadSharedStrings(
         SharedStringTablePart? part,
+        CancellationToken cancellationToken) =>
+        ReadSharedStrings(part, new XlsxResourceOptions(), null, cancellationToken);
+
+    internal static IReadOnlyList<string> ReadSharedStrings(
+        SharedStringTablePart? part,
+        XlsxResourceOptions resources,
+        string? sheet,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -251,47 +331,53 @@ public static class XlsxCellValueReader
             return Array.Empty<string>();
         }
 
-        using var reader = OpenXmlReader.Create(part);
+        using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = XlsxPackageGuard.MaxCharactersInPart
+        });
+        reader.MoveToContent();
+        var ns = reader.NamespaceURI;
+        if (reader.LocalName != "sst"
+            || ns is not ("http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                or "http://purl.oclc.org/ooxml/spreadsheetml/main"))
+        {
+            throw new InvalidDataException("Invalid shared string table.");
+        }
 
+        var scope = XlsxMarkupScope.ForWorksheet(part.Uri.OriginalString).Enter(reader, ns);
         List<string> strings = [];
-        var foundTable = false;
+        long units = 0;
+        foreach (var (element, itemScope) in XlsxMarkupReader.Children(reader, cancellationToken, scope))
+        {
+            if (element != "si")
+            {
+                reader.Skip();
+                continue;
+            }
+
+            if (strings.Count >= resources.MaxSharedStrings)
+            {
+                throw new ImportResourceLimitException("XLSX shared strings", "entries",
+                    resources.MaxSharedStrings, strings.Count + 1L, sheet);
+            }
+
+            var text = ReadRichText(reader, cancellationToken, itemScope, resources, sheet);
+            units += text.Length;
+            if (units > resources.MaxSharedStringUnits)
+            {
+                throw new ImportResourceLimitException("XLSX shared strings", "UTF-16 units",
+                    resources.MaxSharedStringUnits, units, sheet);
+            }
+
+            strings.Add(text);
+        }
 
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (!reader.IsStartElement)
-            {
-                continue;
-            }
-
-            if (reader.Depth == 0)
-            {
-                if (reader.ElementType != typeof(SharedStringTable))
-                {
-                    throw new InvalidDataException("Invalid shared string table.");
-                }
-
-                foundTable = true;
-                continue;
-            }
-
-            if (reader.Depth != 1 || reader.ElementType != typeof(SharedStringItem))
-            {
-                continue;
-            }
-
-            if (reader.LoadCurrentElement() is not SharedStringItem item)
-            {
-                throw new InvalidDataException("Failed to read shared string item.");
-            }
-
-            strings.Add(ReadRichText(item));
-        }
-
-        if (!foundTable)
-        {
-            throw new InvalidDataException("Missing shared string table.");
         }
 
         return strings.AsReadOnly();

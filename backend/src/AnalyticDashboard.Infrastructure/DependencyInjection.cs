@@ -143,6 +143,12 @@ public static class DependencyInjection
 
         services.AddScoped<ICsvImportPreviewReader, DuckDbCsvPreviewReader>();
 
+        services.AddOptions<XlsxResourceOptions>()
+            .Bind(configuration.GetSection("XlsxResources"))
+            .Validate(options => options.IsValid(),
+                "XlsxResources limits must be positive and MaxCellTextUnits cannot exceed 32767.")
+            .ValidateOnStart();
+
         services.AddScoped<XlsxWorkbookReader>();
         services.AddScoped<XlsxWorksheetPreviewReader>();
 

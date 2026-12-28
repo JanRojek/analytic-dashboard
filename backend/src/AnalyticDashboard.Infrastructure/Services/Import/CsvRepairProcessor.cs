@@ -22,6 +22,17 @@ internal static class CsvRepairProcessor
         SkipManual
     }
 
+    internal static void CheckSize(long bytes, string stage)
+    {
+        if (bytes > MaxRepairedBytes)
+        {
+            throw new CsvPreviewException(
+                CsvPreviewFailure.ResourceLimitExceeded,
+                ImportResourceLimitException.Describe(stage, "bytes", MaxRepairedBytes, bytes)
+            );
+        }
+    }
+
     public static async Task<CsvPreparedSource> PrepareAsync(
         CsvUtf8Source source,
         string workspacePath,
@@ -502,16 +513,8 @@ internal static class CsvRepairProcessor
             }
         }
 
-        void CheckOutputSize()
-        {
-            if (destination.Position > MaxRepairedBytes)
-            {
-                throw new CsvPreviewException(
-                    CsvPreviewFailure.InvalidCsv,
-                    "The repaired source would exceed the 4 GiB temporary output limit."
-                );
-            }
-        }
+        void CheckOutputSize() =>
+            CsvRepairProcessor.CheckSize(destination.Position, "CSV/TSV record repair");
     }
 
     private static CsvPreviewException SourceMismatch()
