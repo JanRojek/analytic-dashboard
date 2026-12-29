@@ -134,7 +134,7 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         catch (DuckDBException exception) when (exception.ErrorType is
             DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
         {
-            _logger.LogInformation("CSV preview failed. ErrorType {ErrorType}.", exception.ErrorType);
+            _logger.LogInformation("Delimited text preview failed. ErrorType {ErrorType}.", exception.ErrorType);
 
             throw new CsvPreviewException(
                 CsvPreviewFailure.InvalidCsv,
@@ -636,7 +636,8 @@ public sealed class DuckDbCsvPreviewReader : ICsvImportPreviewReader
         {
             throw new CsvPreviewException(
                 CsvPreviewFailure.TooManyColumns,
-                $"Import preview supports up to {MaxColumns} columns."
+                $"The detected layout contains {columns.Length} columns. " +
+                $"Import supports at most {MaxColumns} columns."
             );
         }
 

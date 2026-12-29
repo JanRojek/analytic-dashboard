@@ -46,7 +46,7 @@ export function DatasetLibraryQuality({
           tabIndex={0}
         >
           <CircleCheck size={16} aria-hidden="true" />
-          No issues
+          No missing values
         </span>
       </Tooltip>
     );

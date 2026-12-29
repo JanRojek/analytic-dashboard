@@ -174,7 +174,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
             {
                 _logger.LogInformation(
-                    "CSV validation failed. ErrorType {ErrorType}.",
+                    "Delimited text validation failed. ErrorType {ErrorType}.",
                     exception.ErrorType
                 );
 

@@ -10,6 +10,6 @@ export const statusLabels = {
 
 export const qualityLabels = {
   HasIssues: "Has issues",
-  NoIssues: "No issues",
+  NoIssues: "No missing values",
   NotAssessed: "Not assessed",
 } satisfies Record<DatasetQualityFilter, string>;

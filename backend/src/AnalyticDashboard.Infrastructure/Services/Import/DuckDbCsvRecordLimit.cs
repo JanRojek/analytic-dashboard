@@ -46,6 +46,9 @@ internal static class DuckDbCsvRecordLimit
 
     public static CsvPreviewException CreateException() => new(
         CsvPreviewFailure.RecordTooLarge,
-        FormattableString.Invariant($"A record exceeds the maximum supported record size of {Bytes:N0} bytes.")
+        FormattableString.Invariant(
+        $"A record exceeds the maximum supported record size of {Bytes:N0} bytes.")
+        + " The limit is measured in bytes, not characters."
+        + " Record terminators can affect the maximum accepted length."
     );
 }

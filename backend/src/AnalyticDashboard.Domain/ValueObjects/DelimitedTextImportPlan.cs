@@ -90,7 +90,7 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             || manualCorrections.Sum(correction => (long)(correction.Replacement?.Length ?? 0))
                 > MaxTotalReplacementChars)
         {
-            throw new ArgumentException("Invalid manual CSV corrections.", nameof(manualCorrections));
+            throw new ArgumentException("Invalid manual record corrections.", nameof(manualCorrections));
         }
 
         fragmentCorrections ??= [];
@@ -111,7 +111,7 @@ public sealed class DelimitedTextImportPlan : IImportPlan
                 + manualCorrections.Sum(correction => (long)(correction.Replacement?.Length ?? 0))
                 > MaxTotalReplacementChars)
         {
-            throw new ArgumentException("Invalid CSV fragment corrections.", nameof(fragmentCorrections));
+            throw new ArgumentException("Invalid fragment corrections.", nameof(fragmentCorrections));
         }
 
         var orderedFragments = fragmentCorrections.OrderBy(correction => correction.Offset).ToArray();
@@ -122,7 +122,7 @@ public sealed class DelimitedTextImportPlan : IImportPlan
 
             if (previous.Offset + previous.OriginalText.Length > orderedFragments[index].Offset)
             {
-                throw new ArgumentException("CSV fragment corrections overlap.", nameof(fragmentCorrections));
+                throw new ArgumentException("Fragment corrections overlap.", nameof(fragmentCorrections));
             }
         }
 
@@ -156,7 +156,7 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             || (!repairOptions.SkipBlankRecords && repairSummary.SkippedBlankRecordCount != 0)
             || (!repairOptions.SkipRepeatedHeaders && repairSummary.SkippedRepeatedHeaderCount != 0)))
         {
-            throw new ArgumentException("Invalid CSV repair summary.", nameof(repairSummary));
+            throw new ArgumentException("Invalid repair summary.", nameof(repairSummary));
         }
 
         if (validatedContentSha256 is not null && (validatedRowCount is null
@@ -232,7 +232,7 @@ public sealed class DelimitedTextImportPlan : IImportPlan
 
         if (ContainsNull(corrections))
         {
-            throw new ArgumentException("Invalid CSV fragment corrections.", nameof(corrections));
+            throw new ArgumentException("Invalid fragment corrections.", nameof(corrections));
         }
 
         return new DelimitedTextImportPlan(
