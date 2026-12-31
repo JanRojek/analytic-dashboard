@@ -152,6 +152,15 @@ public static class DependencyInjection
         services.AddScoped<XlsxWorkbookReader>();
         services.AddScoped<XlsxWorksheetPreviewReader>();
 
+        services.AddOptions<ImportAnalysisOptions>()
+            .Bind(configuration.GetSection("ImportDiagnostics"))
+            .Validate(o => o.IndexBytes is >= 0 and <= 1073741824 && o.Slots is >= 1 and <= 128
+                && o.OwnerSlots >= 1 && o.OwnerSlots <= o.Slots && o.RetentionMinutes is >= 1 and <= 60)
+            .ValidateOnStart();
+        services.AddScoped<ImportAnalysisContext>();
+        services.AddSingleton<ImportAnalysisRegistry>();
+        services.AddHostedService(provider => provider.GetRequiredService<ImportAnalysisRegistry>());
+
         services.AddScoped<XlsxWorkbookValidator>();
 
         services.AddScoped<XlsxParquetWriter>();

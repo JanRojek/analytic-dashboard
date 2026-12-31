@@ -1466,6 +1466,49 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
         return await _fixture.Client.SendAsync(request, CancellationToken);
     }
 
+    [Fact]
+    public async Task WorkspaceAnalysis_ShouldIndexSparseXlsxRowsBeyondThePreview()
+    {
+        var owner = Guid.NewGuid();
+        try
+        {
+            var rows = string.Concat(Enumerable.Range(1, 150).Select(i =>
+                $"<row r=\"{i}\"><c r=\"B{i}\" t=\"e\"><v>#N/A</v></c><c r=\"C{i}\" t=\"e\"><v>#N/A</v></c></row>"));
+            var session = await UploadAsync(owner, CreateWorkbook(("Sales", null, $"<sheetData>{rows}</sheetData>")));
+            var url = $"/datasets/import-sessions/{session.Id}";
+            using var preview = await PreviewAsync(owner, url + "/xlsx/preview", new(session.Revision,
+                new XlsxPreviewConfigurationRequest("Sales", new(1, 150, 2, 5), false)));
+            preview.EnsureSuccessStatusCode();
+            var id = Guid.NewGuid();
+            var analysis = url + "/analyses/" + id;
+            using var validation = await ValidateAsync(owner, url + "/xlsx/validate?analysisId=" + id,
+                new(session.Revision + 1, ["VARCHAR", "VARCHAR", "VARCHAR", "VARCHAR"],
+                    [new(150, 4, ""), new(150, 5, null)]));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, validation.StatusCode);
+            var status = await GetAsync<System.Text.Json.Nodes.JsonObject>(owner, analysis);
+            var group = status["groups"]!.AsArray().Single()!;
+            Assert.Equal("value.ExcelError", (string?)group["code"]);
+            Assert.Equal(300, (int)group["occurrences"]!);
+            Assert.Equal(150, (int)group["records"]!);
+            var tail = await GetAsync<ImportAnalysisPage>(owner, analysis + "/groups/value.ExcelError/records?start=148");
+            Assert.Equal(new long[] { 149, 150 }, tail.Rows);
+            Assert.Null(tail.NextStart);
+            var row = await GetAsync<System.Text.Json.Nodes.JsonObject>(owner, analysis + "/records/150");
+            Assert.Equal("Sales", (string?)row["sheet"]);
+            var cells = row["cells"]!.AsArray();
+            Assert.Equal("#N/A", (string?)cells[0]!["value"]);
+            Assert.Equal("emptyText", (string?)cells[2]!["kind"]);
+            Assert.Equal("null", (string?)cells[3]!["kind"]);
+            Assert.Equal("missing", (string?)cells[3]!["sourceKind"]);
+            var missing = await GetAsync<System.Text.Json.Nodes.JsonObject>(owner, analysis + "/records/149/cells/4");
+            Assert.Equal("missing", (string?)missing["kind"]);
+        }
+        finally
+        {
+            await CleanupSessionsAsync(owner);
+        }
+    }
+
     private async Task<HttpResponseMessage> ValidateAsync(
         Guid ownerId,
         string url,

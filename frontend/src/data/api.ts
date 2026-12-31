@@ -58,6 +58,7 @@ export class ApiError extends Error {
   readonly code?: string;
   readonly expectedRevision?: number;
   readonly currentRevision?: number;
+  readonly workbookDiagnostics?: import("./xlsxImport").Diagnostics;
   readonly diagnostics?: ImportDiagnostics;
   readonly valueDiagnostics?: ValueDiagnostics;
   alternatives?: PreviewAlternative[];
@@ -66,6 +67,7 @@ export class ApiError extends Error {
     message: string,
     status: number,
     details: {
+      workbookDiagnostics?: import("./xlsxImport").Diagnostics;
       code?: string;
       expectedRevision?: number;
       currentRevision?: number;
@@ -77,6 +79,7 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.workbookDiagnostics = details.workbookDiagnostics;
     this.code = details.code;
     this.expectedRevision = details.expectedRevision;
     this.currentRevision = details.currentRevision;
@@ -164,7 +167,12 @@ async function request<T>(
         : message,
       response.status,
       {
-        diagnostics: problem?.diagnostics,
+        workbookDiagnostics: path.endsWith("/xlsx/validate")
+          ? (problem?.diagnostics as unknown as import("./xlsxImport").Diagnostics)
+          : undefined,
+        diagnostics: path.endsWith("/xlsx/validate")
+          ? undefined
+          : problem?.diagnostics,
         valueDiagnostics: problem?.valueDiagnostics,
         alternatives: problem?.alternatives,
         code: typeof problem?.code === "string" ? problem.code : undefined,
@@ -232,24 +240,70 @@ type GetDashboardEditorStateResponse = {
   widgets: Omit<DashboardEditorState["widgets"][number], "dashboardId">[];
 };
 
-function createImportSessions(sessionSignal?: AbortSignal): ImportSessions {
+function createImportSessions(
+  sessionSignal?: AbortSignal,
+  operationSignal?: () => AbortSignal,
+): ImportSessions {
   const base = "/datasets/import-sessions";
   const path = (id: string) => `${base}/${encodeURIComponent(id)}`;
   const send = <T>(url: string, options: RequestInit, timeoutMs?: number) =>
     request<T>(
       url,
-      { ...options, headers: { "X-Aperture-Request": "fetch" } },
+      {
+        ...options,
+        signal: operationSignal
+          ? AbortSignal.any([
+              operationSignal(),
+              ...(options.signal ? [options.signal] : []),
+            ])
+          : options.signal,
+        headers: { "X-Aperture-Request": "fetch" },
+      },
       sessionSignal,
       undefined,
       timeoutMs,
     );
 
   return {
+    withOperationSignal: (signal) =>
+      createImportSessions(sessionSignal, signal),
+    workbook: {
+      sheets: (id) => send(`${path(id)}/xlsx/worksheets`, {}, 65_000),
+      range: (id, sheetName) =>
+        send(
+          `${path(id)}/xlsx/range?${new URLSearchParams({ sheetName })}`,
+          {},
+          65_000,
+        ),
+      preview: (id, expectedRevision, configuration, columnNames) =>
+        send(
+          `${path(id)}/xlsx/preview`,
+          json({ expectedRevision, configuration, columnNames }),
+          65_000,
+        ),
+      validate: (
+        id,
+        expectedRevision,
+        columnTypes,
+        manualCorrections,
+        dateFormats,
+      ) =>
+        send(
+          `${path(id)}/xlsx/validate`,
+          json({
+            expectedRevision,
+            columnTypes,
+            manualCorrections,
+            dateFormats,
+          }),
+          310_000,
+        ),
+    },
     upload(file) {
       const body = new FormData();
       body.append("file", file);
       return send(
-        `${base}/${delimitedFormat(file).toLowerCase()}`,
+        `${base}/${/\.xlsx$/i.test(file.name) ? "xlsx" : delimitedFormat(file).toLowerCase()}`,
         { method: "POST", body },
         5 * 60_000,
       );

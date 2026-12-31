@@ -35,6 +35,10 @@ public sealed class DuckDbCsvImporter : IImportExecutor, IValidatedArtifactExecu
         _timeProvider = timeProvider;
     }
 
+    internal Task DiagnoseAsync(string source, string workspace, DelimitedTextImportPlan plan,
+        ImportDiagnosticIndex index, CancellationToken ct) =>
+        DelimitedDiagnosticScan.RunAsync(source, workspace, plan, _options, index, ct);
+
     public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
     {
         return sourceFormat.IsDelimitedText();

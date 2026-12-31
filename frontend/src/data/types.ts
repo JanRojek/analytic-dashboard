@@ -53,7 +53,7 @@ export type DatasetSort =
   | "MostIssues";
 
 export type DatasetType = "Original" | "Prepared";
-export type ImportSourceFormat = "CSV" | "TSV";
+export type ImportSourceFormat = "CSV" | "TSV" | "XLSX";
 
 export interface DatasetListParams extends PaginationParams {
   datasetType?: DatasetType | "All";

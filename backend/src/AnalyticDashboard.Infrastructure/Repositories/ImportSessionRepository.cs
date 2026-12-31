@@ -43,6 +43,11 @@ public sealed class ImportSessionRepository : IImportSessionRepository
         await transaction.CommitAsync(cancellationToken);
     }
 
+    public Task<ImportSessionAccess?> GetAccessAsync(Guid sessionId, Guid ownerId, CancellationToken cancellationToken) =>
+        _dbContext.ImportSessions.Where(s => s.Id == sessionId && s.OwnerId == ownerId)
+            .Select(s => new ImportSessionAccess(s.Revision, s.Status, s.ExpiresAtUtc))
+            .SingleOrDefaultAsync(cancellationToken);
+
     public Task<ImportSession?> GetByIdAndOwnerAsync(
         Guid sessionId,
         Guid ownerId,

@@ -76,7 +76,7 @@ export function createDemoImportSessions(signal?: AbortSignal): ImportSessions {
       sessions.set(session.id, { session, file, expiry });
       return { ...session };
     },
-    async preview(id, revision, configuration, _columnNames, selectedEncoding) {
+    async preview(id, revision, configuration, columnNames, selectedEncoding) {
       const entry = current(id, revision);
       const selected = configuration?.encoding ?? selectedEncoding ?? "Utf8";
       const encoding = {
@@ -91,6 +91,21 @@ export function createDemoImportSessions(signal?: AbortSignal): ImportSessions {
       );
       const parsed = parseCsv(text, configuration ?? undefined);
       current(id, revision);
+      if (columnNames) {
+        const names = columnNames.map((name) => name.trim());
+        if (
+          names.length !== parsed.columns.length ||
+          names.some((name) => !name) ||
+          new Set(names.map((name) => name.toLowerCase())).size !== names.length
+        )
+          throw new ApiError("Provide one unique name per column.", 400);
+        parsed.rows = parsed.rows.map((row) =>
+          Object.fromEntries(
+            parsed.columns.map((key, i) => [names[i], row[key]]),
+          ),
+        );
+        parsed.columns = names;
+      }
       entry.parsed = parsed;
       entry.validated = false;
       const settings = configuration ?? {

@@ -41,6 +41,9 @@ const ConfirmEmailPage = lazy(
   () => import("./features/auth/pages/ConfirmEmailPage"),
 );
 
+const ImportWorkspace = lazy(
+  () => import("./features/data/pages/ImportWorkspace"),
+);
 const DataPage = lazy(async () => ({
   default: (await import("./features/data/pages/DataPage")).DataPage,
 }));
@@ -174,6 +177,7 @@ function ApplicationRoutes() {
           <Route element={<ProtectedWorkspace />}>
             <Route element={<AppLayout />}>
               <Route path="data" element={<DataPage />} />
+              <Route path="data/import" element={<ImportWorkspace />} />
               <Route path="data/:datasetId" element={<DatasetPage />} />
               <Route path="dashboards" element={<DashboardsPage />} />
               <Route

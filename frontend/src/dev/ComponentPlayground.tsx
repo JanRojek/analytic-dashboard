@@ -1,3 +1,4 @@
+import { CellEditor } from "../components/library/CellEditor";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ActionIcon,
@@ -281,7 +282,17 @@ function Inputs() {
   );
 }
 
+import {
+  WorkspaceViews,
+  WorkspaceSidePanel,
+  WorkspaceTable,
+  CellValue,
+  type WorkspaceView,
+} from "../components/library/WorkspaceViews";
 export default function ComponentPlayground() {
+  const [text, setText] = useState("");
+  const [asNull, setAsNull] = useState(false);
+  const [view, setView] = useState<WorkspaceView>("Data preview");
   return (
     <div className="page-content component-playground">
       <h1>Component Playground</h1>
@@ -293,6 +304,46 @@ export default function ComponentPlayground() {
       <ContextHelpExamples />
       <IconGallery />
       <LibraryExamples />
+      <section className="pg-section">
+        <h2>Data workspace</h2>
+        <WorkspaceViews value={view} onChange={setView} />
+        {view === "Data preview" ? (
+          <WorkspaceTable label="Workspace preview example">
+            <thead>
+              <tr>
+                <th>Row</th>
+                <th>Region</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>1</th>
+                <td>
+                  <CellValue value="Europe" />
+                </td>
+              </tr>
+              <tr>
+                <th>2</th>
+                <td>
+                  <CellValue value={null} />
+                </td>
+              </tr>
+            </tbody>
+          </WorkspaceTable>
+        ) : view === "Corrections" ? (
+          <WorkspaceSidePanel>
+            <CellEditor
+              replacement={text}
+              asNull={asNull}
+              onText={setText}
+              onNull={setAsNull}
+              onClose={() => setView("Data preview")}
+            />
+          </WorkspaceSidePanel>
+        ) : (
+          <TextInput label="Column name" defaultValue="Region" />
+        )}
+      </section>
       <AnalyticalTableExamples />
       <FeedbackExamples />
       <OperationExamples />

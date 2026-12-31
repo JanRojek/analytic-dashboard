@@ -332,6 +332,7 @@ internal static class XlsxImportSessionEndpoints
                 _ => throw new UnreachableException()
             };
         })
+        .AddEndpointFilter(ImportAnalysisEndpoints.Capture)
         .WithName("ValidateXlsxImportSession")
         .Produces<XlsxImportSessionValidationResponse>()
         .ProducesValidationProblem()

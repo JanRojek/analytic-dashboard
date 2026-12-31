@@ -34,7 +34,13 @@ const reasons: Record<string, string> = {
   TemporalPrecisionLoss: "The selected type would discard fractional seconds",
 };
 
-export function ImportDiagnostics({ error }: { error: ApiError }) {
+export function ImportDiagnostics({
+  error,
+  onInspect,
+}: {
+  error: ApiError;
+  onInspect?: (location: string, value: string | null) => void;
+}) {
   const values = error.valueDiagnostics;
   const structure = error.diagnostics;
   const issues = structure?.unresolvedIssues ?? structure?.issues ?? [];
@@ -64,6 +70,22 @@ export function ImportDiagnostics({ error }: { error: ApiError }) {
                   {JSON.stringify(issue.sourceValue)}
                   {issue.isTruncated && "…"}
                 </code>
+                {onInspect && (
+                  <Button
+                    variant="subtle"
+                    onClick={() =>
+                      onInspect(
+                        "Record " +
+                          issue.recordNumber +
+                          " · " +
+                          issue.columnName,
+                        issue.sourceValue,
+                      )
+                    }
+                  >
+                    Inspect value
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -136,7 +158,7 @@ export function ImportRepair({
   }
 
   return (
-    <details className="import-repair">
+    <details className="import-repair" open>
       <summary>Import Repair</summary>
       <fieldset disabled={disabled} className="import-options">
         {rules.map(([key, label]) => (

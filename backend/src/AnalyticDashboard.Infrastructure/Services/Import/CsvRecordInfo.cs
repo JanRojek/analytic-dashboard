@@ -16,5 +16,7 @@ internal readonly record struct CsvRecordInfo(
     bool HasAlternativeQuote = false,
     char? AlternativeEscape = null,
     bool HasConflictingDelimiter = false,
-    string? AmbiguousRecord = null
+    string? AmbiguousRecord = null,
+    string? Contents = null,
+    long StartOffset = 0
 );

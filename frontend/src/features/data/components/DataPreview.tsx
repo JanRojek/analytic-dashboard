@@ -1,3 +1,7 @@
+import {
+  CellValue,
+  WorkspaceTable,
+} from "../../../components/library/WorkspaceViews";
 import { useMemo, useState } from "react";
 import { Pagination, Select, TextInput } from "@mantine/core";
 
@@ -83,80 +87,66 @@ export function DataPreview({
           leftSection={<Icon name="search" size={14} />}
         />
       </div>
-      <div
-        className="data-table-scroll preview-scroll"
-        tabIndex={0}
-        aria-label="Dataset row preview"
-      >
-        <table className="data-table preview-table">
-          <thead>
-            <tr>
-              <th className="row-number">#</th>
-              {profile.columns.map((column) => (
-                <th
-                  key={column.name}
-                  aria-sort={
-                    sort?.column === column.name
-                      ? sort.ascending
-                        ? "ascending"
-                        : "descending"
-                      : "none"
+      <WorkspaceTable label="Dataset row preview">
+        <thead>
+          <tr>
+            <th className="row-number">#</th>
+            {profile.columns.map((column) => (
+              <th
+                key={column.name}
+                aria-sort={
+                  sort?.column === column.name
+                    ? sort.ascending
+                      ? "ascending"
+                      : "descending"
+                    : "none"
+                }
+              >
+                <button
+                  className="preview-column-button"
+                  onClick={() =>
+                    setSort({
+                      column: column.name,
+                      ascending:
+                        sort?.column === column.name ? !sort.ascending : true,
+                    })
                   }
                 >
-                  <button
-                    className="preview-column-button"
-                    onClick={() =>
-                      setSort({
-                        column: column.name,
-                        ascending:
-                          sort?.column === column.name ? !sort.ascending : true,
-                      })
-                    }
-                  >
-                    <Icon name={fieldIcon(column.type)} size={14} />
-                    <span>{column.name}</span>
-                    {sort?.column === column.name && (
-                      <span aria-hidden="true">
-                        {sort.ascending ? "↑" : "↓"}
-                      </span>
-                    )}
-                  </button>
-                </th>
+                  <Icon name={fieldIcon(column.type)} size={14} />
+                  <span>{column.name}</span>
+                  {sort?.column === column.name && (
+                    <span aria-hidden="true">{sort.ascending ? "↑" : "↓"}</span>
+                  )}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ row, index }) => (
+            <tr key={index}>
+              <td className="row-number">
+                {paginated ? (page - 1) * pageSize + index + 1 : index + 1}
+              </td>
+              {profile.columns.map((column) => (
+                <td
+                  key={column.name}
+                  className={column.type === "number" ? "numeric-cell" : ""}
+                >
+                  <CellValue value={row[column.name]} />
+                </td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ row, index }) => (
-              <tr key={index}>
-                <td className="row-number">
-                  {paginated ? (page - 1) * pageSize + index + 1 : index + 1}
-                </td>
-                {profile.columns.map((column) => (
-                  <td
-                    key={column.name}
-                    className={column.type === "number" ? "numeric-cell" : ""}
-                  >
-                    {row[column.name] === null ||
-                    row[column.name] === undefined ||
-                    row[column.name] === "" ? (
-                      <span className="null-value">empty</span>
-                    ) : (
-                      row[column.name]
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!rows.length && (
-          <div className="data-no-results">
-            {search
-              ? "No preview rows match your search."
-              : "This dataset has no rows."}
-          </div>
-        )}
-      </div>
+          ))}
+        </tbody>
+      </WorkspaceTable>
+      {!rows.length && (
+        <div className="data-no-results">
+          {search
+            ? "No preview rows match your search."
+            : "This dataset has no rows."}
+        </div>
+      )}
       <div className="data-preview-footer">
         <div className="data-preview-note">
           <Icon name="eye" size={14} />

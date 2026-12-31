@@ -2,53 +2,6 @@
   padding: 2px 2px 4px;
 }
 
-.import-steps {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 5px 0 15px;
-}
-
-.import-steps > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #61715e;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.import-steps b {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 21px;
-  height: 21px;
-  font-weight: 500;
-  font-size: 10px;
-  border: 1px solid #e3e8dd;
-  border-radius: 50%;
-}
-
-.import-steps i {
-  height: 1px;
-  width: 30px;
-  background: #e2e8da;
-}
-
-.import-steps .active {
-  color: #315b3e;
-}
-
-.import-steps .active b {
-  background: #e9f0e3;
-  border-color: #cbdac0;
-}
-
-.import-steps .complete {
-  color: #61715e;
-}
-
 .import-dialog > p {
   font-size: 13px;
   line-height: 1.7;
@@ -163,41 +116,6 @@
   margin-left: auto;
 }
 
-.import-selected-file {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 15px;
-  background: #f6f9f0;
-  border: 1px solid #e3ebd9;
-  border-radius: 7px;
-  margin-bottom: 21px;
-}
-
-.import-selected-file > div {
-  min-width: 0;
-}
-
-.import-selected-file strong {
-  font-size: 12px;
-  font-weight: 600;
-  display: block;
-  overflow-wrap: anywhere;
-  color: #526c42;
-}
-
-.import-selected-file small {
-  font-size: 11px;
-  color: #61715e;
-  display: block;
-  margin-top: 4px;
-}
-
-.import-selected-file .mantine-Button-root {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
 .import-dialog > .mantine-TextInput-root .mantine-InputWrapper-description {
   margin-top: 4px;
   margin-bottom: 9px;
@@ -205,23 +123,28 @@
   color: #61715e;
 }
 
-.import-preview {
-  margin: 23px 0 0;
-  border: 1px solid #e4eadd;
-  border-radius: 6px;
-  overflow: hidden;
+.workbook-options {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 
-.import-preview .data-section-label {
-  padding: 13px 14px;
-  display: flex;
-  justify-content: space-between;
+.workbook-options > .mantine-Button-root {
+  justify-self: start;
 }
 
-.import-preview .data-section-label > span {
-  font-weight: 400;
-  letter-spacing: 0;
-  font-size: 10px;
+.workbook-cell {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.workbook-cell:hover,
+.workbook-cell:focus-visible {
+  text-decoration: underline;
 }
 
 .data-table.compact th {
@@ -236,21 +159,6 @@
 
 .import-dialog .mantine-Alert-root {
   margin-top: 17px;
-}
-
-.import-boundary {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 23px 0 21px;
-  color: #61715e;
-  font-size: 10px;
-  line-height: 1.6;
-}
-
-.import-boundary svg {
-  flex-shrink: 0;
-  margin-top: 1px;
 }
 
 .import-options {
@@ -269,36 +177,6 @@
 
 .import-settings .mantine-Checkbox-root {
   align-self: center;
-}
-
-.import-preview .data-table-scroll {
-  max-height: 34vh;
-}
-
-.import-preview th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  min-width: 190px;
-}
-
-.import-column-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 200px;
-  margin-bottom: 8px;
-}
-
-.import-preview td {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-width: 300px;
-}
-
-.import-preview p {
-  margin: 8px 14px;
-  color: #61715e;
-  font-size: 13px;
 }
 
 .import-dialog .dialog-footer {
@@ -341,13 +219,6 @@
 }
 
 .import-fragment,
-.import-repair-summary {
-  display: grid;
-  gap: 8px;
-  margin-block: 12px;
-  overflow-wrap: anywhere;
-}
-
 .import-fragment textarea {
   font-family: monospace;
   white-space: pre-wrap;

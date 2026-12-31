@@ -512,7 +512,7 @@ test("library distinguishes quality results and only opens ready datasets", () =
   try {
     const markup = render(h(DataPage), client, { path: "/data", url: "/data" });
     assert.match(markup, /Not assessed/);
-    assert.match(markup, />No issues<\/span>/);
+    assert.match(markup, />No missing values<\/span>/);
     assert.ok(
       markup.includes(`class="aperture-resource-name">${longName}</span>`),
     );

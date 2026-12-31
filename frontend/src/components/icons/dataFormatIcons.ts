@@ -5,6 +5,7 @@ import { CsvIcon } from "./CsvIcon";
 export const dataFormatIcons = {
   CSV: CsvIcon,
   TSV: FileText,
+  XLSX: FileSpreadsheet,
   Excel: FileSpreadsheet,
   JSON: FileJson,
   PostgreSQL: Database,

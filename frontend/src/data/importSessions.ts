@@ -143,6 +143,8 @@ export function sourceSelection(
 }
 
 export interface ImportSessions {
+  withOperationSignal?(signal: () => AbortSignal): ImportSessions;
+  workbook?: import("./xlsxImport").WorkbookApi;
   rawPreview?(
     sessionId: string,
     configuration: DelimitedConfiguration,

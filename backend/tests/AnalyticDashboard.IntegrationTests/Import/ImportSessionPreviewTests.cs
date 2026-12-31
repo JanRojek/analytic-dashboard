@@ -16,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AnalyticDashboard.IntegrationTests.Import;
 
 [Collection<ImportPreviewAndValidationCollection>]
-public sealed class ImportSessionPreviewTests : IClassFixture<ApiFixture>
+public sealed partial class ImportSessionPreviewTests : IClassFixture<ApiFixture>
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {

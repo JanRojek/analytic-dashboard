@@ -345,6 +345,32 @@ public sealed class LocalStorageNamespaceTests
     }
 
     [Fact]
+    public async Task DiagnosticIndexDeath_ShouldReleaseOnlyThePrivateWorkspace()
+    {
+        using var deadline = CreateDeadline();
+        var ct = deadline.Token;
+        var root = Directory.CreateTempSubdirectory("aperture-diag-crash-");
+        try
+        {
+            var storage = new LocalFileStorage(root.FullName);
+            var dataset = Guid.NewGuid();
+            await using var child = Child.Start(root.FullName, dataset, "diagnostic-index");
+            await child.ExpectAsync("indexed", ct);
+            var workspace = Assert.Single(storage.EnumerateWorkspaces());
+            Assert.False(await storage.TryDeleteOrphanedWorkspaceAsync(workspace, ct));
+            child.Kill();
+            await child.WaitForExitAsync(ct);
+            Assert.True(await storage.TryDeleteOrphanedWorkspaceAsync(workspace, ct));
+            Assert.Empty(storage.EnumerateWorkspaces());
+            Assert.True(await storage.ExistsAsync($"datasets/{dataset:N}/source.csv", ct));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task ReaderProcessDeath_ShouldReleaseNamespaceAndAllowClosure()
     {
         using var deadline = CreateDeadline();

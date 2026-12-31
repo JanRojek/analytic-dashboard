@@ -4,7 +4,7 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 
 internal static class CsvReadSql
 {
-    public static string Build(DelimitedTextImportPlan plan, string terminator)
+    public static string Build(DelimitedTextImportPlan plan, string terminator, bool? hasHeader = null)
     {
         var configuration = plan.Configuration;
         var schema = string.Join(", ", plan.Columns.Select(
@@ -19,7 +19,7 @@ internal static class CsvReadSql
                 max_line_size = {{DuckDbCsvRecordLimit.Bytes}},
                 quote = {{Literal(configuration.Quote?.ToString() ?? "")}},
                 escape = {{Literal(configuration.Escape?.ToString() ?? "")}},
-                header = {{(configuration.HasHeader ? "true" : "false")}},
+                header = {{((hasHeader ?? configuration.HasHeader) ? "true" : "false")}},
                 columns = { {{schema}} },
                 skip = 0,
                 comment = '',

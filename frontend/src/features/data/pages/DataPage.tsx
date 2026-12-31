@@ -393,7 +393,7 @@ export function DataPage() {
               <ResourceState
                 Icon={Database}
                 title="No datasets yet"
-                description="Import a CSV or TSV file to get started."
+                description="Choose a file to start your first import."
                 action={
                   <Button onClick={() => setImportOpen(true)}>
                     Import data

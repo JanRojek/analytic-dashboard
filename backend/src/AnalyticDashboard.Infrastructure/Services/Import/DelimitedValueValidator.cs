@@ -18,7 +18,8 @@ internal static class DelimitedValueValidator
         string csvRead,
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
-        bool preparedRecords)
+        bool preparedRecords,
+        Action<long, int, string>? report = null)
     {
         var checkedColumns = plan.Columns.Select((column, index) => (column, index))
             .Where(item => CsvReadSql.RequiresCheck(item.column.Type))
@@ -107,6 +108,12 @@ internal static class DelimitedValueValidator
                 }
 
                 count++;
+                if (report is not null)
+                {
+                    report(reader.GetInt64(0), index + 1, issue);
+                    continue;
+                }
+
                 if (issues.Count < MaxIssues)
                 {
                     var length = Math.Min(value.Length, MaxValueLength);
@@ -124,6 +131,11 @@ internal static class DelimitedValueValidator
         }
 
         command.UseStreamingMode = false;
+        if (report is not null)
+        {
+            return "*";
+        }
+
         if (count != 0)
         {
             throw new DelimitedValueValidationException(new DelimitedValueDiagnostics(count, issues, count > issues.Count));

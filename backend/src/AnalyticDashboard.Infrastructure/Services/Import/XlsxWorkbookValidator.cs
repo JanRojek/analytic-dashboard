@@ -11,11 +11,14 @@ public sealed class XlsxWorkbookValidator
 
     private readonly XlsxWorkbookReader _workbookReader;
     private readonly ILogger<XlsxWorkbookValidator> _logger;
+    private readonly ImportAnalysisContext? _analysis;
 
     public XlsxWorkbookValidator(
         XlsxWorkbookReader workbookReader,
-        ILogger<XlsxWorkbookValidator> logger)
+        ILogger<XlsxWorkbookValidator> logger,
+        ImportAnalysisContext? analysis = null)
     {
+        _analysis = analysis;
         _workbookReader = workbookReader;
         _logger = logger;
     }
@@ -33,6 +36,7 @@ public sealed class XlsxWorkbookValidator
         }
 
         _workbookReader.Resources.CheckRange(plan.Configuration);
+        _analysis?.Index?.Bind(plan);
 
         var workspace = Directory.CreateTempSubdirectory("aperture-xlsx-validation-");
 
@@ -76,6 +80,7 @@ public sealed class XlsxWorkbookValidator
         var issues = new List<XlsxValidationIssue>();
         var projection = new XlsxImportPreviewProjection();
         var totalIssues = 0L;
+        var diagnosticRow = _analysis?.Index is { } sink ? new XlsxDiagnosticRow(sink, configuration) : null;
 
         var appliedCorrections = 0;
         var nullCorrections = 0;
@@ -107,6 +112,8 @@ public sealed class XlsxWorkbookValidator
             var column = plan.Columns[index];
             var conversion = XlsxValueConverter.Convert(cell, column);
 
+            diagnosticRow?.Observe(prepared, conversion.Issue);
+
             if (conversion.UsesRawFormattedText)
             {
                 rawFormattedCounts[index]++;
@@ -137,6 +144,11 @@ public sealed class XlsxWorkbookValidator
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        diagnosticRow?.Flush();
+        if (_analysis?.Index is { } complete)
+        {
+            complete.LastCertifiedRow = range.EndRow;
+        }
         var columns = Enumerable.Range(0, range.ColumnCount)
             .Select(index => new XlsxValidationColumnDiagnostics(
                 range.StartColumn + index,

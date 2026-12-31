@@ -75,7 +75,8 @@ public sealed class PreparedImportTests(ApiFixture fixture) : IClassFixture<ApiF
     }
 
     private async Task<ImportSessionValidationResult> ValidateAsync(
-        ImportSession session, long revision, ImportArtifactRetentionOptions? limits = null)
+        ImportSession session, long revision, ImportArtifactRetentionOptions? limits = null,
+        ImportAnalysisContext? analysis = null)
     {
         await using var scope = fixture.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -88,7 +89,8 @@ public sealed class PreparedImportTests(ApiFixture fixture) : IClassFixture<ApiF
                         services.GetRequiredService<AppDbContext>()), TimeProvider.System, Options.Create(limits)))
                 .BuildServiceProvider();
             var validator = new DuckDbCsvImportValidator(services.GetRequiredService<LocalFileStorage>(),
-                services.GetRequiredService<DuckDbCsvImporter>(), NullLogger<DuckDbCsvImportValidator>.Instance, testServices.GetRequiredService<IServiceScopeFactory>());
+                services.GetRequiredService<DuckDbCsvImporter>(), NullLogger<DuckDbCsvImportValidator>.Instance,
+                testServices.GetRequiredService<IServiceScopeFactory>(), analysis: analysis);
             handler = new ImportSessionValidationHandler(services.GetRequiredService<IImportSessionRepository>(),
                 validator, TimeProvider.System);
             return await handler.HandleAsync(session.Id, session.OwnerId, revision, null,
@@ -118,6 +120,53 @@ public sealed class PreparedImportTests(ApiFixture fixture) : IClassFixture<ApiF
         Assert.Equal(result.Plan.ValidatedContentSha256, artifact.PreparedContentSha256);
         Assert.False(await db.Datasets.AnyAsync(item => item.Id == session.DatasetId, Ct));
         return artifact;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorkspaceAnalysis_ShouldPublishItsValidatedRevision(bool retain)
+    {
+        var session = await CreateSessionAsync(ImportSourceFormat.Tsv);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var storage = services.GetRequiredService<LocalFileStorage>();
+        var context = new ImportAnalysisContext();
+        var registry = services.GetRequiredService<ImportAnalysisRegistry>();
+        var id = Guid.NewGuid();
+        var (entry, _) = await registry.BeginAsync(id, session.OwnerId, session.Id, session.Revision,
+            session.ExpiresAtUtc, storage, context, Ct);
+        try
+        {
+            var limits = new ImportArtifactRetentionOptions();
+            if (!retain)
+                limits.HostBudgetBytes = 0;
+            var validated = Assert.IsType<ImportSessionValidationResult.Success>(
+                await ValidateAsync(session, session.Revision, limits, context));
+            registry.Finish(entry!, validated.Revision, null);
+            var result = Assert.IsType<ImportAnalysisStatus>(registry.Read(session.OwnerId, session.Id, id,
+                validated.Revision, null, 0, 50, null, null, out _));
+            Assert.Equal("complete", result.State);
+            Assert.Equal(64, result.SettingsKey!.Length);
+            Assert.Equal(0, result.IndexBytes);
+            Assert.Empty(result.Groups);
+            var db = services.GetRequiredService<AppDbContext>();
+            var artifact = await db.ValidatedImportArtifacts.AsNoTracking().SingleOrDefaultAsync(
+                a => a.SessionId == session.Id, Ct);
+            Assert.Equal(retain, artifact is not null);
+            await ConfirmAsync(session, result.ValidatedRevision!.Value);
+            await ProcessAsync();
+            var version = await db.DatasetVersions.AsNoTracking().SingleAsync(v => v.Id == session.DatasetVersionId, Ct);
+            Assert.Equal(DatasetVersionStatus.Ready, version.Status);
+            if (retain)
+                Assert.Equal(artifact!.StorageKey, version.StorageKey);
+            else
+                Assert.Contains("/attempts/", version.StorageKey);
+        }
+        finally
+        {
+            registry.Cancel(session.OwnerId, session.Id, id);
+        }
     }
 
     private async Task ProcessAsync()

@@ -24,7 +24,8 @@ internal static class CsvStructureInspector
         string utf8Path,
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
-        Action<CsvRecordInfo>? onRecord = null)
+        Action<CsvRecordInfo>? onRecord = null,
+        bool captureContents = false)
     {
         using var reader = new StreamReader(
             utf8Path,
@@ -36,7 +37,9 @@ internal static class CsvStructureInspector
             bufferSize: 64 * 1024
         );
 
-        return await InspectAsync(reader, plan, cancellationToken, onRecord);
+        var result = await InspectCoreAsync(reader, plan.Configuration, plan.Columns.Count, cancellationToken,
+            onRecord, captureContents: captureContents);
+        return result.Diagnostics;
     }
 
     internal static async Task<CsvStructuralDiagnostics> InspectAsync(
@@ -75,7 +78,8 @@ internal static class CsvStructureInspector
         bool isPrefix = false,
         bool checkQuote = false,
         bool checkEscape = false,
-        bool checkDelimiter = false)
+        bool checkDelimiter = false,
+        bool captureContents = false)
     {
         var buffer = new char[reader is StringReader ? 4096 : 64 * 1024];
 
@@ -187,7 +191,8 @@ internal static class CsvStructureInspector
                         && character == comparableHeader[(int)contentLength];
                 }
 
-                if ((expectedFields.HasValue || checkEscape) && contentLength < MaxRawRecordChars)
+                if ((expectedFields.HasValue || checkEscape)
+                    && contentLength < (captureContents ? DuckDbCsvRecordLimit.Bytes : MaxRawRecordChars))
                 {
                     rawRecord.Append(character);
                 }
@@ -409,7 +414,9 @@ internal static class CsvStructureInspector
                 alternativeQuote,
                 alternativeEscape,
                 delimiterEvidence?.CompleteRecord(contentLength) ?? false,
-                alternativeEscape.HasValue && rawRecord.Length == contentLength ? rawRecord.ToString() : null
+                alternativeEscape.HasValue && rawRecord.Length == contentLength ? rawRecord.ToString() : null,
+                captureContents && contentLength == rawRecord.Length ? rawRecord.ToString() : null,
+                recordStartOffset
             );
             onRecord?.Invoke(record);
             var continueScan = scanRecord?.Invoke(record) ?? true;
@@ -433,7 +440,7 @@ internal static class CsvStructureInspector
 
             CsvStructuralIssue CreateRecordIssue(CsvStructuralIssueKind kind, long? actualFields)
             {
-                var length = rawRecord.Length;
+                var length = Math.Min(rawRecord.Length, MaxRawRecordChars);
 
                 if (length > 0 && char.IsHighSurrogate(rawRecord[length - 1]))
                 {
@@ -473,7 +480,7 @@ internal static class CsvStructureInspector
                 issuesTruncated = true;
             }
 
-            var length = rawRecord.Length;
+            var length = Math.Min(rawRecord.Length, MaxRawRecordChars);
 
             if (length > 0 && char.IsHighSurrogate(rawRecord[length - 1]))
             {

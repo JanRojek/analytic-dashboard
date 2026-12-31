@@ -24,6 +24,10 @@ try
     {
         await ImportProbe.RunAsync(args[1], datasetId, gate, args[4], deadline.Token);
     }
+    else if (operation == "diagnostic-index")
+    {
+        await DiagnosticIndexProbe.RunAsync(storage, datasetId, deadline.Token);
+    }
     else if (operation == "install")
     {
         await using var source = new MemoryStream("complete artifact"u8.ToArray());

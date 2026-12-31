@@ -2,6 +2,7 @@ import { Group, NumberInput, Select } from "@mantine/core";
 
 import { columnTypes, decimalType } from "../../../data/importSessions";
 
+import { friendlyType } from "../importOptions";
 export function ImportColumnType({
   name,
   suggested,
@@ -28,7 +29,10 @@ export function ImportColumnType({
     <>
       <Select
         aria-label={`Type for ${name}`}
-        data={columnTypes}
+        data={columnTypes.map((type) => ({
+          value: type,
+          label: friendlyType(type) + " · " + type,
+        }))}
         value={parameters ? "DECIMAL" : value}
         allowDeselect={false}
         disabled={disabled}

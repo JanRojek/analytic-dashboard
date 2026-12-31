@@ -11,7 +11,7 @@ internal static class CsvRepairProcessor
 
     private const int BufferSize = 64 * 1024;
 
-    private enum RepairAction
+    internal enum RepairAction
     {
         None,
         Pad,
@@ -39,7 +39,8 @@ internal static class CsvRepairProcessor
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
         bool normalizeTerminators = true,
-        bool writePreamble = true)
+        bool writePreamble = true,
+        Action<CsvUtf8Source>? onWorkingSource = null)
     {
         source = await CsvFragmentRepairProcessor.ApplyAsync(
             source,
@@ -49,6 +50,7 @@ internal static class CsvRepairProcessor
             writePreamble
         );
 
+        onWorkingSource?.Invoke(source);
         var corrections = plan.ManualCorrections.ToDictionary(correction => correction.RecordNumber);
 
         var strictUtf8 = new UTF8Encoding(false, true);
@@ -307,39 +309,11 @@ internal static class CsvRepairProcessor
             };
         }
 
-        long? MapToOriginalOffset(long? workingOffset)
-        {
-            if (workingOffset is not { } offset)
-            {
-                return null;
-            }
-
-            var shift = 0L;
-
-            foreach (var correction in plan.FragmentCorrections)
-            {
-                var replacementStart = correction.Offset + shift;
-
-                if (offset < replacementStart)
-                {
-                    break;
-                }
-
-                if (offset < replacementStart + correction.Replacement.Length)
-                {
-                    return null;
-                }
-
-                shift += correction.Replacement.Length - correction.OriginalText.Length;
-            }
-
-            return offset - shift;
-        }
+        long? MapToOriginalOffset(long? workingOffset) => OriginalOffset(plan, workingOffset);
 
         void AddUnresolved(CsvStructuralIssue issue)
         {
             unresolvedCount++;
-
             if (unresolved.Count < CsvStructureInspector.MaxReportedIssues)
             {
                 unresolved.Add(issue);
@@ -347,7 +321,36 @@ internal static class CsvRepairProcessor
         }
     }
 
-    private static RepairAction GetAction(
+    internal static long? OriginalOffset(DelimitedTextImportPlan plan, long? workingOffset) =>
+        OriginalOffset(plan.FragmentCorrections, workingOffset, 0);
+
+    internal static long? OriginalOffset(IReadOnlyList<CsvFragmentCorrection> corrections,
+        long? workingOffset, int length)
+    {
+        if (workingOffset is not { } offset)
+        {
+            return null;
+        }
+
+        var shift = 0L;
+        foreach (var correction in corrections)
+        {
+            var replacementStart = correction.Offset + shift;
+            if (offset < replacementStart)
+            {
+                return offset + length > replacementStart ? null : offset - shift;
+            }
+            if (offset < replacementStart + correction.Replacement.Length)
+            {
+                return null;
+            }
+            shift += correction.Replacement.Length - correction.OriginalText.Length;
+        }
+
+        return offset - shift;
+    }
+
+    internal static RepairAction GetAction(
         CsvRecordInfo record,
         DelimitedTextImportPlan plan,
         IReadOnlyDictionary<long, CsvManualCorrection> corrections)

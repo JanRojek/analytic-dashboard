@@ -21,6 +21,8 @@ public static class ImportJsonSerializer
             ?? throw new JsonException("Import configuration cannot be null.");
     }
 
+    internal static void WritePlan(Stream target, IImportPlan plan) => JsonSerializer.Serialize(target, plan, Options);
+
     public static string SerializePlan(IImportPlan plan)
     {
         return JsonSerializer.Serialize(plan, Options);

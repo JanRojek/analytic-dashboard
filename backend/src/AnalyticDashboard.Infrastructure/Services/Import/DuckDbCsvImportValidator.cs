@@ -25,14 +25,17 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
     private readonly ILogger<DuckDbCsvImportValidator> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _timeProvider;
+    private readonly ImportAnalysisContext? _analysis;
 
     public DuckDbCsvImportValidator(
         LocalFileStorage fileStorage,
         DuckDbCsvImporter importer,
         ILogger<DuckDbCsvImportValidator> logger,
         IServiceScopeFactory scopeFactory,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ImportAnalysisContext? analysis = null)
     {
+        _analysis = analysis;
         _fileStorage = fileStorage;
         _importer = importer;
         _logger = logger;
@@ -76,6 +79,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
 
         try
         {
+            _analysis?.Index?.Bind(plan);
             using var workspace = await _fileStorage.CreateWorkspaceAsync(timeout.Token);
             var summary = await _fileStorage.ExecuteWithReadLeaseAsync(
                 sourceStorageKey,
@@ -142,12 +146,18 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 cancellationToken
             );
 
-            var prepared = await CsvRepairProcessor.PrepareAsync(
-                utf8Path,
-                workspace.FullName,
-                plan,
-                cancellationToken
-            );
+            var working = utf8Path;
+            CsvPreparedSource prepared;
+            try
+            {
+                prepared = await CsvRepairProcessor.PrepareAsync(utf8Path, workspace.FullName, plan,
+                    cancellationToken, onWorkingSource: _analysis?.Index is null ? null : source => working = source);
+            }
+            catch (CsvStructuralValidationException) when (_analysis?.Index is { } index)
+            {
+                await _importer.DiagnoseAsync(working.Path, workspace.FullName, plan, index, cancellationToken);
+                throw;
+            }
 
             var contentSha256 = await prepared.ComputeContentSha256Async(
                 cancellationToken
@@ -167,6 +177,15 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             }
             catch (DelimitedValueValidationException exception)
             {
+                if (_analysis?.Index is { } index)
+                {
+                    await _importer.DiagnoseAsync(working.Path, workspace.FullName, plan, index, cancellationToken);
+                    if (index.Groups().Sum(group => group.Occurrences) != exception.Diagnostics.IssueCount)
+                    {
+                        throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv,
+                            "The diagnostic record map does not agree with the validated values.");
+                    }
+                }
                 exception.Structure = prepared.Diagnostics;
                 throw;
             }
@@ -192,12 +211,27 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 );
             }
 
+            if (_analysis?.Index is { } complete)
+            {
+                complete.LastCertifiedRow = prepared.Diagnostics.CompletedRecordCount;
+            }
+
             return new CsvValidationSummary(
                 checked((int)prepared.ExpectedRowCount),
                 prepared.RepairSummary,
                 prepared.Diagnostics,
                 contentSha256
             );
+        }
+        catch (DuckDBException exception) when (_analysis?.Index is not null && DuckDbCsvRecordLimit.IsExceeded(exception))
+        {
+            throw DuckDbCsvRecordLimit.CreateException();
+        }
+        catch (DuckDBException exception) when (_analysis?.Index is not null
+            && exception.ErrorType is DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion)
+        {
+            throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv,
+                "The delimited values could not be read with the selected dialect.");
         }
         catch (DecoderFallbackException) when (plan.Configuration.Encoding == CsvFileEncoding.Utf8)
         {

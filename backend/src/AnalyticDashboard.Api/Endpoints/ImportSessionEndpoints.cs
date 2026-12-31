@@ -7,6 +7,7 @@ using AnalyticDashboard.Application.Datasets.ImportSessions;
 using AnalyticDashboard.Application.Datasets.Persistence;
 using AnalyticDashboard.Domain.Entities;
 using AnalyticDashboard.Domain.ValueObjects;
+using AnalyticDashboard.Infrastructure.Services.Import;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,6 +28,7 @@ public static class ImportSessionEndpoints
         MapUploadEndpoint(sessions, "/xlsx", "CreateXlsxImportSession", ImportSourceFormat.Xlsx);
 
         XlsxImportSessionEndpoints.Map(sessions);
+        ImportAnalysisEndpoints.Map(sessions);
 
         sessions.MapGet("/{sessionId:guid}", async (
             Guid sessionId,
@@ -65,6 +67,7 @@ public static class ImportSessionEndpoints
             HttpRequest request,
             ClaimsPrincipal user,
             ImportSessionService service,
+            ImportAnalysisRegistry analyses,
             CancellationToken cancellationToken) =>
         {
             if (!HasMutationHeader(request))
@@ -82,6 +85,11 @@ public static class ImportSessionEndpoints
                 ownerId,
                 cancellationToken
             );
+
+            if (result is CancelImportSessionResult.Cancelled)
+            {
+                analyses.CancelSession(ownerId, sessionId);
+            }
 
             return result switch
             {
@@ -464,6 +472,7 @@ public static class ImportSessionEndpoints
                 _ => throw new UnreachableException()
             };
         })
+        .AddEndpointFilter(ImportAnalysisEndpoints.Capture)
         .WithName("ValidateDelimitedTextImportSession")
         .Produces<ImportSessionValidationResponse>()
         .ProducesValidationProblem()

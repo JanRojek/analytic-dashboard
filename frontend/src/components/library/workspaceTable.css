@@ -1,0 +1,44 @@
+.workspace-table-scroll {
+  max-height: 60vh;
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}
+.workspace-table-scroll table {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.workspace-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--aperture-sage-surface);
+  text-align: left;
+  z-index: 1;
+}
+.workspace-table-scroll th:first-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.workspace-table-scroll td,
+.workspace-table-scroll th {
+  padding: 6px 12px;
+}
+.workspace-table-scroll td {
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-table-scroll table {
+  min-inline-size: 100%;
+}
+.workspace-table-scroll :is(th, td) {
+  text-align: start;
+}
+.workspace-table-scroll tbody {
+  background: var(--mantine-color-body);
+}
