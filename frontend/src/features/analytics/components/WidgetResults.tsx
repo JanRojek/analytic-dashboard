@@ -1,4 +1,5 @@
-﻿import { ErrorState, LoadingState } from "../../../components/Feedback";
+﻿import { ErrorState } from "../../../components/feedback/ErrorState";
+import { LoadingState } from "../../../components/feedback/LoadingState";
 
 import type { Widget } from "../../../data/types";
 

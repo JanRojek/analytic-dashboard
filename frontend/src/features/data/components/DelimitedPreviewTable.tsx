@@ -1,8 +1,7 @@
-import {
-  CellValue,
-  WorkspaceTable,
-} from "../../../components/library/WorkspaceViews";
-import { ColumnHeader, type ColumnSettings } from "./ImportColumns";
+import { CellValue } from "../../../components/library/CellValue";
+import { WorkspaceTable } from "../../../components/library/WorkspaceTable";
+import { ColumnHeader } from "./ColumnHeader";
+import { type ColumnSettings } from "./ColumnEditor";
 import type { DelimitedPreview } from "../../../data/importSessions";
 export function DelimitedPreviewTable({
   preview,

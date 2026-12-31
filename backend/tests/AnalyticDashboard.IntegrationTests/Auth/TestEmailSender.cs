@@ -50,9 +50,3 @@ public sealed class TestEmailSender : IEmailSender
         return Task.CompletedTask;
     }
 }
-
-public sealed record TestEmailMessage(
-    string RecipientEmail,
-    string Subject,
-    string HtmlBody
-);

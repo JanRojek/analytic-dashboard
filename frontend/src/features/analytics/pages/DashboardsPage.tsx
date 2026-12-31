@@ -5,14 +5,12 @@ import { notificationsStore } from "@mantine/notifications";
 import { CircleX, LayoutDashboard, Plus, Search } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { ResourceState } from "../../../components/feedback/WorkspaceFeedback";
+import { ResourceState } from "../../../components/feedback/ResourceState";
 import { showToast } from "../../../components/feedback/showToast";
-import { LibraryFilterChip } from "../../../components/library/LibraryFilters";
+import { LibraryFilterChip } from "../../../components/library/LibraryFilterChip";
 import { updatedLabels } from "../../../components/library/libraryOptions";
-import {
-  LibraryLoading,
-  LibraryPagination,
-} from "../../../components/library/LibraryResults";
+import { LibraryLoading } from "../../../components/library/LibraryLoading";
+import { LibraryPagination } from "../../../components/library/LibraryPagination";
 import {
   COLLECTION_PAGE_SIZES,
   DEFAULT_PAGE_SIZE,
@@ -26,11 +24,9 @@ import type {
 } from "../../../data/types";
 import { editorScope, removeEditor } from "../../../mocks/editor";
 import { useSession } from "../../../session/SessionContext";
-import {
-  DashboardDetailsDialog,
-  DashboardNameDialog,
-  DeleteDashboardDialog,
-} from "../../dashboards/DashboardDialogs";
+import { DashboardDetailsDialog } from "../../dashboards/DashboardDetailsDialog";
+import { DashboardNameDialog } from "../../dashboards/DashboardNameDialog";
+import { DeleteDashboardDialog } from "../../dashboards/DeleteDashboardDialog";
 import { DashboardLibraryFilters } from "../../dashboards/DashboardLibraryFilters";
 import {
   dashboardContentLabels,

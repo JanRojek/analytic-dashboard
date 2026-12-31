@@ -8,7 +8,8 @@ import { Button, Group, Stack, Text, Title } from "@mantine/core";
 import type { DashboardEditorState } from "../../../data/types";
 import { editorScope } from "../../../mocks/editor";
 
-import { ErrorState, LoadingState } from "../../../components/Feedback";
+import { ErrorState } from "../../../components/feedback/ErrorState";
+import { LoadingState } from "../../../components/feedback/LoadingState";
 import { useDashboardEditorState } from "../../dashboards/hooks";
 
 import { cancelOnEditorEntry } from "../thumbnails/thumbnailWork";

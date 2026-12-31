@@ -11,7 +11,7 @@ import { NavLink, Outlet } from "react-router-dom";
 
 import { focusMainContent, NavigationContext } from "./navigationGuard";
 import { Brand } from "../components/Brand";
-import { LoadingState } from "../components/Feedback";
+import { LoadingState } from "../components/feedback/LoadingState";
 import { WorkspaceNotifications } from "../components/feedback/WorkspaceNotifications";
 import { workspaceControlsTheme } from "../theme/controls";
 import { WorkspaceAccountMenu } from "./WorkspaceAccountMenu";

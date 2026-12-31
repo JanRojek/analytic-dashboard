@@ -110,7 +110,6 @@ internal static class DelimitedDiagnosticScan
                 if (Convert.ToInt64(command.ExecuteScalar()) != candidates.Count)
                     throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, "The diagnostic record map could not be verified.");
 
-                // Reuse the production DuckDB candidate casts, exact numeric and temporal rules.
                 DelimitedValueValidator.CheckAsync(command, schema, plan, ct, false, (number, column, issue) =>
                     candidates[checked((int)number - 1)].Issues.Add(new DiagnosticIssue("value." + issue, column)))
                     .GetAwaiter().GetResult();

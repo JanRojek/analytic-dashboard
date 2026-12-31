@@ -1,7 +1,5 @@
-import {
-  CellValue,
-  WorkspaceTable,
-} from "../../../components/library/WorkspaceViews";
+import { CellValue } from "../../../components/library/CellValue";
+import { WorkspaceTable } from "../../../components/library/WorkspaceTable";
 import { useMemo, useState } from "react";
 import { Pagination, Select, TextInput } from "@mantine/core";
 

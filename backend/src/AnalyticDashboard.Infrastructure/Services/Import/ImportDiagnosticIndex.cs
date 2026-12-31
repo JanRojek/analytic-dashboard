@@ -7,25 +7,6 @@ using AnalyticDashboard.Infrastructure.Data.Serialization;
 
 namespace AnalyticDashboard.Infrastructure.Services.Import;
 
-public sealed record DiagnosticIssue(string Code, int? Column = null, long Count = 1);
-public sealed record DiagnosticCell(int Column, string Kind, string? Value, string? SourceKind = null,
-    string? OriginalValue = null, string? Interpretation = null, long? WorkingOffset = null,
-    long? OriginalOffset = null, int? LexicalLength = null, bool EscapedUtf16 = false,
-    bool OriginalEscapedUtf16 = false, bool IsCorrection = false, bool IsExtra = false,
-    string? BeforeRepairKind = null, string? BeforeRepairValue = null);
-public sealed record DiagnosticRecord(long Row, int FirstColumn, int Width, long? ActualFields,
-    DiagnosticIssue[] Issues, string? Raw = null, string? Prepared = null, long? WorkingOffset = null,
-    long? OriginalOffset = null, string? Sheet = null, DiagnosticCell[]? Cells = null,
-    bool ReliableFields = true, char? Delimiter = null, char? Quote = null, char? Escape = null,
-    bool Replaced = false, bool RawTruncated = false, long? RowAfterApprovedSkips = null,
-    long? ErrorOffset = null, long? OriginalErrorOffset = null,
-    long? RawFieldCount = null);
-
-public sealed record DiagnosticGroup(string Code, long Occurrences, long Records, long Available);
-
-public sealed class DiagnosticIndexStorageException(Exception inner)
-    : IOException("Diagnostic record storage is unavailable.", inner);
-
 internal sealed class ImportDiagnosticIndex(string directory, long budget) : IDisposable
 {
     private const int EntrySize = 16;
@@ -334,13 +315,11 @@ internal sealed class ImportDiagnosticIndex(string directory, long budget) : IDi
                     );
                 }
 
-                // CSV/TSV: the raw record is parsed by DiagnosticRecordView.
                 if (stored.CellAddresses is null)
                 {
                     return stored.Record;
                 }
 
-                // XLSX: only read the requested cells.
                 var first = column ?? (long)stored.Record.FirstColumn + start;
                 var end = first + (column.HasValue ? 1 : count);
 
@@ -528,4 +507,3 @@ internal sealed class ImportDiagnosticIndex(string directory, long budget) : IDi
         internal FileStream? Index;
     }
 }
-

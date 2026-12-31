@@ -2,8 +2,6 @@
 
 namespace AnalyticDashboard.Application.Datasets.Persistence;
 
-public sealed record ImportSessionAccess(long Revision, ImportSessionStatus Status, DateTime ExpiresAtUtc);
-
 public interface IImportSessionRepository
 {
     void Add(ImportSession session);

@@ -2,7 +2,7 @@ import { Button } from "@mantine/core";
 import { LayoutDashboard } from "lucide-react";
 import { RelatedResources } from "../../../components/library/RelatedResources";
 
-import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
+import { InlineMessage } from "../../../components/feedback/InlineMessage";
 import type { useDatasetUsage } from "../hooks";
 
 export function DatasetUsageSection({

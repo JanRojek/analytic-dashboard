@@ -4,11 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
 import { Icon } from "../../../components/Icon";
-import {
-  ErrorState,
-  LoadingState,
-  PageHeading,
-} from "../../../components/Feedback";
+import { ErrorState } from "../../../components/feedback/ErrorState";
+import { LoadingState } from "../../../components/feedback/LoadingState";
+import { PageHeading } from "../../../components/feedback/PageHeading";
 import { queryKeys } from "../../../data/queryKeys";
 import type { DatasetProfile, TransformStep } from "../../../data/types";
 import { number, date } from "../formatters";

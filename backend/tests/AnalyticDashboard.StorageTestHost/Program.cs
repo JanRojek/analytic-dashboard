@@ -3,8 +3,6 @@ using System.Text.Json;
 
 using AnalyticDashboard.Infrastructure.Storage;
 
-using Microsoft.Extensions.Logging;
-
 if (args.Length != 5)
 {
     return 2;
@@ -113,77 +111,5 @@ static async Task ReadCommandAsync(CancellationToken cancellationToken)
     if (await Console.In.ReadLineAsync(cancellationToken) != "continue")
     {
         throw new InvalidOperationException("The test process did not receive its barrier command.");
-    }
-}
-
-sealed class ProtocolLogger : ILogger<LocalFileStorage>
-{
-    private readonly string _gate;
-
-    public ProtocolLogger(string gate)
-    {
-        _gate = gate;
-    }
-
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-    public bool IsEnabled(LogLevel logLevel) => true;
-
-    public void Log<TState>(
-        LogLevel logLevel,
-        EventId eventId,
-        TState state,
-        Exception? exception,
-        Func<TState, Exception?, string> formatter)
-    {
-        var message = formatter(state, exception);
-        if (message.EndsWith("lock is busy.", StringComparison.Ordinal))
-        {
-            Console.WriteLine("blocked");
-        }
-        else if (message.EndsWith(_gate == "persisted" ? "closure persisted." : "lock acquired.", StringComparison.Ordinal)
-            && _gate != "none")
-        {
-            Console.WriteLine("locked");
-            if (Console.ReadLine() != "continue")
-            {
-                throw new InvalidOperationException("The test process did not receive its lock barrier command.");
-            }
-        }
-    }
-}
-
-sealed class GatedCopyStream : MemoryStream
-{
-    public GatedCopyStream() : base("complete artifact"u8.ToArray())
-    {
-    }
-
-    public override async Task CopyToAsync(
-        Stream destination,
-        int bufferSize,
-        CancellationToken cancellationToken)
-    {
-        await destination.WriteAsync("complete "u8.ToArray(), cancellationToken);
-        Console.WriteLine("copying");
-        if (await Console.In.ReadLineAsync(cancellationToken) != "continue")
-        {
-            throw new InvalidOperationException("The test process did not receive its copy barrier command.");
-        }
-        await destination.WriteAsync("artifact"u8.ToArray(), cancellationToken);
-    }
-}
-
-sealed class LargeSource : MemoryStream
-{
-    public override async Task CopyToAsync(
-        Stream destination,
-        int bufferSize,
-        CancellationToken cancellationToken)
-    {
-        var buffer = new byte[81920];
-        for (long remaining = 1L << 30; remaining > 0; remaining -= buffer.Length)
-        {
-            await destination.WriteAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), cancellationToken);
-        }
     }
 }

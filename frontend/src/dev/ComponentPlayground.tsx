@@ -23,6 +23,11 @@ import { LibraryExamples } from "./LibraryExamples";
 import { OperationExamples } from "./OperationExamples";
 import { ResourceStateExamples } from "./ResourceStateExamples";
 
+import { WorkspaceViews, type WorkspaceView } from "../components/library/WorkspaceViews";
+import { WorkspaceSidePanel } from "../components/library/WorkspaceSidePanel";
+import { WorkspaceTable } from "../components/library/WorkspaceTable";
+import { CellValue } from "../components/library/CellValue";
+
 import "./playground.css";
 import "./overlays.css";
 import "./feedbackExamples.css";
@@ -282,13 +287,6 @@ function Inputs() {
   );
 }
 
-import {
-  WorkspaceViews,
-  WorkspaceSidePanel,
-  WorkspaceTable,
-  CellValue,
-  type WorkspaceView,
-} from "../components/library/WorkspaceViews";
 export default function ComponentPlayground() {
   const [text, setText] = useState("");
   const [asNull, setAsNull] = useState(false);

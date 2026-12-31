@@ -4,11 +4,8 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 
-import {
-  LibraryCheckboxFilter,
-  LibraryFilterChip,
-  LibraryFilters,
-} from "../../components/library/LibraryFilters";
+import { LibraryCheckboxFilter, LibraryFilters } from "../../components/library/LibraryFilters";
+import { LibraryFilterChip } from "../../components/library/LibraryFilterChip";
 import { ResourceName } from "../../components/library/ResourceName";
 import { queryKeys } from "../../data/queryKeys";
 import { useSession } from "../../session/SessionContext";

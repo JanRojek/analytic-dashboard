@@ -2,7 +2,7 @@ import { Button } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 
-import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
+import { InlineMessage } from "../../../components/feedback/InlineMessage";
 import { ResourceName } from "../../../components/library/ResourceName";
 import { WorkspaceDialog } from "../../../components/overlays/WorkspaceDialog";
 import { ApiError } from "../../../data/api";

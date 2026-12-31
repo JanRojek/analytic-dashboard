@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, Group, Pagination, Select } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 
-import { ErrorState } from "../../../components/Feedback";
+import { ErrorState } from "../../../components/feedback/ErrorState";
 import { useDataset, useDatasets } from "../hooks";
 
 export function DatasetSelect({

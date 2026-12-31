@@ -63,7 +63,7 @@ before(async () => {
     "/src/features/data/components/ImportFailureDialog.tsx",
   ));
   ({ DashboardDetailsDialog } = await vite.ssrLoadModule(
-    "/src/features/dashboards/DashboardDialogs.tsx",
+    "/src/features/dashboards/DashboardDetailsDialog.tsx",
   ));
   ({ SessionContext } = await vite.ssrLoadModule(
     "/src/session/SessionContext.ts",

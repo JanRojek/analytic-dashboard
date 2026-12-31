@@ -102,7 +102,6 @@ export function useDeleteDataset() {
         queryKey: queryKeys.datasets.list(cacheScope),
       });
 
-      // Discard cached information derived from the deleted source.
       const removedDatasetKeys = [
         queryKeys.datasets.detail(cacheScope, datasetId),
         queryKeys.datasets.usage(cacheScope, datasetId),

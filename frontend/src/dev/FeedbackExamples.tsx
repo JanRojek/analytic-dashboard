@@ -5,10 +5,8 @@ import { TriangleAlert } from "lucide-react";
 
 import { feedbackIcons } from "../components/feedback/feedbackIcons";
 import { showToast } from "../components/feedback/showToast";
-import {
-  InlineMessage,
-  ResourceStatus,
-} from "../components/feedback/WorkspaceFeedback";
+import { InlineMessage } from "../components/feedback/InlineMessage";
+import { ResourceStatus } from "../components/feedback/ResourceStatus";
 import { WorkspaceNotifications } from "../components/feedback/WorkspaceNotifications";
 import { DataFormatIcon } from "../components/icons/DataFormatIcon";
 

@@ -3,7 +3,7 @@ import { Button } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleX } from "lucide-react";
 
-import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
+import { InlineMessage } from "../../../components/feedback/InlineMessage";
 import { WorkspaceDialog } from "../../../components/overlays/WorkspaceDialog";
 import { queryKeys } from "../../../data/queryKeys";
 import type { DatasetListItem } from "../../../data/types";

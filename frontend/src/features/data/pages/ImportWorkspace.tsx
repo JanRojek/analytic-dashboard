@@ -2,17 +2,12 @@ import { FileSpreadsheet } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Alert, Button, TextInput, Textarea } from "@mantine/core";
 import { useNavigate } from "react-router-dom";
-import {
-  WorkspaceViews,
-  WorkspaceSidePanel,
-  WorkspaceHeading,
-  CellValue,
-  type WorkspaceView,
-} from "../../../components/library/WorkspaceViews";
-import {
-  ImportColumns,
-  type ColumnSettings,
-} from "../components/ImportColumns";
+import { WorkspaceViews, type WorkspaceView } from "../../../components/library/WorkspaceViews";
+import { WorkspaceSidePanel } from "../../../components/library/WorkspaceSidePanel";
+import { WorkspaceHeading } from "../../../components/library/WorkspaceHeading";
+import { CellValue } from "../../../components/library/CellValue";
+import { ImportColumns } from "../components/ImportColumns";
+import { type ColumnSettings } from "../components/ColumnEditor";
 import { ImportConfiguration } from "../components/ImportConfiguration";
 import { PreviewAlternatives } from "../components/PreviewAlternatives";
 import { DelimitedPreviewTable } from "../components/DelimitedPreviewTable";
@@ -20,7 +15,8 @@ import { takeImportFile } from "../importFile";
 import "../styles/workspace.css";
 import { WorkbookReview } from "../components/WorkbookReview";
 import type { Workbook } from "../../../data/xlsxImport";
-import { ImportRepair, ImportDiagnostics } from "../components/ImportRepair";
+import { ImportRepair } from "../components/ImportRepair";
+import { ImportDiagnostics } from "../components/ImportDiagnostics";
 import { useImportDataset } from "../hooks";
 import { useSession } from "../../../session/SessionContext";
 import { ApiError } from "../../../data/api";

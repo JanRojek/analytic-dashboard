@@ -1316,8 +1316,6 @@ public sealed class ImportSessionConfirmationTests : IClassFixture<ApiFixture>
 
             Assert.Equal(expectedHash, validated.Plan.ValidatedContentSha256);
 
-            // A failed attempt to turn off repairs must not replace the previously
-            // validated plan, nor advance its revision.
             using var rejectedRevalidation = await PostAsync(
                 resourceOwnerId,
                 url + "/validate",

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
-import { Chart } from "../../../components/Charts";
-import { ErrorState } from "../../../components/Feedback";
+import { Chart } from "../../../components/Chart";
+import { ErrorState } from "../../../components/feedback/ErrorState";
 import { Icon } from "../../../components/Icon";
 import type { Widget } from "../../../data/types";
 

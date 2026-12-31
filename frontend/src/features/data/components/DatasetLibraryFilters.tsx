@@ -1,9 +1,6 @@
 import { useState } from "react";
 
-import {
-  LibraryCheckboxFilter,
-  LibraryFilters,
-} from "../../../components/library/LibraryFilters";
+import { LibraryCheckboxFilter, LibraryFilters } from "../../../components/library/LibraryFilters";
 import { updatedLabels } from "../../../components/library/libraryOptions";
 import type {
   DatasetQualityFilter,

@@ -34,7 +34,8 @@ import {
   type SnapshotDraft,
 } from "../editor/editorSnapshotDraft";
 
-import { EmptyState, ErrorState } from "../../../components/Feedback";
+import { EmptyState } from "../../../components/feedback/EmptyState";
+import { ErrorState } from "../../../components/feedback/ErrorState";
 import { Icon } from "../../../components/Icon";
 import { queryKeys } from "../../../data/queryKeys";
 import {

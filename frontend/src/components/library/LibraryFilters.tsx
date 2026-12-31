@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import {
   Button,
   Checkbox,
-  CloseButton,
   Group,
   Popover,
   Stack,
@@ -10,7 +9,6 @@ import {
 import { Filter } from "lucide-react";
 
 import { HelpPopover } from "../overlays/HelpPopover";
-import { ResourceName } from "./ResourceName";
 
 export function LibraryCheckboxFilter<T extends string>({
   label,
@@ -104,24 +102,5 @@ export function LibraryFilters({
         </form>
       </Popover.Dropdown>
     </HelpPopover>
-  );
-}
-
-export function LibraryFilterChip({
-  label,
-  onRemove,
-}: {
-  label: string;
-  onRemove: () => void;
-}) {
-  return (
-    <span className="aperture-library-filter-chip">
-      <ResourceName name={label} />
-      <CloseButton
-        size={24}
-        aria-label={`Remove filter: ${label}`}
-        onClick={onRemove}
-      />
-    </span>
   );
 }

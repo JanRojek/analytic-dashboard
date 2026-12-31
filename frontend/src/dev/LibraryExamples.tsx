@@ -20,11 +20,8 @@ import {
   Search,
 } from "lucide-react";
 
-import {
-  ResourceState,
-  ResourceStatus,
-  type ResourceStatusValue,
-} from "../components/feedback/WorkspaceFeedback";
+import { ResourceState } from "../components/feedback/ResourceState";
+import { ResourceStatus, type ResourceStatusValue } from "../components/feedback/ResourceStatus";
 import { DataFormatIcon } from "../components/icons/DataFormatIcon";
 import type { DataFormat } from "../components/icons/dataFormatIcons";
 import { libraryPaginationProps, resourceTableProps } from "../theme/library";

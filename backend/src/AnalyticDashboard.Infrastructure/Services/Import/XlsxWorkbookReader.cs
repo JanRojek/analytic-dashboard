@@ -725,7 +725,6 @@ public sealed class XlsxWorkbookReader
             }
         }
 
-        // Check for trailing XML after the worksheet root.
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();

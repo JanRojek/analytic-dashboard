@@ -6,7 +6,7 @@ import {
   DashboardCardSkeleton,
   ResourceTableSkeleton,
 } from "../components/feedback/LoadingSkeletons";
-import { ResourceState } from "../components/feedback/WorkspaceFeedback";
+import { ResourceState } from "../components/feedback/ResourceState";
 
 function SkeletonExamples() {
   return (

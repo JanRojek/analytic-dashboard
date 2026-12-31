@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, TextInput } from "@mantine/core";
 import { Pencil } from "lucide-react";
 
-import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
+import { InlineMessage } from "../../../components/feedback/InlineMessage";
 import { WorkspaceDialog } from "../../../components/overlays/WorkspaceDialog";
 import { ApiError } from "../../../data/api";
 import { normalizeDatasetName } from "../../../data/datasetName";

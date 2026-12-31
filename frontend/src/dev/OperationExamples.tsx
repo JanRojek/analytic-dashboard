@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { Button } from "@mantine/core";
 import { Upload } from "lucide-react";
 
-import {
-  OperationProgress,
-  OperationStatus,
-  SaveIndicator,
-} from "../components/feedback/WorkspaceFeedback";
+import { OperationProgress } from "../components/feedback/OperationProgress";
+import { OperationStatus } from "../components/feedback/OperationStatus";
+import { SaveIndicator } from "../components/feedback/SaveIndicator";
 
 const uploadSize = 100;
 

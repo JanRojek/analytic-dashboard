@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, TextInput } from "@mantine/core";
 
-import { ErrorState } from "../../../components/Feedback";
+import { ErrorState } from "../../../components/feedback/ErrorState";
 import { queryKeys } from "../../../data/queryKeys";
 import type {
   Dashboard,

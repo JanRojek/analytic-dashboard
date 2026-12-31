@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 
-// Temporary product identity lives here and in the theme tokens.
 export function Brand({ light = false }: { light?: boolean }) {
   return (
     <Link

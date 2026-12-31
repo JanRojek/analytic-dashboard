@@ -47,8 +47,6 @@ internal static class ImportAnalysisEndpoints
         return result is null ? Results.StatusCode(status) : Results.Ok(result);
     }
 
-    // Opt-in on both existing validation contracts, after endpoint binding and before calling the
-    // normal validator. A successful response is already a confirmable, fenced validation.
     internal static async ValueTask<object?> Capture(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         var http = invocation.HttpContext;

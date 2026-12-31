@@ -49,19 +49,19 @@ public sealed class ImportClaimPerformanceTests : IClassFixture<ApiFixture>
                    md5('plan-owner-' || n)::uuid, 'Claim plan dataset', timestamptz '2026-01-01'
             FROM generate_series(1, 500) AS n;
             INSERT INTO dataset_versions
-                ("Id", "DatasetId", "VersionNumber", "OriginalFileName", "Status", "CreatedAtUtc")
+                ("Id", "DatasetId", "VersionNumber", "OriginalFileName", "SourceFormat", "Status", "CreatedAtUtc")
             SELECT md5('plan-version-' || owner || '-' || number)::uuid,
-                   md5('plan-dataset-' || owner)::uuid, number, 'source.csv',
+                   md5('plan-dataset-' || owner)::uuid, number, 'source.csv', 'Csv',
                    CASE WHEN number <= 50 THEN 'Failed' ELSE 'Pending' END,
                    timestamptz '2026-01-01' + (owner * 1000 + number) * interval '1 second'
             FROM generate_series(1, 500) AS owner CROSS JOIN generate_series(1, 90) AS number;
             INSERT INTO import_jobs
-                ("Id", "DatasetVersionId", "SourceFileName", "SourceStorageKey", "Status",
+                ("Id", "DatasetVersionId", "SourceFileName", "SourceStorageKey", "SourceFormat", "Status",
                  "AttemptNumber", "CreatedAtUtc", "CompletedAtUtc", "ErrorMessage")
             SELECT md5('plan-job-' || owner || '-' || number)::uuid,
                    md5('plan-version-' || owner || '-' || number)::uuid,
                    CASE WHEN number <= 50 THEN 'history.csv' ELSE 'queued.csv' END,
-                   'benchmark/source.csv',
+                   'benchmark/source.csv', 'Csv',
                    CASE WHEN number <= 50 THEN 'Failed' ELSE 'Pending' END,
                    CASE WHEN number <= 50 THEN 3 ELSE 0 END,
                    timestamptz '2026-01-01' + (owner * 1000 + number) * interval '1 second',

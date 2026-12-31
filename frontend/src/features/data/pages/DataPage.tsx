@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { showToast } from "../../../components/feedback/showToast";
 import { WorkspaceNotifications } from "../../../components/feedback/WorkspaceNotifications";
-import { ResourceState } from "../../../components/feedback/WorkspaceFeedback";
+import { ResourceState } from "../../../components/feedback/ResourceState";
 import {
   COLLECTION_PAGE_SIZES,
   DEFAULT_PAGE_SIZE,
@@ -20,12 +20,10 @@ import type {
   DatasetSort,
   LastUpdatedRange,
 } from "../../../data/types";
-import { LibraryFilterChip } from "../../../components/library/LibraryFilters";
+import { LibraryFilterChip } from "../../../components/library/LibraryFilterChip";
 import { updatedLabels } from "../../../components/library/libraryOptions";
-import {
-  LibraryLoading,
-  LibraryPagination,
-} from "../../../components/library/LibraryResults";
+import { LibraryLoading } from "../../../components/library/LibraryLoading";
+import { LibraryPagination } from "../../../components/library/LibraryPagination";
 import { DatasetLibraryFilters } from "../components/DatasetLibraryFilters";
 import { DatasetLibraryTable } from "../components/DatasetLibraryTable";
 import { DatasetDetailsDialog } from "../components/DatasetDetailsDialog";

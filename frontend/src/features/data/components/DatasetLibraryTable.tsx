@@ -27,10 +27,8 @@ import {
   type DatasetAction,
 } from "../datasetLibraryActions";
 import { date, number } from "../formatters";
-import {
-  DatasetLibraryQuality,
-  DatasetLibraryStatus,
-} from "./DatasetLibraryIndicators";
+import { DatasetLibraryQuality } from "./DatasetLibraryQuality";
+import { DatasetLibraryStatus } from "./DatasetLibraryStatus";
 
 type DatasetActionHandler = (
   action: DatasetAction,

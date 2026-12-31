@@ -3,7 +3,7 @@ import { Button } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 
-import { InlineMessage } from "../../../components/feedback/WorkspaceFeedback";
+import { InlineMessage } from "../../../components/feedback/InlineMessage";
 import { HelpTooltip } from "../../../components/overlays/HelpTooltip";
 import { WorkspaceDialog } from "../../../components/overlays/WorkspaceDialog";
 import { queryKeys } from "../../../data/queryKeys";
@@ -12,10 +12,8 @@ import { useSession } from "../../../session/SessionContext";
 import { datasetWorkspacePath } from "../datasetLibraryActions";
 import { date, fileSize, number } from "../formatters";
 import { useDataset, useDatasetUsage } from "../hooks";
-import {
-  DatasetLibraryQuality,
-  DatasetLibraryStatus,
-} from "./DatasetLibraryIndicators";
+import { DatasetLibraryQuality } from "./DatasetLibraryQuality";
+import { DatasetLibraryStatus } from "./DatasetLibraryStatus";
 import { DatasetUsageSection } from "./DatasetUsageSection";
 
 export function DatasetDetailsDialog({

@@ -418,7 +418,6 @@ export function useDashboardThumbnailCapture({
       const canvas =
         paper.current?.querySelector<HTMLElement>(".dashboard-canvas");
       if (!canvas) return;
-      // Thumbnail preparation is best effort. A failure must never interrupt a save or navigation.
       try {
         const candidate = copyThumbnailSource(
           canvas,
@@ -432,7 +431,7 @@ export function useDashboardThumbnailCapture({
         });
         finishThumbnail(context, dashboard, target, candidate, saved, removed);
       } catch {
-        /* Unsupported visual source. */
+        // Thumbnail preparation is best effort. A failure must never interrupt a save or navigation.
       }
     },
     [editing, mode, client, adapter, cacheScope, dashboard, widgets, paper],

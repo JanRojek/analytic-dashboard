@@ -160,7 +160,6 @@ public sealed class ImportDiagnosticIndexTests
                 ct
             );
 
-            // Missing field padded with NULL.
             var padded = Assert.IsType<DiagnosticRecord>(index.Find(2));
 
             Assert.Equal(1L, padded.RawFieldCount);
@@ -176,7 +175,6 @@ public sealed class ImportDiagnosticIndexTests
             Assert.True(paddedCell.IsCorrection);
             Assert.Null(paddedCell.OriginalOffset);
 
-            // Extra empty fields removed.
             var trimmed = Assert.IsType<DiagnosticRecord>(index.Find(3));
 
             Assert.Equal(4L, trimmed.RawFieldCount);
@@ -186,7 +184,6 @@ public sealed class ImportDiagnosticIndexTests
                 DiagnosticRecordView.Read(trimmed, 3, 0, 1, index.Corrections)
             );
 
-            // Record replaced manually.
             var replaced = Assert.IsType<DiagnosticRecord>(index.Find(4));
 
             Assert.Equal(3L, replaced.RawFieldCount);
@@ -202,7 +199,6 @@ public sealed class ImportDiagnosticIndexTests
             Assert.True(replacedCell.IsCorrection);
             Assert.Null(replacedCell.OriginalOffset);
 
-            // Approved structural repairs are no longer reported as issues.
             var group = Assert.Single(index.Groups());
 
             Assert.Equal("value.TypeMismatch", group.Code);
@@ -366,7 +362,6 @@ public sealed class ImportDiagnosticIndexTests
 
             Assert.Equal(4, all.Cells!.Length);
 
-            // Fetch a single cell.
             var single = Assert.IsType<DiagnosticRecord>(
                 index.Find(1, column: 7)
             );
@@ -376,7 +371,6 @@ public sealed class ImportDiagnosticIndexTests
             Assert.Equal(7, cell.Column);
             Assert.Equal("Invalid", cell.Value);
 
-            // Fetch a page starting at the second selected column.
             var page = Assert.IsType<DiagnosticRecord>(
                 index.Find(1, start: 1, count: 3)
             );

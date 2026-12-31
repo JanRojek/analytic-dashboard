@@ -801,8 +801,6 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
             Assert.Equal("VARCHAR", Assert.Single(validated.Plan.Columns).Type);
             Assert.Equal(0L, validated.Diagnostics.IssueCount);
 
-            // An unsuccessful change of types must not replace the previously
-            // validated plan or advance its revision.
             using var rejectedChange = await ValidateAsync(ownerId, validationUrl,
                 new XlsxImportSessionValidationRequest(validated.Revision, ["BIGINT"]));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedChange.StatusCode);

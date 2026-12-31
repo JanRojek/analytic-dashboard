@@ -22,7 +22,9 @@ import {
 import AppLayout from "./layout/AppLayout.tsx";
 import { useSession } from "./session/SessionContext";
 import { SessionProvider } from "./session/SessionProvider";
-import { EmptyState, ErrorState, LoadingState } from "./components/Feedback";
+import { EmptyState } from "./components/feedback/EmptyState";
+import { ErrorState } from "./components/feedback/ErrorState";
+import { LoadingState } from "./components/feedback/LoadingState";
 import { Button } from "@mantine/core";
 
 const LoginPage = lazy(() => import("./features/auth/pages/LoginPage"));

@@ -26,17 +26,13 @@ import {
   type Diagnostics,
   type Correction,
 } from "../../../data/xlsxImport";
-import {
-  ColumnHeader,
-  ImportColumns,
-  type ColumnSettings,
-} from "./ImportColumns";
-import {
-  WorkspaceTable,
-  CellValue,
-  WorkspaceSidePanel,
-  type WorkspaceView,
-} from "../../../components/library/WorkspaceViews";
+import { ColumnHeader } from "./ColumnHeader";
+import { ImportColumns } from "./ImportColumns";
+import { type ColumnSettings } from "./ColumnEditor";
+import { WorkspaceTable } from "../../../components/library/WorkspaceTable";
+import { CellValue } from "../../../components/library/CellValue";
+import { WorkspaceSidePanel } from "../../../components/library/WorkspaceSidePanel";
+import { type WorkspaceView } from "../../../components/library/WorkspaceViews";
 
 function display(cell: Cell | null | undefined) {
   return cell?.rawValue == null

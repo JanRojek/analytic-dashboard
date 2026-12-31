@@ -2,20 +2,8 @@ import { Tooltip } from "@mantine/core";
 import { ChevronRight, CircleCheck, TriangleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import {
-  ResourceStatus,
-  type ResourceStatusValue,
-} from "../../../components/feedback/WorkspaceFeedback";
-import type { DatasetListItem, DatasetReadiness } from "../../../data/types";
+import type { DatasetListItem } from "../../../data/types";
 import { number } from "../formatters";
-
-const statusStyles = {
-  Ready: "ready",
-  Pending: "pending",
-  Importing: "importing",
-  Failed: "failed",
-  Unknown: "unknown",
-} satisfies Record<DatasetReadiness, ResourceStatusValue>;
 
 const issueDescription =
   "This result covers the data quality rules currently supported.";
@@ -67,8 +55,4 @@ export function DatasetLibraryQuality({
       {issueLabel}
     </span>
   );
-}
-
-export function DatasetLibraryStatus({ status }: { status: DatasetReadiness }) {
-  return <ResourceStatus status={statusStyles[status]} />;
 }
