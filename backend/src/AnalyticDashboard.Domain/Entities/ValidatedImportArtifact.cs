@@ -101,11 +101,13 @@ public sealed class ValidatedImportArtifact
             throw new ArgumentException("Current validation evidence is required.", nameof(plan));
         }
 
-        var fingerprint = DelimitedPlanFingerprint.Compute(plan, PlanFingerprintVersion);
+        var version = DelimitedPlanFingerprint.VersionFor(plan);
+        var fingerprint = DelimitedPlanFingerprint.Compute(plan, version);
         session.SetValidatedPlanWithArtifact(plan, nowUtc);
         SizeBytes = parquetSizeBytes;
         ParquetSha256 = parquetSha256.ToUpperInvariant();
         PreparedContentSha256 = plan.ValidatedContentSha256;
+        PlanFingerprintVersion = version;
         PlanFingerprint = fingerprint;
         State = ValidatedImportArtifactState.Ready;
     }
@@ -190,8 +192,9 @@ public sealed class ValidatedImportArtifact
         && job.SourceStorageKey == SourceStorageKey && MatchesPlan(job.Plan);
 
     private bool MatchesPlan(IImportPlan? plan) =>
-        ConverterVersion == CurrentConverterVersion && PlanFingerprintVersion == DelimitedPlanFingerprint.CurrentVersion
+        ConverterVersion == CurrentConverterVersion
         && plan is DelimitedTextImportPlan { ValidatedRowCount: not null, ValidatedContentSha256: not null } delimited
+        && PlanFingerprintVersion == DelimitedPlanFingerprint.VersionFor(delimited)
         && delimited.ValidatedContentSha256 == PreparedContentSha256
         && DelimitedPlanFingerprint.Compute(delimited, PlanFingerprintVersion) == PlanFingerprint;
 }

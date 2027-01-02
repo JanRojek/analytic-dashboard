@@ -35,9 +35,40 @@ public sealed class DuckDbCsvImporter : IImportExecutor, IValidatedArtifactExecu
         _timeProvider = timeProvider;
     }
 
+    internal async Task VerifyRecordAsync(DelimitedTextImportPlan plan, StructuredEdit edit, string workspace,
+        CancellationToken ct)
+    {
+        // Use the actual CSV reader, including its NULL and quoting rules, before accepting new text.
+        var path = Path.Combine(workspace, "edited-record.csv");
+        var replacement = plan.ManualCorrections.Single(c => c.RecordNumber == edit.Row).Replacement!;
+        var header = CsvReadSql.DiagnosticHeader(plan);
+        await File.WriteAllTextAsync(path, header + "\n" + replacement + "\n", new UTF8Encoding(false, true), ct);
+        await using var connection = DuckDbImportConnectionFactory.Create(path, _options);
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        using var cancellation = ct.Register(command.Cancel);
+        command.Parameters.Add(new DuckDBParameter("sourcePath", DuckDbPath.ForFile(path)));
+        command.CommandText = $"SELECT * FROM {CsvReadSql.Build(plan, "\n", hasHeader: true)}";
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct) || reader.FieldCount != edit.After.Length)
+            throw InvalidRecord();
+
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            var value = reader.IsDBNull(i) ? null : reader.GetString(i);
+            if (value != edit.After[i])
+                throw InvalidRecord();
+        }
+        if (await reader.ReadAsync(ct))
+            throw InvalidRecord();
+
+        static CsvPreviewException InvalidRecord() => new(CsvPreviewFailure.InvalidCsv,
+            "The edited record does not round-trip in the selected dialect.");
+    }
+
     internal Task DiagnoseAsync(string source, string workspace, DelimitedTextImportPlan plan,
-        ImportDiagnosticIndex index, CancellationToken ct) =>
-        DelimitedDiagnosticScan.RunAsync(source, workspace, plan, _options, index, ct);
+        ImportDiagnosticIndex index, CancellationToken ct, ImportAnalysisContext? analysis) =>
+        DelimitedDiagnosticScan.RunAsync(source, workspace, plan, _options, index, ct, analysis);
 
     public bool SupportsSourceFormat(ImportSourceFormat sourceFormat)
     {
@@ -282,6 +313,7 @@ public sealed class DuckDbCsvImporter : IImportExecutor, IValidatedArtifactExecu
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken)
     {
+        await CsvSourceEncoding.VerifyCorrectionSourceAsync(sourcePath, plan, cancellationToken);
         var writePreamble = plan.PreservesLeadingFeff;
         var source = await CsvSourceEncoding.PrepareUtf8Async(
             sourcePath, workspace.FullName, plan.Configuration, cancellationToken, writePreamble);

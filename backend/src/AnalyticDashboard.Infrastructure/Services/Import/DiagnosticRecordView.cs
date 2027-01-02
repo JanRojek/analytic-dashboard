@@ -43,7 +43,7 @@ internal static class DiagnosticRecordView
         };
     }
 
-    private static IEnumerable<DiagnosticCell> Fields(
+    internal static IEnumerable<DiagnosticCell> Fields(
         DiagnosticRecord record,
         long first,
         long end,
@@ -77,7 +77,7 @@ internal static class DiagnosticRecordView
         );
     }
 
-    private static IEnumerable<DiagnosticCell> ReadFields(DiagnosticRecord record, long first, long end,
+    internal static IEnumerable<DiagnosticCell> ReadFields(DiagnosticRecord record, long first, long end,
         IReadOnlyList<CsvFragmentCorrection> corrections)
     {
         var raw = record.Prepared ?? record.Raw!;

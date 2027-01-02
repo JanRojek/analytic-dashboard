@@ -44,6 +44,15 @@ public sealed class XlsxWorkbookValidator
         {
             var snapshotPath = Path.Combine(workspace.FullName, "source.xlsx");
             var sha256 = XlsxSourceSnapshot.CopyAndHash(sourcePath, snapshotPath, cancellationToken);
+            if (plan.CorrectionSourceSha256 is not null && plan.CorrectionSourceSha256 != sha256)
+            {
+                throw new XlsxPreviewException(XlsxPreviewFailure.InvalidWorkbook,
+                    "The workbook changed after correction.");
+            }
+            if (_analysis?.Index is { } index)
+            {
+                index.SourceSha256 = sha256;
+            }
             var diagnostics = ValidateCells(snapshotPath, plan, cancellationToken);
 
             return new XlsxValidationSummary(
@@ -97,6 +106,10 @@ public sealed class XlsxWorkbookValidator
             cancellationToken.ThrowIfCancellationRequested();
 
             var cell = prepared.Cell;
+            if (_analysis?.Undo?.UndoneCell is { } undone && cell.Row == undone.Row && cell.Column == undone.Column)
+            {
+                _analysis.RecoveredBefore = [XlsxDiagnosticRow.Project(XlsxPreparedCellReader.ApplyCorrection(undone, cell))];
+            }
 
             if (prepared.IsManualCorrection)
             {

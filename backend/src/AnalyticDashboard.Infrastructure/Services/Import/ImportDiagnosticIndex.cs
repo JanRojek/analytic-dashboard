@@ -26,6 +26,8 @@ internal sealed class ImportDiagnosticIndex(string directory, long budget) : IDi
     internal IReadOnlyList<CsvFragmentCorrection> Corrections { get; set; } = [];
 
     internal string? SettingsKey { get; private set; }
+    internal IImportPlan? Plan { get; private set; }
+    internal string? SourceSha256 { get; set; }
 
     private sealed record CellAddress(int Column, long Offset);
 
@@ -40,6 +42,7 @@ internal sealed class ImportDiagnosticIndex(string directory, long budget) : IDi
         using var stream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);
         ImportJsonSerializer.WritePlan(stream, plan);
         stream.FlushFinalBlock();
+        Plan = plan;
         SettingsKey = Convert.ToHexString(sha.Hash!);
     }
 

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 
 using AnalyticDashboard.Application.Datasets.ImportSessions;
@@ -208,6 +209,7 @@ internal static class CsvRepairProcessor
         long manuallySkipped = 0;
         long? invalidTarget = null;
 
+        var structured = plan.CorrectionSourceSha256 is not null;
         var diagnostics = await CsvStructureInspector.InspectAsync(
             sourcePath,
             plan,
@@ -250,7 +252,10 @@ internal static class CsvRepairProcessor
                 }
 
                 onRecord?.Invoke(record, action);
-            }
+            },
+            captureRecord: structured
+                ? number => corrections.TryGetValue(number, out var c) && c.OriginalRecordSha256 is not null
+                : null
         );
 
         if (!diagnostics.IsComplete || diagnostics.CompletedRecordCount == 0)
@@ -350,6 +355,9 @@ internal static class CsvRepairProcessor
         return offset - shift;
     }
 
+    internal static string RecordDigest(string raw) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
+
     internal static RepairAction GetAction(
         CsvRecordInfo record,
         DelimitedTextImportPlan plan,
@@ -360,11 +368,24 @@ internal static class CsvRepairProcessor
             return RepairAction.None;
         }
 
-        // Explicit corrections have precedence over automatic rules.
-        // Healthy records are not editable in this structural repair stage.
-        if (record.Issue is not null && corrections.TryGetValue(record.RecordNumber, out var correction))
+        // Only a server-issued correction may target a structurally valid record.
+        if (corrections.TryGetValue(record.RecordNumber, out var correction))
         {
-            return correction.Skip ? RepairAction.SkipManual : RepairAction.Replace;
+            if (correction.OriginalRecordSha256 is { } digest)
+            {
+                if (record.Contents is null || RecordDigest(record.Contents) != digest)
+                {
+                    throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv,
+                        "The original record no longer matches the structured correction.");
+                }
+                if (!correction.Skip)
+                    return RepairAction.Replace;
+            }
+
+            if (record.Issue is not null)
+            {
+                return correction.Skip ? RepairAction.SkipManual : RepairAction.Replace;
+            }
         }
 
         var options = plan.RepairOptions;

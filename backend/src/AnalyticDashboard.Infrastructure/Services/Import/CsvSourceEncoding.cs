@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Unicode;
 
@@ -287,6 +288,20 @@ internal static class CsvSourceEncoding
         {
             await source.DisposeAsync();
             throw;
+        }
+    }
+
+    internal static async Task<string> HashSourceAsync(string path, CancellationToken ct)
+    {
+        await using var source = File.OpenRead(path);
+        return Convert.ToHexString(await SHA256.HashDataAsync(source, ct));
+    }
+
+    internal static async Task VerifyCorrectionSourceAsync(string path, DelimitedTextImportPlan plan, CancellationToken ct)
+    {
+        if (plan.CorrectionSourceSha256 is { } digest && await HashSourceAsync(path, ct) != digest)
+        {
+            throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv, "The source changed after correction.");
         }
     }
 

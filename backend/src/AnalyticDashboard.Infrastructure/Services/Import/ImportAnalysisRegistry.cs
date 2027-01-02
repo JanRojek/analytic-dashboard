@@ -24,6 +24,7 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
         internal string State = "running";
         internal long? Validated;
         internal bool Discard;
+        internal Entry? Previous;
         internal string? Error;
         internal LocalFileStorage.Workspace? Workspace;
         internal ImportDiagnosticIndex? Index;
@@ -112,7 +113,8 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
     }
 
     public async Task<(Entry? Entry, int Status)> BeginAsync(Guid id, Guid owner, Guid session, long revision,
-        DateTime expiry, LocalFileStorage storage, ImportAnalysisContext context, CancellationToken ct)
+        DateTime expiry, LocalFileStorage storage, ImportAnalysisContext context, CancellationToken ct,
+        Entry? previous = null)
     {
         var entry = new Entry
         {
@@ -131,6 +133,11 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
                 entry.Dispose();
                 return (null, 409);
             }
+            if (previous is not null && ReadAccessStatus(previous, revision) != 200)
+            {
+                entry.Dispose();
+                return (null, 409);
+            }
             var active = _entries.Values
                 .Where(e => e.State != "stale" || e.ReadInProgress)
                 .ToArray();
@@ -138,6 +145,15 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
             var older = active
                 .Where(e => e.Session == session)
                 .ToArray();
+
+            // Keep the previous analysis available for retry while the edit is uncommitted,
+            // provided both workspaces fit the configured admission limits.
+            if (previous is not null && active.Length < options.Value.Slots
+                && active.Count(e => e.Owner == owner) < options.Value.OwnerSlots)
+            {
+                entry.Previous = previous;
+                older = older.Where(e => !ReferenceEquals(e, previous)).ToArray();
+            }
 
             var replaceable = older.Count(e => !e.ReadInProgress);
 
@@ -178,7 +194,47 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
 
     public CancellationToken Cancellation(Entry entry) => entry.Stop.Token;
 
-    public void Finish(Entry entry, long? revision, string? error)
+    public (Entry? Entry, int Status) Resolve(Guid owner, Guid session, Guid id, long revision, string? settings)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue((session, id), out var entry) || entry.Owner != owner)
+                return (null, 404);
+
+            var status = ReadAccessStatus(entry, revision);
+            if (status != 200)
+                return (null, status);
+            if (settings is null || entry.Settings != settings)
+                return (null, 409);
+
+            return (entry, 200);
+        }
+    }
+
+    public StructuredEdit? PrepareEdit(Entry entry, StructuredCorrection request, out int status)
+    {
+        lock (entry.ReadGate)
+        {
+            var index = TryBeginRead(entry, request.ExpectedRevision, out status);
+            if (index is null)
+                return null;
+            try
+            {
+                return StructuredCorrectionBuilder.Build(index, request);
+            }
+            catch (Exception exception) when (IsIndexFailure(exception))
+            {
+                status = FailRead(entry, request.ExpectedRevision);
+                return null;
+            }
+            finally
+            {
+                EndRead(entry);
+            }
+        }
+    }
+
+    public void Finish(Entry entry, long? revision, string? error, long? draftRevision = null)
     {
         lock (_gate)
         {
@@ -187,6 +243,13 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
                 Remove(entry);
                 return;
             }
+            if (draftRevision.HasValue && entry.Previous is { } previous && !previous.Discard)
+            {
+                previous.State = "stale";
+                previous.ReleaseFiles();
+            }
+            entry.Previous = null;
+            entry.Revision = draftRevision ?? entry.Revision;
             entry.Validated = revision;
             entry.Error = error;
             entry.Settings = entry.Index?.SettingsKey;
@@ -334,29 +397,33 @@ public sealed class ImportAnalysisRegistry(IOptions<ImportAnalysisOptions> optio
                     return result;
                 }
             }
-            catch (Exception exception) when (
-                exception is IOException
-                    or InvalidDataException
-                    or System.Text.Json.JsonException)
+            catch (Exception exception) when (IsIndexFailure(exception))
             {
-                lock (_gate)
-                {
-                    status = ReadAccessStatus(entry, revision);
-
-                    if (status == 200)
-                    {
-                        entry.Error = "diagnostic_index_unreadable";
-                        entry.State = "failed";
-                        status = 503;
-                    }
-
-                    return null;
-                }
+                status = FailRead(entry, revision);
+                return null;
             }
             finally
             {
                 EndRead(entry);
             }
+        }
+    }
+
+    private static bool IsIndexFailure(Exception exception) =>
+        exception is IOException or InvalidDataException or UnauthorizedAccessException
+            or ObjectDisposedException or System.Text.Json.JsonException;
+
+    private int FailRead(Entry entry, long revision)
+    {
+        lock (_gate)
+        {
+            var status = ReadAccessStatus(entry, revision);
+            if (status != 200)
+                return status;
+
+            entry.Error = "diagnostic_index_unreadable";
+            entry.State = "failed";
+            return 503;
         }
     }
 

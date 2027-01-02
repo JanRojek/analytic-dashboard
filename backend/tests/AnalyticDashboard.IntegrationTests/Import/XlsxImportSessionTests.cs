@@ -1651,7 +1651,7 @@ public sealed class XlsxImportSessionTests : IClassFixture<ApiFixture>
         }
     }
 
-    private static byte[] CreateWorkbook(params (string Name, SheetStateValues? State, string Content)[] worksheets)
+    internal static byte[] CreateWorkbook(params (string Name, SheetStateValues? State, string Content)[] worksheets)
     {
         using var stream = new MemoryStream();
 

@@ -12,6 +12,9 @@ public sealed class DelimitedTextImportPlan : IImportPlan
 
     public int? ValidatedRowCount { get; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CorrectionSourceSha256 { get; }
+
     public CsvRepairOptions RepairOptions { get; }
 
     public CsvRepairSummary? RepairSummary { get; }
@@ -42,7 +45,8 @@ public sealed class DelimitedTextImportPlan : IImportPlan
         CsvRepairSummary? repairSummary = null,
         string? validatedContentSha256 = null,
         IReadOnlyList<CsvManualCorrection>? manualCorrections = null,
-        IReadOnlyList<CsvFragmentCorrection>? fragmentCorrections = null)
+        IReadOnlyList<CsvFragmentCorrection>? fragmentCorrections = null,
+        string? correctionSourceSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -79,6 +83,14 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             || ContainsNull(manualCorrections)
             || manualCorrections.Any(correction => correction.RecordNumber < 1
                 || (configuration.HasHeader && correction.RecordNumber == 1)
+                || (correction.OriginalRecordSha256 is { } digest
+                    && (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)))
+                || (correction.HasRecordReplacement && correction.OriginalCells is null)
+                || (correction.OriginalCells is { } cells && (correction.Skip || correction.OriginalRecordSha256 is null
+                    || cells.Count == 0 || cells.Count > columns.Count
+                    || cells.Any(cell => cell is null || cell.Column < 1 || cell.Column > columns.Count
+                        || cell.Lexeme is null || cell.Lexeme.Length > MaxReplacementChars)
+                    || cells.Select(cell => cell.Column).Distinct().Count() != cells.Count))
                 || (correction.Skip ? correction.Replacement is not null
                     : string.IsNullOrEmpty(correction.Replacement)
                         || correction.Replacement.Length > MaxReplacementChars
@@ -88,6 +100,8 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             || manualCorrections.Select(correction => correction.RecordNumber).Distinct().Count()
                 != manualCorrections.Count
             || manualCorrections.Sum(correction => (long)(correction.Replacement?.Length ?? 0))
+                > MaxTotalReplacementChars
+            || manualCorrections.Sum(c => c.OriginalCells?.Sum(cell => (long)cell.Lexeme.Length) ?? 0)
                 > MaxTotalReplacementChars)
         {
             throw new ArgumentException("Invalid manual record corrections.", nameof(manualCorrections));
@@ -171,13 +185,29 @@ public sealed class DelimitedTextImportPlan : IImportPlan
 
         Configuration = configuration;
         Columns = Array.AsReadOnly(columns.ToArray());
+        if (correctionSourceSha256 is not null && (correctionSourceSha256.Length != 64
+            || !correctionSourceSha256.All(char.IsAsciiHexDigit)))
+        {
+            throw new ArgumentException("Invalid correction source digest.", nameof(correctionSourceSha256));
+        }
+
+        if (manualCorrections.Any(c => c.OriginalRecordSha256 is not null) != (correctionSourceSha256 is not null))
+        {
+            throw new ArgumentException("Structured corrections require the source digest.", nameof(correctionSourceSha256));
+        }
+
+        CorrectionSourceSha256 = correctionSourceSha256;
         ValidatedRowCount = validatedRowCount;
         RepairOptions = repairOptions;
         RepairSummary = repairSummary;
         ValidatedContentSha256 = validatedContentSha256?.ToUpperInvariant();
         FragmentCorrections = Array.AsReadOnly(orderedFragments);
         ManualCorrections = Array.AsReadOnly(
-            manualCorrections.OrderBy(correction => correction.RecordNumber).ToArray()
+            manualCorrections.OrderBy(correction => correction.RecordNumber)
+                .Select(c => c.OriginalCells is null ? c : c with
+                {
+                    OriginalCells = Array.AsReadOnly(c.OriginalCells.OrderBy(cell => cell.Column).ToArray())
+                }).ToArray()
         );
     }
 
@@ -196,7 +226,8 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             columns,
             repairOptions: RepairOptions,
             manualCorrections: ManualCorrections,
-            fragmentCorrections: FragmentCorrections
+            fragmentCorrections: FragmentCorrections,
+            correctionSourceSha256: CorrectionSourceSha256
         );
     }
 
@@ -209,11 +240,13 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             Columns,
             repairOptions: options,
             manualCorrections: ManualCorrections,
-            fragmentCorrections: FragmentCorrections
+            fragmentCorrections: FragmentCorrections,
+            correctionSourceSha256: CorrectionSourceSha256
         );
     }
 
-    public DelimitedTextImportPlan WithManualCorrections(IReadOnlyList<CsvManualCorrection> corrections)
+    public DelimitedTextImportPlan WithManualCorrections(IReadOnlyList<CsvManualCorrection> corrections,
+        string? sourceSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(corrections);
 
@@ -222,7 +255,9 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             Columns,
             repairOptions: RepairOptions,
             manualCorrections: corrections,
-            fragmentCorrections: FragmentCorrections
+            fragmentCorrections: FragmentCorrections,
+            correctionSourceSha256: corrections.Any(c => c?.OriginalRecordSha256 is not null)
+                ? sourceSha256 ?? CorrectionSourceSha256 : null
         );
     }
 
@@ -235,14 +270,14 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             throw new ArgumentException("Invalid fragment corrections.", nameof(corrections));
         }
 
+        var unchanged = FragmentCorrections.SequenceEqual(corrections.OrderBy(c => c.Offset));
         return new DelimitedTextImportPlan(
             Configuration,
             Columns,
             repairOptions: RepairOptions,
-            manualCorrections: FragmentCorrections.SequenceEqual(
-                corrections.OrderBy(correction => correction.Offset)
-            ) ? ManualCorrections : null,
-            fragmentCorrections: corrections
+            manualCorrections: unchanged ? ManualCorrections : null,
+            fragmentCorrections: corrections,
+            correctionSourceSha256: unchanged ? CorrectionSourceSha256 : null
         );
     }
 
@@ -259,7 +294,8 @@ public sealed class DelimitedTextImportPlan : IImportPlan
             repairSummary,
             validatedContentSha256,
             ManualCorrections,
-            FragmentCorrections
+            FragmentCorrections,
+            CorrectionSourceSha256
         )
         {
             PreservesLeadingFeff = true

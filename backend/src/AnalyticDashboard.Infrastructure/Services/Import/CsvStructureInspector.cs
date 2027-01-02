@@ -25,7 +25,8 @@ internal static class CsvStructureInspector
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken,
         Action<CsvRecordInfo>? onRecord = null,
-        bool captureContents = false)
+        bool captureContents = false,
+        Func<long, bool>? captureRecord = null)
     {
         using var reader = new StreamReader(
             utf8Path,
@@ -38,7 +39,7 @@ internal static class CsvStructureInspector
         );
 
         var result = await InspectCoreAsync(reader, plan.Configuration, plan.Columns.Count, cancellationToken,
-            onRecord, captureContents: captureContents);
+            onRecord, captureContents: captureContents, captureRecord: captureRecord);
         return result.Diagnostics;
     }
 
@@ -79,8 +80,10 @@ internal static class CsvStructureInspector
         bool checkQuote = false,
         bool checkEscape = false,
         bool checkDelimiter = false,
-        bool captureContents = false)
+        bool captureContents = false,
+        Func<long, bool>? captureRecord = null)
     {
+        var capture = captureContents || captureRecord?.Invoke(1) == true;
         var buffer = new char[reader is StringReader ? 4096 : 64 * 1024];
 
         var issues = new List<CsvStructuralIssue>();
@@ -192,7 +195,7 @@ internal static class CsvStructureInspector
                 }
 
                 if ((expectedFields.HasValue || checkEscape)
-                    && contentLength < (captureContents ? DuckDbCsvRecordLimit.Bytes : MaxRawRecordChars))
+                    && contentLength < (capture ? DuckDbCsvRecordLimit.Bytes : MaxRawRecordChars))
                 {
                     rawRecord.Append(character);
                 }
@@ -415,13 +418,14 @@ internal static class CsvStructureInspector
                 alternativeEscape,
                 delimiterEvidence?.CompleteRecord(contentLength) ?? false,
                 alternativeEscape.HasValue && rawRecord.Length == contentLength ? rawRecord.ToString() : null,
-                captureContents && contentLength == rawRecord.Length ? rawRecord.ToString() : null,
+                capture && contentLength == rawRecord.Length ? rawRecord.ToString() : null,
                 recordStartOffset
             );
             onRecord?.Invoke(record);
             var continueScan = scanRecord?.Invoke(record) ?? true;
 
             records++;
+            capture = captureContents || captureRecord?.Invoke(records + 1) == true;
             recordStartOffset = sourceOffset;
             openingQuoteOffset = null;
             fields = 1;

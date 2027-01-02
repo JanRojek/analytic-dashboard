@@ -663,7 +663,7 @@ public static class ImportSessionEndpoints
         );
     }
 
-    private static IResult PreviewProblem(
+    internal static IResult PreviewProblem(
         CsvPreviewFailure failure,
         string message,
         string title = "Import preview unavailable",

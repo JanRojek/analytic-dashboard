@@ -173,7 +173,8 @@ public static class DependencyInjection
 
         services.AddScoped<IXlsxImportValidator>(provider => provider.GetRequiredService<XlsxImportSessionReader>());
 
-        services.AddScoped<ICsvImportValidator, DuckDbCsvImportValidator>();
+        services.AddScoped<DuckDbCsvImportValidator>();
+        services.AddScoped<ICsvImportValidator>(provider => provider.GetRequiredService<DuckDbCsvImportValidator>());
 
         services.AddScoped<IImportSessionConfirmationStore, ImportSessionConfirmationStore>();
 

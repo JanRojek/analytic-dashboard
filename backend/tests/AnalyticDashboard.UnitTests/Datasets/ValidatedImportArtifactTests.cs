@@ -94,6 +94,25 @@ public sealed class ValidatedImportArtifactTests
     }
 
     [Fact]
+    public void StructuredFingerprint_ShouldBindOriginalRecordAndSourceWithoutChangingV1()
+    {
+        var correction = new CsvManualCorrection(2, false, "1/2/2024;1.25") { OriginalRecordSha256 = SourceHash };
+        var summary = new CsvRepairSummary(0, 0, 0, 0, 0, 0, 1, 0, 0);
+        DelimitedTextImportPlan Approve(CsvManualCorrection item, string source) =>
+            Preview().WithManualCorrections([item], source).WithValidation(2, summary, SourceHash);
+
+        var plan = Approve(correction, SourceHash);
+        var fingerprint = DelimitedPlanFingerprint.Compute(plan);
+        Assert.Equal(2, DelimitedPlanFingerprint.VersionFor(plan));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DelimitedPlanFingerprint.Compute(plan, 1));
+        Assert.NotEqual(fingerprint, DelimitedPlanFingerprint.Compute(Approve(correction, ParquetHash)));
+        Assert.NotEqual(fingerprint, DelimitedPlanFingerprint.Compute(
+            Approve(correction with { OriginalRecordSha256 = ParquetHash }, SourceHash)));
+        Assert.Throws<ArgumentException>(() => Preview().WithManualCorrections([correction]));
+        Assert.Equal(1, DelimitedPlanFingerprint.VersionFor(Validated()));
+    }
+
+    [Fact]
     public void Fingerprint_ShouldCoverValidationEvidenceAndAllCorrections()
     {
         var plan = Preview()

@@ -17,6 +17,9 @@ public sealed class XlsxImportPlan : IImportPlan
 
     public int? ValidatedRowCount { get; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CorrectionSourceSha256 { get; }
+
     public string? ValidatedSourceSha256 { get; }
 
     [JsonConstructor]
@@ -25,7 +28,8 @@ public sealed class XlsxImportPlan : IImportPlan
         IReadOnlyList<ImportColumnDefinition> columns,
         int? validatedRowCount = null,
         string? validatedSourceSha256 = null,
-        IReadOnlyList<XlsxManualCorrection>? manualCorrections = null)
+        IReadOnlyList<XlsxManualCorrection>? manualCorrections = null,
+        string? correctionSourceSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -61,6 +65,13 @@ public sealed class XlsxImportPlan : IImportPlan
         ManualCorrections = ValidateCorrections(configuration, manualCorrections);
         Configuration = configuration;
         Columns = Array.AsReadOnly(columns.ToArray());
+        if (correctionSourceSha256 is not null && (correctionSourceSha256.Length != 64
+            || !correctionSourceSha256.All(char.IsAsciiHexDigit)))
+        {
+            throw new ArgumentException("Invalid correction source digest.", nameof(correctionSourceSha256));
+        }
+
+        CorrectionSourceSha256 = correctionSourceSha256;
         ValidatedRowCount = validatedRowCount;
         ValidatedSourceSha256 = validatedSourceSha256?.ToUpperInvariant();
     }
@@ -78,18 +89,21 @@ public sealed class XlsxImportPlan : IImportPlan
         return new XlsxImportPlan(
             Configuration,
             columns,
-            manualCorrections: ManualCorrections
+            manualCorrections: ManualCorrections,
+            correctionSourceSha256: CorrectionSourceSha256
         );
     }
 
-    public XlsxImportPlan WithManualCorrections(IReadOnlyList<XlsxManualCorrection> corrections)
+    public XlsxImportPlan WithManualCorrections(IReadOnlyList<XlsxManualCorrection> corrections,
+        string? sourceSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(corrections);
 
         return new XlsxImportPlan(
             Configuration,
             Columns,
-            manualCorrections: corrections
+            manualCorrections: corrections,
+            correctionSourceSha256: corrections.Count == 0 ? null : sourceSha256 ?? CorrectionSourceSha256
         );
     }
 
@@ -143,12 +157,18 @@ public sealed class XlsxImportPlan : IImportPlan
         int rowCount,
         string validatedSourceSha256)
     {
+        if (CorrectionSourceSha256 is not null && CorrectionSourceSha256 != validatedSourceSha256)
+        {
+            throw new ArgumentException("The workbook changed after correction.");
+        }
+
         return new XlsxImportPlan(
             Configuration,
             Columns,
             rowCount,
             validatedSourceSha256,
-            ManualCorrections
+            ManualCorrections,
+            CorrectionSourceSha256
         );
     }
 }

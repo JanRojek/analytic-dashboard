@@ -212,6 +212,43 @@ public sealed class ImportDiagnosticIndexTests
     }
 
     [Fact]
+    public async Task Correction_ShouldMarkUnreadableIndexAsFailedAndReleaseWorkspace()
+    {
+        var root = Directory.CreateTempSubdirectory("aperture-diag-read-error-");
+        try
+        {
+            var storage = new LocalFileStorage(root.FullName);
+            var context = new ImportAnalysisContext();
+            using var registry = new ImportAnalysisRegistry(Options.Create(new ImportAnalysisOptions()), TimeProvider.System);
+            var owner = Guid.NewGuid();
+            var session = Guid.NewGuid();
+            var id = Guid.NewGuid();
+            var (entry, _) = await registry.BeginAsync(id, owner, session, 3, DateTime.UtcNow.AddMinutes(2),
+                storage, context, TestContext.Current.CancellationToken);
+            var index = context.Index!;
+            index.Bind(new DelimitedTextImportPlan(new(',', CsvFileEncoding.Utf8, true, '"', '"', false),
+                [new("A", "BIGINT"), new("B", "VARCHAR")]));
+            index.SourceSha256 = new string('A', 64);
+            index.Append(new DiagnosticRecord(2, 1, 2, 2, [new("value.TypeMismatch", 1)], Raw: "bad,keep"));
+            registry.Finish(entry!, null, null);
+            index.Dispose();
+
+            var request = new StructuredCorrection(3, index.SettingsKey!, Guid.NewGuid(), 2, new(1, "7"));
+            Assert.Null(registry.PrepareEdit(entry!, request, out var status));
+            Assert.Equal(503, status);
+            var result = Assert.IsType<ImportAnalysisStatus>(
+                registry.Read(owner, session, id, 3, null, 0, 50, null, null, out _));
+            Assert.Equal("failed", result.State);
+            Assert.Equal("diagnostic_index_unreadable", result.Failure);
+            Assert.Empty(storage.EnumerateWorkspaces());
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task CancelledAnalysis_ShouldRetainResourcesUntilReaderFinishes()
     {
         var root = Directory.CreateTempSubdirectory("aperture-diag-reader-");

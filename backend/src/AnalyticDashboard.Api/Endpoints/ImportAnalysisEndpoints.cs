@@ -17,6 +17,7 @@ internal static class ImportAnalysisEndpoints
     {
         var group = sessions.MapGroup("/{sessionId:guid}/analyses/{analysisId:guid}");
         group.MapGet("", Read);
+        group.MapPost("/corrections", ImportCorrectionEndpoints.ApplyAsync);
         group.MapGet("/groups/{code}/records", Read);
         group.MapGet("/records/{row:long}", Read);
         group.MapGet("/records/{row:long}/cells/{column:int}", Read);

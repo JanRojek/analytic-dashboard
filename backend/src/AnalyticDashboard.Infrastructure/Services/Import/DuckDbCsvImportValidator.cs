@@ -43,23 +43,42 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public Task<CsvValidationSummary> ValidateSessionAsync(
+    public async Task<CsvValidationSummary> ValidateSessionAsync(
         ImportSession session,
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken) =>
-        ValidateAsync(session.SourceStorageKey, plan, session, cancellationToken);
+        (await ValidateAsync(session.SourceStorageKey, plan, session, cancellationToken))!;
 
-    public Task<CsvValidationSummary> ValidateAsync(
+    public async Task<CsvValidationSummary> ValidateAsync(
         string sourceStorageKey,
         DelimitedTextImportPlan plan,
         CancellationToken cancellationToken) =>
-        ValidateAsync(sourceStorageKey, plan, null, cancellationToken);
+        (await ValidateAsync(sourceStorageKey, plan, null, cancellationToken))!;
 
-    private async Task<CsvValidationSummary> ValidateAsync(
+    public async Task AnalyzeDraftAsync(string sourceStorageKey, DelimitedTextImportPlan plan,
+        StructuredEdit edit, CancellationToken cancellationToken)
+    {
+        if (_analysis?.Index is null)
+        {
+            throw new InvalidOperationException("A diagnostic index is required.");
+        }
+
+        try
+        {
+            await ValidateAsync(sourceStorageKey, plan, null, cancellationToken, edit);
+        }
+        catch (CsvStructuralValidationException)
+        {
+            // The diagnostic pass has recorded the certified prefix and any unresolved issues.
+        }
+    }
+
+    private async Task<CsvValidationSummary?> ValidateAsync(
         string sourceStorageKey,
         DelimitedTextImportPlan plan,
         ImportSession? session,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        StructuredEdit? edit = null)
     {
         if (!ImportColumnSchema.HasSupportedTypes(plan.Columns))
         {
@@ -81,12 +100,16 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
         {
             _analysis?.Index?.Bind(plan);
             using var workspace = await _fileStorage.CreateWorkspaceAsync(timeout.Token);
+            if (edit is not null && plan.ManualCorrections.Any(c => c.RecordNumber == edit.Row && !c.Skip))
+            {
+                await _importer.VerifyRecordAsync(plan, edit, workspace.Directory.FullName, timeout.Token);
+            }
             var summary = await _fileStorage.ExecuteWithReadLeaseAsync(
                 sourceStorageKey,
-                (path, ct) => Task.Run(() => ValidateCoreAsync(path, workspace.Directory, plan, ct), ct),
+                (path, ct) => Task.Run(() => ValidateCoreAsync(path, workspace.Directory, plan, ct, edit is not null), ct),
                 timeout.Token
             );
-            if (session is null)
+            if (session is null || summary is null)
             {
                 return summary;
             }
@@ -105,6 +128,19 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
                 CsvPreviewFailure.Timeout,
                 "Import validation exceeded its execution time limit."
             );
+        }
+        catch (DuckDBException exception) when (edit is not null)
+        {
+            if (DuckDbCsvRecordLimit.IsExceeded(exception))
+                throw DuckDbCsvRecordLimit.CreateException();
+
+            if (exception.ErrorType is DuckDBErrorType.InvalidInput or DuckDBErrorType.Conversion
+                or DuckDBErrorType.Parser)
+                throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv,
+                    "The edited record is incompatible with the selected dialect.");
+
+            _logger.LogWarning("Correction verification unavailable. ErrorType {ErrorType}.", exception.ErrorType);
+            throw new CsvPreviewException(CsvPreviewFailure.Busy, "Correction verification is unavailable.");
         }
         catch (StorageLeaseTimeoutException exception)
         {
@@ -131,14 +167,16 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
         }
     }
 
-    private async Task<CsvValidationSummary> ValidateCoreAsync(
+    private async Task<CsvValidationSummary?> ValidateCoreAsync(
         string sourcePath,
         DirectoryInfo workspace,
         DelimitedTextImportPlan plan,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool draft)
     {
         try
         {
+            await CsvSourceEncoding.VerifyCorrectionSourceAsync(sourcePath, plan, cancellationToken);
             var utf8Path = await CsvSourceEncoding.PrepareUtf8Async(
                 sourcePath,
                 workspace.FullName,
@@ -147,6 +185,13 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             );
 
             var working = utf8Path;
+
+            async Task DiagnoseAsync(ImportDiagnosticIndex index)
+            {
+                index.SourceSha256 = plan.CorrectionSourceSha256
+                    ?? await CsvSourceEncoding.HashSourceAsync(sourcePath, cancellationToken);
+                await _importer.DiagnoseAsync(working.Path, workspace.FullName, plan, index, cancellationToken, _analysis);
+            }
             CsvPreparedSource prepared;
             try
             {
@@ -155,8 +200,14 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             }
             catch (CsvStructuralValidationException) when (_analysis?.Index is { } index)
             {
-                await _importer.DiagnoseAsync(working.Path, workspace.FullName, plan, index, cancellationToken);
+                await DiagnoseAsync(index);
                 throw;
+            }
+
+            if (draft)
+            {
+                await DiagnoseAsync(_analysis!.Index!);
+                return null;
             }
 
             var contentSha256 = await prepared.ComputeContentSha256Async(
@@ -179,7 +230,7 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             {
                 if (_analysis?.Index is { } index)
                 {
-                    await _importer.DiagnoseAsync(working.Path, workspace.FullName, plan, index, cancellationToken);
+                    await DiagnoseAsync(index);
                     if (index.Groups().Sum(group => group.Occurrences) != exception.Diagnostics.IssueCount)
                     {
                         throw new CsvPreviewException(CsvPreviewFailure.InvalidCsv,
@@ -214,6 +265,9 @@ public sealed class DuckDbCsvImportValidator : ICsvImportValidator
             if (_analysis?.Index is { } complete)
             {
                 complete.LastCertifiedRow = prepared.Diagnostics.CompletedRecordCount;
+                if (plan.ManualCorrections.Count > 0)
+                    complete.SourceSha256 = plan.CorrectionSourceSha256
+                        ?? await CsvSourceEncoding.HashSourceAsync(sourcePath, cancellationToken);
             }
 
             return new CsvValidationSummary(

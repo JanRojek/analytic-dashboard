@@ -32,6 +32,13 @@ internal static class CsvReadSql
             """;
     }
 
+    internal static string DiagnosticHeader(DelimitedTextImportPlan plan)
+    {
+        var delimiter = plan.Configuration.Delimiter;
+        var label = delimiter == 'A' ? "B" : "A";
+        return string.Join(delimiter?.ToString() ?? "", Enumerable.Repeat(label, plan.Columns.Count));
+    }
+
     public static bool RequiresCheck(string type) =>
         type == "BOOLEAN" || NumericConversion.IsNumeric(type) || ImportColumnSchema.IsTemporalType(type);
 

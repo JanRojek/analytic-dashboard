@@ -359,7 +359,7 @@ internal static class XlsxImportSessionEndpoints
         );
     }
 
-    private static IResult DiscoveryProblem(
+    internal static IResult DiscoveryProblem(
         XlsxPreviewFailure failure,
         string message,
         string title = "XLSX discovery unavailable")

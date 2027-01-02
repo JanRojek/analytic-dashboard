@@ -10,7 +10,7 @@ namespace AnalyticDashboard.Infrastructure.Services.Import;
 internal static class DelimitedDiagnosticScan
 {
     internal static async Task RunAsync(string path, string workspace, DelimitedTextImportPlan plan,
-        ImportJobOptions options, ImportDiagnosticIndex index, CancellationToken ct)
+        ImportJobOptions options, ImportDiagnosticIndex index, CancellationToken ct, ImportAnalysisContext? analysis = null)
     {
         var config = plan.Configuration;
         index.Corrections = plan.FragmentCorrections;
@@ -33,6 +33,16 @@ internal static class DelimitedDiagnosticScan
         {
             ct.ThrowIfCancellationRequested();
             var raw = record.Contents ?? throw DuckDbCsvRecordLimit.CreateException();
+            // A repaired row may have left the index. Recover its original field metadata while
+            // scanning the same source, without making healthy rows part of the diagnostic index.
+            if (analysis?.Undo?.UndoneRecord is { } undone && record.RecordNumber == undone.RecordNumber)
+            {
+                var previous = new DiagnosticRecord(record.RecordNumber, 1, width, undone.Skip ? record.FieldCount : width,
+                    [], raw, undone.Replacement, record.StartOffset, Delimiter: config.Delimiter,
+                    Quote: config.Quote, Escape: config.Escape, Replaced: !undone.Skip, RawFieldCount: record.FieldCount);
+                analysis.RecoveredBefore = DiagnosticRecordView.Fields(previous, 1, width + 1, plan.FragmentCorrections).ToArray();
+            }
+
             var action = CsvRepairProcessor.GetAction(record, plan, corrections);
             if (action is CsvRepairProcessor.RepairAction.SkipBlank or CsvRepairProcessor.RepairAction.SkipHeader
                 or CsvRepairProcessor.RepairAction.SkipManual)
@@ -96,8 +106,7 @@ internal static class DelimitedDiagnosticScan
             {
                 using (var stream = new StreamWriter(dataPath, false, new UTF8Encoding(false, true)))
                 {
-                    var label = config.Delimiter == 'A' ? "B" : "A";
-                    stream.Write(string.Join(config.Delimiter?.ToString() ?? "", Enumerable.Repeat(label, width)));
+                    stream.Write(CsvReadSql.DiagnosticHeader(plan));
                     stream.Write('\n');
                     foreach (var item in candidates)
                     {

@@ -46,7 +46,7 @@ internal sealed class XlsxDiagnosticRow(ImportDiagnosticIndex sink, XlsxImportCo
     private static long MinimumBytes(string? value) =>
         value is null ? 0 : (XlsxTextValue.HasInvalidText(value) ? 6L : 1L) * value.Length;
 
-    private static DiagnosticCell Project(XlsxPreparedCell prepared)
+    internal static DiagnosticCell Project(XlsxPreparedCell prepared)
     {
         var cell = prepared.Cell;
         var source = cell.SourceValue;

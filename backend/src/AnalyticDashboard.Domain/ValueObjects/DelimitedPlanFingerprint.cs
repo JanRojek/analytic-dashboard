@@ -9,10 +9,16 @@ public static class DelimitedPlanFingerprint
 
     // V1 uses BinaryWriter's little-endian primitives and length-prefixed UTF-8.
     // Keep this field order fixed, independently of JSONB and serialization options.
-    public static string Compute(DelimitedTextImportPlan plan, int version = CurrentVersion)
+    public static int VersionFor(DelimitedTextImportPlan plan) =>
+        plan.ManualCorrections.Any(c => c.OriginalCells is not null) ? 3
+            : plan.CorrectionSourceSha256 is not null ? 2 : CurrentVersion;
+
+    public static string Compute(DelimitedTextImportPlan plan) => Compute(plan, VersionFor(plan));
+
+    public static string Compute(DelimitedTextImportPlan plan, int version)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (version != 1)
+        if (version != VersionFor(plan))
         {
             throw new ArgumentOutOfRangeException(nameof(version));
         }
@@ -64,8 +70,27 @@ public static class DelimitedPlanFingerprint
             writer.Write(correction.RecordNumber);
             writer.Write(correction.Skip);
             WriteNullable(writer, correction.Replacement);
+            if (version >= 2)
+            {
+                WriteNullable(writer, correction.OriginalRecordSha256);
+            }
+
+            if (version == 3)
+            {
+                writer.Write(correction.HasRecordReplacement);
+                writer.Write(correction.OriginalCells?.Count ?? 0);
+                foreach (var cell in correction.OriginalCells ?? [])
+                {
+                    writer.Write(cell.Column);
+                    writer.Write(cell.Lexeme);
+                }
+            }
         }
 
+        if (version >= 2)
+        {
+            writer.Write(plan.CorrectionSourceSha256!);
+        }
         writer.Write(rows);
         writer.Write(digest);
         writer.Write(plan.PreservesLeadingFeff);

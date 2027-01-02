@@ -78,7 +78,7 @@ internal static class XlsxPreparedCellReader
         }
     }
 
-    private static XlsxPreparedCell ApplyCorrection(
+    internal static XlsxPreparedCell ApplyCorrection(
         XlsxManualCorrection correction,
         XlsxInterpretedCell? originalCell = null)
     {
